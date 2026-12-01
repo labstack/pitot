@@ -1,6 +1,6 @@
 # Bounds for OTLP client timestamps
 
-Status: Draft
+Status: Implemented
 Date: 2026-12-01
 Pull request: [#525](https://github.com/labstack/pitot/pull/525)
 
@@ -48,5 +48,5 @@ traffic and error spikes.
 
 Rejected data is lost. Operators who need a longer backfill window can adjust
 retention before sending the export. Disabling the future tolerance exposes
-rollups to dates near the end of the signed-nanosecond range, where calculating
-the next minute can overflow.
+rollups to dates near the end of the signed-nanosecond range, where adding a rollup interval can overflow. Edge rollups, for example,
+look ahead by up to one hour.
