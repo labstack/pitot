@@ -148,6 +148,25 @@ derive `/v1/traces`, `/v1/metrics`, and `/v1/logs` from the general endpoint.
 Signal-specific endpoint variables require the full path. OTLP/gRPC uses the
 same address and authorization value, over HTTP/2.
 
+## Rejected telemetry timestamps
+
+Pitot checks client timestamps against its clock when it receives an export.
+The default future tolerance is five minutes. Set
+`PITOT_INGEST_MAX_FUTURE_SKEW` to change it or to `0` to disable it.
+`PITOT_RETENTION_DAYS` sets the oldest accepted event time. Zero disables expiry.
+Timestamps at or above 9223372036854775807 Unix nanoseconds always exceed the
+finite storage range. With skew checks disabled, a finite timestamp can still
+be too close to the limit for rollup arithmetic. For example, the minute
+containing the largest finite timestamp in April 2262 has no representable
+end, and can stall rollup processing.
+
+A Collector can send data from several hosts in one export. Pitot commits the
+valid rows and returns OTLP `PartialSuccess` with the number of rejected spans,
+log records, or metric data points, including when it rejects every row. Both
+HTTP 200 and gRPC OK acknowledge this outcome. Retrying the export can duplicate
+accepted rows. Monitor `pitot_ingest_rejected_rows_total{signal,reason}` and
+check source clocks for `future` or delayed delivery for `expired`.
+
 ## Mobile boundary
 
 Pitot remains a backend receiver, not a public mobile collector. The supported

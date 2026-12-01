@@ -3,7 +3,16 @@ import { Anchor, Button, Code, Group, Stack, Text, TextInput } from "@mantine/co
 import { ArrowRight, Check, Copy, UserPlus } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { createContext, FormEvent, ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { browserViewerFromMe, BrowserViewer, oauthReturnTo, oidcReturnTo, unauthorizedEvent } from "./auth-session";
+import {
+  browserViewerFromMe,
+  BrowserViewer,
+  clearPendingEmailCode,
+  oauthReturnTo,
+  oidcReturnTo,
+  readPendingEmailCode,
+  unauthorizedEvent,
+  writePendingEmailCode,
+} from "./auth-session";
 import { BrandMark } from "./brand";
 import { docs } from "../../links";
 
@@ -82,13 +91,21 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const [viewer, setViewer] = useState<BrowserViewer>("none");
   const [account, setAccount] = useState<Viewer | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
-  const [email, setEmail] = useState("");
-  const [displayName, setDisplayName] = useState("");
   const [setupToken, setSetupToken] = useState(readSetupTokenFromURL);
   const [loginToken, setLoginToken] = useState(readLoginTokenFromURL);
+  const [initialPending] = useState(() => {
+    if (readSetupTokenFromURL() || readLoginTokenFromURL()) {
+      clearPendingEmailCode();
+      return null;
+    }
+    return readPendingEmailCode();
+  });
+  const [email, setEmail] = useState(() => initialPending?.email ?? "");
+  const [displayName, setDisplayName] = useState("");
   const [code, setCode] = useState("");
-  const [codeSent, setCodeSent] = useState(false);
-  const [resendAt, setResendAt] = useState(0);
+  const [codeSent, setCodeSent] = useState(() => initialPending !== null);
+  const [expiresAt, setExpiresAt] = useState(() => initialPending?.expiresAt ?? 0);
+  const [resendAt, setResendAt] = useState(() => initialPending?.resendAt ?? 0);
   const [now, setNow] = useState(() => Date.now());
   const [signInPending, setSignInPending] = useState<SignInPending>(null);
   const [busy, setBusy] = useState(false);
@@ -96,14 +113,27 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const [setupResult, setSetupResult] = useState<SetupResult | null>(null);
   const [copied, setCopied] = useState(false);
   const emailInput = useRef<HTMLInputElement>(null);
+  const codeFlowEpoch = useRef(0);
   const returnTo = oauthReturnTo();
   const authenticated = viewer === "user";
+
+  function resetPendingCode(clearEmail = false, cancelInFlight = true) {
+    if (cancelInFlight) codeFlowEpoch.current += 1;
+    clearPendingEmailCode();
+    setCodeSent(false);
+    setCode("");
+    setExpiresAt(0);
+    setResendAt(0);
+    if (clearEmail) setEmail("");
+  }
 
   async function loadAccount() {
     const response = await fetch("/api/auth/me", { credentials: "same-origin" });
     if (!response.ok) { setViewer("none"); setAccount(null); return; }
     const user = await response.json().catch(() => null);
-    setViewer(browserViewerFromMe(user));
+    const nextViewer = browserViewerFromMe(user);
+    if (nextViewer === "user") resetPendingCode(true);
+    setViewer(nextViewer);
     setAccount(viewerFromMe(user));
   }
 
@@ -128,18 +158,35 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }, [navigate]);
 
   useEffect(() => {
-    jsonRequest("/api/auth/status").then(setStatus).catch((value) => setError(String(value))).finally(() => setStatusReady(true));
+    jsonRequest("/api/auth/status")
+      .then((value) => {
+        const nextStatus = value as Status;
+        if (nextStatus.setup_required || nextStatus.auth_mode === "oidc" || !nextStatus.smtp_configured) {
+          resetPendingCode(true);
+        }
+        setStatus(nextStatus);
+      })
+      .catch((value) => {
+        setResendAt(0);
+        setError(String(value));
+      })
+      .finally(() => setStatusReady(true));
     loadAccount().catch(() => setViewer("none")).finally(() => setSessionReady(true));
     // The session is gone, so the account that came with it is gone too:
     // leaving it behind would name the signed-out viewer on the next sign-in
     // screen and in whatever renders before the fresh account arrives.
-    const handleUnauthorized = () => { setViewer("none"); setAccount(null); };
+    const handleUnauthorized = () => {
+      resetPendingCode();
+      setViewer("none");
+      setAccount(null);
+    };
     window.addEventListener(unauthorizedEvent, handleUnauthorized);
     return () => window.removeEventListener(unauthorizedEvent, handleUnauthorized);
   }, []);
 
   useEffect(() => {
     if (!sessionReady || viewer !== "none" || !loginToken) return;
+    resetPendingCode(true);
     setBusy(true);
     setError("");
     jsonRequest("/api/auth/link/verify", { token: loginToken })
@@ -155,15 +202,51 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   // The resend cooldown is a wall-clock deadline rather than a tick count, so a
   // backgrounded tab cannot stall it. The ticker exists only for the countdown:
   // it never starts without a live deadline and stops itself at the deadline, so
-  // no interval outlives the code step.
+  // no interval outlives the code step. Focus and visibility changes recheck
+  // whether a restored code expired while the user was away in their mail client.
   useEffect(() => {
-    if (resendAt <= Date.now()) return;
-    const timer = setInterval(() => {
-      setNow(Date.now());
-      if (Date.now() >= resendAt) clearInterval(timer);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [resendAt]);
+    if (!codeSent) return;
+    const expirePending = () => {
+      if (signInPending === "resend") return;
+      resetPendingCode(false, false);
+    };
+    const syncPending = () => {
+      const current = Date.now();
+      if (expiresAt > 0 && expiresAt <= current) {
+        expirePending();
+        return;
+      }
+      setNow(current);
+    };
+    const current = Date.now();
+    if (expiresAt > 0 && expiresAt <= current) {
+      expirePending();
+      return;
+    }
+    if (resendAt > 0 && resendAt <= current) {
+      setNow((prev) => (prev < resendAt ? current : prev));
+    }
+    let timer: ReturnType<typeof setInterval> | null = null;
+    if (resendAt > current) {
+      timer = setInterval(() => {
+        const tick = Date.now();
+        if (expiresAt > 0 && tick >= expiresAt) {
+          if (timer !== null) clearInterval(timer);
+          expirePending();
+          return;
+        }
+        setNow(tick);
+        if (tick >= resendAt && timer !== null) clearInterval(timer);
+      }, 1000);
+    }
+    window.addEventListener("focus", syncPending);
+    document.addEventListener("visibilitychange", syncPending);
+    return () => {
+      if (timer !== null) clearInterval(timer);
+      window.removeEventListener("focus", syncPending);
+      document.removeEventListener("visibilitychange", syncPending);
+    };
+  }, [codeSent, expiresAt, resendAt, signInPending]);
   const resendWait = Math.max(0, Math.ceil((resendAt - now) / 1000));
 
   async function copyText(value: string) {
@@ -209,16 +292,23 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
   async function sendCode() {
     if (busy || !status?.smtp_configured || (codeSent && resendWait > 0)) return;
+    const epoch = codeFlowEpoch.current;
     setBusy(true);
     setSignInPending(codeSent ? "resend" : "send");
     setError("");
     try {
       await jsonRequest("/api/auth/code/send", { email });
+      if (codeFlowEpoch.current !== epoch) return;
+      const sentAt = Date.now();
+      const pending = writePendingEmailCode(email, sentAt);
+      setEmail(pending.email);
       setCodeSent(true);
       setCode("");
-      setResendAt(Date.now() + 30_000);
-      setNow(Date.now());
+      setExpiresAt(pending.expiresAt);
+      setResendAt(pending.resendAt);
+      setNow(sentAt);
     } catch (value) {
+      if (codeFlowEpoch.current !== epoch) return;
       setError(value instanceof Error ? value.message : String(value));
     } finally {
       setBusy(false);
@@ -237,9 +327,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       // A later re-authentication in the same tab starts on the email step
       // rather than remounting on a stale code step, and clearing the deadline
       // stops the countdown ticker now instead of when it would have expired.
-      setCodeSent(false);
-      setCode("");
-      setResendAt(0);
+      resetPendingCode();
       void refreshAccount();
     } catch (cause) {
       setCode("");
@@ -251,9 +339,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }
 
   function changeEmail() {
-    setCodeSent(false);
-    setCode("");
-    setResendAt(0);
+    resetPendingCode();
     setError("");
   }
 
@@ -263,6 +349,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     setError("");
     try {
       const result = await jsonRequest("/api/auth/setup", { email, display_name: displayName, setup_token: setupToken }) as SetupResult;
+      clearPendingEmailCode();
       if (result.ingest_token) setSetupResult(result); else { setViewer("user"); void refreshAccount(); }
     } catch (value) {
       setError(value instanceof Error ? value.message : String(value));

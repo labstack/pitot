@@ -1,5 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { authorizedFetch, browserViewerFromMe, logout, oauthReturnTo, oidcReturnTo, unauthorizedEvent } from "./auth-session";
+import {
+  authorizedFetch,
+  browserViewerFromMe,
+  clearPendingEmailCode,
+  logout,
+  oauthReturnTo,
+  oidcReturnTo,
+  readPendingEmailCode,
+  unauthorizedEvent,
+  writePendingEmailCode,
+} from "./auth-session";
 import { ApiError } from "./dashboards/api";
 
 declare global {
@@ -92,10 +102,12 @@ describe("authorizedFetch", () => {
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockReset();
     localStorage.clear();
+    sessionStorage.clear();
     localStorage.setItem(tokenKey, "stale-token");
   });
 
   afterEach(() => {
+    sessionStorage.clear();
     vi.unstubAllGlobals();
   });
 
@@ -154,5 +166,82 @@ describe("authorizedFetch", () => {
     expect(localStorage.getItem(tokenKey)).toBe("stale-token");
     expect(unauthorized).not.toHaveBeenCalled();
     window.removeEventListener(unauthorizedEvent, unauthorized);
+  });
+
+  it("clears pending email-code state on unauthorized response and logout", async () => {
+    writePendingEmailCode("v@example.com", 1_000);
+    fetchMock.mockResolvedValueOnce(new Response("", { status: 401 }));
+    await authorizedFetch("/api/data");
+    expect(readPendingEmailCode(2_000)).toBeNull();
+
+    writePendingEmailCode("v@example.com", 1_000);
+    fetchMock.mockResolvedValueOnce(json({ ok: true }));
+    await logout();
+    expect(readPendingEmailCode(2_000)).toBeNull();
+  });
+});
+
+describe("pending email-code storage", () => {
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => sessionStorage.clear());
+
+  it("persists trimmed email and deadlines within the five-minute code lifetime", () => {
+    const written = writePendingEmailCode("  v@example.com  ", 10_000);
+    expect(written).toEqual({
+      email: "v@example.com",
+      expiresAt: 310_000,
+      resendAt: 40_000,
+    });
+    expect(readPendingEmailCode(309_999)).toEqual(written);
+  });
+
+  it("expires and removes entries at or past the five-minute code lifetime", () => {
+    writePendingEmailCode("v@example.com", 10_000);
+    expect(readPendingEmailCode(310_000)).toBeNull();
+    expect(sessionStorage.getItem("pitot:pending-email-code")).toBeNull();
+  });
+
+  it("fails closed and cleans up malformed or incomplete entries", () => {
+    for (const bad of [
+      "{not-json",
+      JSON.stringify(null),
+      JSON.stringify({ email: "   ", expiresAt: 999_999, resendAt: 30_000 }),
+      JSON.stringify({ email: "v@example.com", expiresAt: "soon", resendAt: 30_000 }),
+      JSON.stringify({ email: "v@example.com", expiresAt: 999_999, resendAt: null }),
+    ]) {
+      sessionStorage.setItem("pitot:pending-email-code", bad);
+      expect(readPendingEmailCode(1_000)).toBeNull();
+      expect(sessionStorage.getItem("pitot:pending-email-code")).toBeNull();
+    }
+
+    writePendingEmailCode("v@example.com", 1_000);
+    clearPendingEmailCode();
+    expect(readPendingEmailCode(1_500)).toBeNull();
+  });
+
+  it("clamps far-future deadlines against backward clock skew, persists normalized deadlines, and tolerates blocked storage", () => {
+    sessionStorage.setItem("pitot:pending-email-code", JSON.stringify({
+      email: "  v@example.com  ",
+      expiresAt: 99_999_999,
+      resendAt: 99_999_999,
+    }));
+    expect(readPendingEmailCode(1_000)).toEqual({
+      email: "v@example.com",
+      expiresAt: 301_000,
+      resendAt: 31_000,
+    });
+    expect(readPendingEmailCode(50_000)).toEqual({
+      email: "v@example.com",
+      expiresAt: 301_000,
+      resendAt: 31_000,
+    });
+
+    const spy = vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
+      throw new DOMException("Access is denied", "SecurityError");
+    });
+    expect(() => writePendingEmailCode("v@example.com", 1_000)).not.toThrow();
+    expect(readPendingEmailCode(1_500)).toBeNull();
+    expect(() => clearPendingEmailCode()).not.toThrow();
+    spy.mockRestore();
   });
 });

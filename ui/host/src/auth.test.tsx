@@ -1,6 +1,6 @@
 import { MantineProvider } from "@mantine/core";
 import { createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AuthGate, { useViewer } from "./auth";
@@ -27,12 +27,14 @@ function authResponse(input: RequestInfo | URL, user: unknown, userStatus = 200)
 
 describe("AuthGate OAuth return", () => {
   beforeEach(() => {
+    sessionStorage.clear();
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockReset();
     window.happyDOM.setURL(`https://pitot.example.com/?return_to=${encodeURIComponent(returnTo)}`);
   });
 
   afterEach(() => {
+    sessionStorage.clear();
     vi.useRealTimers();
     vi.unstubAllGlobals();
     document.body.innerHTML = "";
@@ -364,6 +366,182 @@ describe("AuthGate OAuth return", () => {
     expect(cleared.map((cell) => cell.value)).toEqual(["", "", "", "", "", ""]);
     await vi.waitFor(() => expect(document.activeElement).toBe(cleared[0]));
     expect(posts.filter((post) => post.path === "/api/auth/code/verify")).toHaveLength(1);
+
+    await act(async () => root.unmount());
+  });
+
+  it("restores the pending verification-code step across a reload until it expires or is cleared", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "clearTimeout", "clearInterval", "Date"] });
+    vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
+    window.happyDOM.setURL("https://pitot.example.com/");
+    const posts: Array<{ path: string; body: unknown }> = [];
+    let authenticated = false;
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path === "/api/auth/status") return json({ setup_required: false, auth_mode: "local", agent_available: true, smtp_configured: true, self_signup: false });
+      if (path === "/api/auth/me") return authenticated ? json({ id: "user-1", email: "v@example.com", display_name: "Vee", status: "active", role: "admin" }) : json({ message: "not authenticated" }, 401);
+      if (init?.method === "POST") {
+        posts.push({ path, body: JSON.parse(String(init.body)) });
+        if (path === "/api/auth/code/send") return json({ code_sent: true });
+        if (path === "/api/auth/code/verify") {
+          authenticated = true;
+          return json({ status: "authenticated" });
+        }
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+
+    const mountGate = async () => {
+      const container = document.createElement("div");
+      document.body.append(container);
+      const root = createRoot(container);
+      await act(async () => root.render(<MantineProvider><AuthGate><div>Pitot application</div></AuthGate></MantineProvider>));
+      return root;
+    };
+
+    let root = await mountGate();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Sign in"));
+    const email = document.querySelector('input[type="email"]') as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(email, "v@example.com");
+      email.dispatchEvent(new InputEvent("input", { bubbles: true, data: "v@example.com", inputType: "insertText" }));
+    });
+    await act(async () => Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.includes("Continue with email"))?.click());
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Check your email"));
+
+    // Simulate reload 10s later while the user was in their mail client.
+    await act(async () => root.unmount());
+    document.body.innerHTML = "";
+    await act(async () => { vi.advanceTimersByTime(10_000); });
+
+    root = await mountGate();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Enter the code sent to v@example.com"));
+    expect(document.body.textContent).toContain("Resend in 0:20");
+
+    // Simulate another reload at t+45s (past resend cooldown, within 5m code TTL).
+    await act(async () => root.unmount());
+    document.body.innerHTML = "";
+    await act(async () => { vi.advanceTimersByTime(35_000); });
+
+    root = await mountGate();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Enter the code sent to v@example.com"));
+    expect(Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Resend code")?.disabled).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+
+    const cells = Array.from(document.querySelectorAll<HTMLInputElement>('[data-pin-input] input, input[inputmode="numeric"]'));
+    expect(cells).toHaveLength(6);
+    for (const [index, digit] of ["6", "5", "4", "3", "2", "1"].entries()) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(cells[index], digit);
+        cells[index].dispatchEvent(new InputEvent("input", { bubbles: true, data: digit, inputType: "insertText" }));
+      });
+    }
+    await vi.waitFor(() => expect(posts.at(-1)).toEqual({ path: "/api/auth/code/verify", body: { email: "v@example.com", code: "654321" } }));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Pitot application"));
+    expect(sessionStorage.getItem("pitot:pending-email-code")).toBeNull();
+
+    await act(async () => root.unmount());
+  });
+
+  it("drops an expired pending code on reload and clears stale state for setup, OIDC, or login links", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "clearTimeout", "clearInterval", "Date"] });
+    vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
+    window.happyDOM.setURL("https://pitot.example.com/");
+    let statusPayload = { setup_required: false, auth_mode: "local", agent_available: true, smtp_configured: true, self_signup: false };
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path === "/api/auth/status") return json(statusPayload);
+      if (path === "/api/auth/me") return json({ message: "not authenticated" }, 401);
+      if (init?.method === "POST" && path === "/api/auth/code/send") return json({ code_sent: true });
+      if (init?.method === "POST" && path === "/api/auth/link/verify") return json({ message: "invalid or expired login link" }, 401);
+      throw new Error(`unexpected request: ${path}`);
+    });
+
+    const mountGate = async () => {
+      const container = document.createElement("div");
+      document.body.append(container);
+      const root = createRoot(container);
+      await act(async () => root.render(<StrictMode><MantineProvider><AuthGate><div>Pitot application</div></AuthGate></MantineProvider></StrictMode>));
+      return root;
+    };
+
+    let root = await mountGate();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Sign in"));
+    const email = document.querySelector('input[type="email"]') as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(email, "stale@example.com");
+      email.dispatchEvent(new InputEvent("input", { bubbles: true, data: "stale@example.com", inputType: "insertText" }));
+    });
+    await act(async () => Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.includes("Continue with email"))?.click());
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Check your email"));
+
+    // Reloading at or after the 5-minute code lifetime drops back to the email step cleanly.
+    await act(async () => root.unmount());
+    document.body.innerHTML = "";
+    await act(async () => { vi.advanceTimersByTime(5 * 60_000); });
+    expect(vi.getTimerCount()).toBe(0);
+
+    root = await mountGate();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Continue with email"));
+    expect(document.querySelectorAll('input[inputmode="numeric"]')).toHaveLength(0);
+    expect(sessionStorage.getItem("pitot:pending-email-code")).toBeNull();
+    await act(async () => root.unmount());
+    document.body.innerHTML = "";
+
+    // Reloading when resendAt has just passed unlocks Resend code immediately under StrictMode,
+    // and returning focus after expiresAt clears the expired code step.
+    sessionStorage.setItem("pitot:pending-email-code", JSON.stringify({
+      email: "stale@example.com",
+      expiresAt: Date.now() + 120_000,
+      resendAt: Date.now(),
+    }));
+    root = await mountGate();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Enter the code sent to stale@example.com"));
+    expect(Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Resend code")?.disabled).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => {
+      vi.advanceTimersByTime(120_000);
+      window.dispatchEvent(new Event("focus"));
+    });
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Continue with email"));
+    expect(document.querySelectorAll('input[inputmode="numeric"]')).toHaveLength(0);
+    expect(sessionStorage.getItem("pitot:pending-email-code")).toBeNull();
+    await act(async () => root.unmount());
+    document.body.innerHTML = "";
+
+    // Navigating with a failed login_token clears any pending email-code step so link errors render on the email step.
+    sessionStorage.setItem("pitot:pending-email-code", JSON.stringify({
+      email: "stale@example.com",
+      expiresAt: Date.now() + 120_000,
+      resendAt: Date.now() + 10_000,
+    }));
+    window.happyDOM.setURL("https://pitot.example.com/?login_token=expired-link");
+    const rootRoute = createRootRoute({ component: () => <AuthGate><div>Pitot application</div></AuthGate> });
+    const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: () => null });
+    const testRouter = createRouter({ routeTree: rootRoute.addChildren([indexRoute]) });
+    const routerContainer = document.createElement("div");
+    document.body.append(routerContainer);
+    const routerRoot = createRoot(routerContainer);
+    await act(async () => routerRoot.render(<MantineProvider><RouterProvider router={testRouter} /></MantineProvider>));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("invalid or expired login link"));
+    expect(document.querySelectorAll('input[inputmode="numeric"]')).toHaveLength(0);
+    expect(sessionStorage.getItem("pitot:pending-email-code")).toBeNull();
+    await act(async () => routerRoot.unmount());
+    document.body.innerHTML = "";
+    window.happyDOM.setURL("https://pitot.example.com/");
+
+    // Seed a live pending entry and verify setup mode clears it without pre-filling the setup email field.
+    sessionStorage.setItem("pitot:pending-email-code", JSON.stringify({
+      email: "stale@example.com",
+      expiresAt: Date.now() + 120_000,
+      resendAt: Date.now() + 10_000,
+    }));
+    statusPayload = { setup_required: true, auth_mode: "local", agent_available: true, smtp_configured: false, self_signup: false };
+
+    root = await mountGate();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Create the first admin"));
+    expect((document.querySelector('input[type="email"]') as HTMLInputElement).value).toBe("");
+    expect(sessionStorage.getItem("pitot:pending-email-code")).toBeNull();
 
     await act(async () => root.unmount());
   });

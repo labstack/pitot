@@ -265,10 +265,16 @@ func validateBatch(batch Batch) error {
 
 func normalizeBatch(batch *Batch, ingestedAt int64) {
 	for i := range batch.Spans {
-		batch.Spans[i].Namespace = telemetry.NormalizeNamespace(batch.Spans[i].Namespace)
-		batch.Spans[i].IngestedAt = ingestedAt
-		if batch.Spans[i].StartUnixNanos == 0 {
-			batch.Spans[i].StartUnixNanos = batch.Spans[i].IngestedAt
+		span := &batch.Spans[i]
+		span.Namespace = telemetry.NormalizeNamespace(span.Namespace)
+		span.IngestedAt = ingestedAt
+		if span.StartUnixNanos == 0 {
+			span.StartUnixNanos = ingestedAt
+			span.EndUnixNanos = max(span.EndUnixNanos, ingestedAt)
+			span.DurationMS = float64(span.EndUnixNanos-ingestedAt) / 1e6
+		} else if span.EndUnixNanos == 0 {
+			span.EndUnixNanos = span.StartUnixNanos
+			span.DurationMS = 0
 		}
 	}
 	for i := range batch.Logs {
