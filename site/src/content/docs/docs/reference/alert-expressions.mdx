@@ -25,12 +25,12 @@ numeric comparisons let you compare them with integer literals, as in
 
 | Variable | Type | Means |
 |---|---|---|
-| `error_rate` | number | Mean of minute-rollup span error proportions over the evaluation window, from 0 to 1; not a request-weighted whole-window error rate. |
+| `error_rate` | number | Fraction of all spans in the current window with error status, from 0 to 1. |
 | `error_rate_delta` | number | Relative change in error rate against the preceding rollup window, as a percentage; zero when the baseline is missing or zero. |
 | `health_score` | number | The detector's instance-wide composite 0-100 health score. Every service receives the same score; it is not a per-service value. |
 | `log_count` | number | Log records recorded for the service over the window. |
-| `p50` | number | Mean of approximate minute-rollup median span latencies in milliseconds. |
-| `p95` | number | Mean of approximate minute-rollup 95th-percentile span latencies in milliseconds; not the whole-window p95. Latency prefers served work, falling back to outbound spans when no served work is available. |
+| `p50` | number | Approximate whole-window median latency in milliseconds for served spans, or all spans if none were served. |
+| `p95` | number | Approximate whole-window 95th percentile latency in milliseconds, using the same span population as p50. |
 | `p95_delta` | number | Relative change in p95 latency against the preceding rollup window, as a percentage; zero when the baseline is missing or zero. |
 | `service` | string | The service name being evaluated, as a string. Compare it when one rule needs to behave differently for one service. |
 | `throughput` | number | Total span count over the current rollup window, not requests per second. Pair it with an error threshold to avoid firing on very little traffic. |

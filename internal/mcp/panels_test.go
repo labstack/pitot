@@ -81,7 +81,10 @@ func panelServerFixtureAt(t *testing.T, seed bool, now time.Time) *Server {
 		if err := querytest.RefreshSpanRollup(duck.DB); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := duck.DB.Exec(`INSERT INTO service_rollup VALUES ('shop',?,'checkout',30,30,100,100,.1,30,0)`, at); err != nil {
+		if _, err := duck.DB.Exec(`INSERT INTO rollup_state VALUES ('service_rollup_v3',?,now())`, now.UnixNano()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := duck.DB.Exec(`INSERT INTO service_rollup VALUES ('shop',?,'checkout',30,30,30,30)`, at); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := duck.DB.Exec(`INSERT INTO edge_rollup(namespace,bucket,caller,callee,calls,avg_ms,error_rate,edge_type) VALUES ('shop',?,'checkout','payment',30,100,.1,'call')`, at); err != nil {

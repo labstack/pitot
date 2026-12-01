@@ -21,13 +21,14 @@ import (
 	"github.com/labstack/pitot/internal/config"
 	"github.com/labstack/pitot/internal/engine"
 	"github.com/labstack/pitot/internal/queryrows"
+	"github.com/labstack/pitot/internal/rollupsql"
 	telemetrystore "github.com/labstack/pitot/internal/telemetry/store"
 )
 
 // This experiment rewrites only the compiler's known histogram-bin fragment.
 // It is deliberately test-only: repeated-map compression is a hypothesis until
 // both full-executor and mixed-load comparisons clear the observed regression.
-var weightedHistogramFragment = regexp.MustCompile(`, ([a-zA-Z0-9_]+)_bins AS \(SELECT (.*?)e.key AS __hist_k,sum\(e.value\)::DOUBLE AS __hist_n FROM \(SELECT \*,unnest\(map_entries\(hist\)\) AS e FROM ([a-zA-Z0-9_]+)\) __hist_entries(.*?)\), ([a-zA-Z0-9_]+)_cdf AS`)
+var weightedHistogramFragment = regexp.MustCompile(`, ([a-zA-Z0-9_]+)_bins AS \(SELECT (.*?)e.key AS __hist_k,sum\(e.value\)::DOUBLE AS all_n,sum\(e.value\) FILTER \(WHERE .*?\)::DOUBLE AS served_n FROM \(SELECT \*,unnest\(map_entries\(hist\)\) AS e FROM ([a-zA-Z0-9_]+)\) __hist_entries(.*?)\), ([a-zA-Z0-9_]+)_population AS`)
 
 func histogramExperimentSQL(query, variant string) (string, error) {
 	for _, source := range []string{"base", "folded"} {
@@ -89,10 +90,10 @@ func histogramExperimentSQL(query, variant string) (string, error) {
 			rest := append(append([]string(nil), groups[1:]...), "e.key")
 			grouping = " GROUP BY GROUPING SETS ((" + strings.Join(all, ",") + "),(" + strings.Join(rest, ",") + "))"
 		}
-		projected = append(projected, "hist", "count(*) AS __hist_mult")
+		projected = append(projected, "hist", "kind", "count(*) AS __hist_mult")
 		compressed := "SELECT " + strings.Join(projected, ",") + " FROM " + source + " GROUP BY ALL"
 		matched++
-		return fmt.Sprintf(", %s_bins AS (SELECT %s,e.key AS __hist_k,sum(e.value::HUGEINT*__hist_mult)::DOUBLE AS __hist_n FROM (SELECT *,unnest(map_entries(hist)) AS e FROM (%s) __hist_compressed) __hist_entries%s), %s_cdf AS", prefix, strings.Join(newHidden, ","), compressed, grouping, prefix)
+		return fmt.Sprintf(", %s_bins AS (SELECT %s,e.key AS __hist_k,sum(e.value::HUGEINT*__hist_mult)::DOUBLE AS all_n,sum(e.value::HUGEINT*__hist_mult) FILTER (WHERE "+rollupsql.Served+")::DOUBLE AS served_n FROM (SELECT *,unnest(map_entries(hist)) AS e FROM (%s) __hist_compressed) __hist_entries%s), %s_population AS", prefix, strings.Join(newHidden, ","), compressed, grouping, prefix)
 	})
 	if rewriteErr != nil {
 		return "", rewriteErr
@@ -126,7 +127,7 @@ func (e *weightedHistogramEngine) QueryContext(ctx context.Context, query string
 
 func TestWeightedHistogramExperimentPreservesBinsAndQuantiles(t *testing.T) {
 	d, _ := newTestEngine(t)
-	input := `WITH base(bucket,service,spans,hist) AS (VALUES
+	input := `WITH fixture(bucket,service,spans,hist) AS (VALUES
  (0,'empty',2::BIGINT,map([]::INTEGER[],[]::UBIGINT[])),
  (1,'empty',3::BIGINT,map([]::INTEGER[],[]::UBIGINT[])),
  (0,'null',4::BIGINT,NULL::MAP(INTEGER,UBIGINT)),
@@ -140,7 +141,7 @@ func TestWeightedHistogramExperimentPreservesBinsAndQuantiles(t *testing.T) {
  (1,'',5::BIGINT,map([8,16],[2,3]::UBIGINT[])),
  (0,'huge',1::BIGINT,map([8],[9223372036854775808]::UBIGINT[])),
  (0,'huge',1::BIGINT,map([8],[9223372036854775808]::UBIGINT[])),
- (0,'huge',1::BIGINT,map([8],[9223372036854775808]::UBIGINT[])))`
+ (0,'huge',1::BIGINT,map([8],[9223372036854775808]::UBIGINT[]))), base AS (SELECT *,'' AS kind FROM fixture)`
 	for _, shape := range []struct {
 		name   string
 		groups []string

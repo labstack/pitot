@@ -3,8 +3,10 @@ package observability
 import (
 	"context"
 	"fmt"
-	"github.com/labstack/pitot/internal/queryrows"
 	"time"
+
+	"github.com/labstack/pitot/internal/queryrows"
+	"github.com/labstack/pitot/internal/rollupsql"
 )
 
 type HealthTrend struct {
@@ -19,8 +21,8 @@ func (s *Service) HealthErrorTrend(ctx context.Context, scope Scope) (HealthTren
 	}
 	ctx = queryrows.WithWindow(ctx, queryrows.Window{Start: scope.Start, End: scope.End, Namespace: scope.Namespace, Service: scope.Service})
 	sql := fmt.Sprintf(`SELECT time_bucket(INTERVAL '%s',bucket) AS point_time,
-      100.0*COALESCE(SUM(error_rate*spans)/NULLIF(SUM(spans),0),0)
-      FROM service_rollup WHERE bucket>=? AND bucket<?
+      100.0*COALESCE(`+rollupsql.ErrorRate+`,0)
+      FROM span_rollup WHERE service<>'' AND bucket>=? AND bucket<?
       AND (?='' OR namespace=?) AND (?='' OR service=?)
       GROUP BY point_time ORDER BY point_time`, timelineBucketWidth(scope.End.Sub(scope.Start)))
 	rows, err := s.db.QueryContext(ctx, sql, scope.Start, scope.End, scope.Namespace, scope.Namespace, scope.Service, scope.Service)

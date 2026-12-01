@@ -19,19 +19,16 @@ func SQLRelations() map[string]SQLRelationSchema {
 			Description: "Per-service analytical rollup by namespace and time bucket. Panel SQL only; filter bucket with $__window(bucket).",
 			Columns: []SQLColumnSchema{
 				{Field: str("namespace", "OpenTelemetry service namespace"), SQLType: "VARCHAR"},
-				{Field: ts("bucket", "Rollup time bucket"), SQLType: "TIMESTAMP"},
+				{Field: ts("bucket", "Rollup time bucket"), SQLType: "TIMESTAMP_NS"},
 				{Field: str("service", "Service name"), SQLType: "VARCHAR"},
 				{Field: num("spans", "count", "Total spans"), SQLType: "BIGINT"},
 				{Field: num("served_spans", "count", "Spans describing work performed by this service"), SQLType: "BIGINT"},
-				{Field: num("p50_ms", "ms", "Median service latency"), SQLType: "DOUBLE"},
-				{Field: num("p95_ms", "ms", "95th percentile service latency"), SQLType: "DOUBLE"},
-				{Field: num("error_rate", "percent", "Error rate"), SQLType: "DOUBLE"},
+				{Field: num("error_spans", "count", "Spans with error status"), SQLType: "BIGINT"},
 				{Field: num("log_count", "count", "Log events"), SQLType: "BIGINT"},
-				{Field: num("metric_count", "count", "Metric data points"), SQLType: "BIGINT"},
 			},
 		},
 		"span_rollup": {
-			Description: "Per-minute spans by namespace, service, kind and status. Panel SQL only; filter bucket with $__window(bucket). Counts and duration aggregates merge across rows. Percentiles interpolate merged fixed-scale-3 OpenTelemetry exponential histograms and are approximate within one positive bucket (9.05%). Structured RED panels route here at minute resolution; fresh_to_ms reports the ingest horizon, usually 1–1.5 minutes behind ingestion. Window boundaries have minute precision.",
+			Description: "Per-minute spans by namespace, service, kind and status. Panel SQL only; filter bucket with $__window(bucket). Counts and duration aggregates merge across rows. Percentiles prefer served spans within each group and fall back to all spans for outbound-only groups. Percentiles interpolate merged fixed-scale-3 OpenTelemetry exponential histograms and are approximate within one positive bucket (9.05%). Structured RED panels route here at minute resolution; fresh_to_ms reports the ingest horizon, usually 1–1.5 minutes behind ingestion. Window boundaries have minute precision.",
 			Columns: []SQLColumnSchema{
 				{Field: str("namespace", "OpenTelemetry service namespace"), SQLType: "VARCHAR"},
 				{Field: ts("bucket", "UTC minute bucket"), SQLType: "TIMESTAMP_NS"},

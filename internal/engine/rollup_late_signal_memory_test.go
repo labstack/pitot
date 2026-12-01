@@ -37,8 +37,10 @@ func TestServiceLateSignalLogMetricMemory(t *testing.T) {
     UNION ALL SELECT 'ns',make_timestamp_ns(%d::BIGINT*60000000000)::TIMESTAMP_NS,'svc-0'`, recent, oldMinute)
 
 	for _, q := range []string{
+		"CREATE TEMP TABLE empty_logs AS SELECT * FROM logs LIMIT 0",
+		"CREATE TEMP TABLE empty_metrics AS SELECT * FROM metrics LIMIT 0",
 		"SET memory_limit='2GB'", "SET threads=4",
-		fmt.Sprintf(`CREATE VIEW log_fixture AS SELECT 'ns' AS namespace,'svc-'||(i%%%d)::VARCHAR AS service,
+		fmt.Sprintf(`CREATE VIEW log_fixture AS SELECT 'ns' AS namespace,'svc-'||(i%%%d)::VARCHAR AS service,'' AS severity,
     make_timestamp_ns((i//%d)::BIGINT*60000000000)::TIMESTAMPTZ_NS AS time
     FROM range(%d) t(i)`, services, services, minutes*services),
 		fmt.Sprintf(`CREATE VIEW metric_fixture AS SELECT 'ns' AS namespace,'svc-'||(i%%%d)::VARCHAR AS service,
@@ -48,8 +50,8 @@ func TestServiceLateSignalLogMetricMemory(t *testing.T) {
 		"COPY log_fixture TO " + sqlLiteral(logData) + " (FORMAT PARQUET)",
 		"COPY (SELECT * FROM metric_fixture WHERE false) TO " + sqlLiteral(metricSchema) + " (FORMAT PARQUET)",
 		"COPY metric_fixture TO " + sqlLiteral(metricData) + " (FORMAT PARQUET)",
-		"CREATE OR REPLACE VIEW logs AS SELECT * FROM read_parquet([" + sqlLiteral(logSchema) + "," + sqlLiteral(logData) + "],union_by_name=false,hive_partitioning=false)",
-		"CREATE OR REPLACE VIEW metrics AS SELECT * FROM read_parquet([" + sqlLiteral(metricSchema) + "," + sqlLiteral(metricData) + "],union_by_name=false,hive_partitioning=false)",
+		"CREATE OR REPLACE VIEW logs AS SELECT * FROM read_parquet([" + sqlLiteral(logSchema) + "," + sqlLiteral(logData) + "],union_by_name=false,hive_partitioning=false) UNION ALL BY NAME SELECT * FROM empty_logs",
+		"CREATE OR REPLACE VIEW metrics AS SELECT * FROM read_parquet([" + sqlLiteral(metricSchema) + "," + sqlLiteral(metricData) + "],union_by_name=false,hive_partitioning=false) UNION ALL BY NAME SELECT * FROM empty_metrics",
 		"CREATE TEMP TABLE service_pass_affected AS " + affected,
 	} {
 		if _, err := db.Exec(q); err != nil {
@@ -60,7 +62,7 @@ func TestServiceLateSignalLogMetricMemory(t *testing.T) {
 	before := peakRSS(t)
 	started := time.Now()
 	lo, hi := time.Unix(0, 0).UTC(), time.Unix(int64(minutes*60), 0).UTC()
-	if _, err := insertServiceRollup(t.Context(), db, lo, hi); err != nil {
+	if _, err := insertDashboardRollups(t.Context(), db, lo, hi); err != nil {
 		t.Fatal(err)
 	}
 	growth := peakRSS(t) - before
@@ -71,11 +73,12 @@ func TestServiceLateSignalLogMetricMemory(t *testing.T) {
 
 	// Only the six affected service-minutes are summarized, each with its one
 	// log and one metric. The dense history behind the hull is never counted.
-	var rows, logCount, metricCount int
-	if err := db.QueryRow("SELECT count(*),sum(log_count),sum(metric_count) FROM service_rollup").Scan(&rows, &logCount, &metricCount); err != nil {
+	requireRowCount(t, db, "SELECT count(*) FROM resource_rollup WHERE signal=?", "metrics", 6)
+	var rows, logCount int
+	if err := db.QueryRow("SELECT count(*),sum(log_count) FROM service_rollup").Scan(&rows, &logCount); err != nil {
 		t.Fatal(err)
 	}
-	if rows != 6 || logCount != 6 || metricCount != 6 {
-		t.Fatalf("service_rollup rows=%d log_count=%d metric_count=%d, want 6/6/6", rows, logCount, metricCount)
+	if rows != 6 || logCount != 6 {
+		t.Fatalf("service_rollup rows=%d log_count=%d, want 6/6", rows, logCount)
 	}
 }

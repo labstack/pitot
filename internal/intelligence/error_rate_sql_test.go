@@ -5,6 +5,9 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"github.com/labstack/pitot/internal/engine"
+	"github.com/labstack/pitot/internal/engine/querytest"
 )
 
 // errorRateFixture writes six 5-minute buckets: the first three are the
@@ -12,17 +15,13 @@ import (
 // error percentage, so a service's whole history is one readable slice.
 func errorRateFixture(t *testing.T, db *sql.DB, start time.Time, services map[string][]float64) {
 	t.Helper()
-	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS service_rollup (
- service VARCHAR, namespace VARCHAR, bucket TIMESTAMP_NS, spans BIGINT, error_rate DOUBLE
- )`); err != nil {
+	if err := engine.CreateCacheTables(db); err != nil {
 		t.Fatal(err)
 	}
 	for service, rates := range services {
 		for bucket, rate := range rates {
 			at := start.Add(time.Duration(bucket) * 5 * time.Minute)
-			if _, err := db.Exec(`INSERT INTO service_rollup VALUES (?,'default',?,1000,?)`, service, at, rate); err != nil {
-				t.Fatal(err)
-			}
+			querytest.SeedSpanRollup(t, db, at, "default", service, "", 1000, int(math.Round(1000*rate)), 10)
 		}
 	}
 

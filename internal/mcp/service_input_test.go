@@ -403,7 +403,7 @@ func BenchmarkServiceInput(b *testing.B) {
 	if err := repo.Commit(b.Context(), batch); err != nil {
 		b.Fatal(err)
 	}
-	if _, err := duck.DB.Exec(`INSERT INTO service_rollup VALUES ('shop',?,'checkout',6,6,1,1,0,0,0)`, from.Add(time.Minute)); err != nil {
+	if _, err := duck.DB.Exec(`INSERT INTO service_rollup VALUES ('shop',?,'checkout',6,6,0,0)`, from.Add(time.Minute)); err != nil {
 		b.Fatal(err)
 	}
 	if _, err := duck.RefreshReadCaches(b.Context()); err != nil {

@@ -9,9 +9,10 @@ import (
 	_ "github.com/duckdb/duckdb-go/v2"
 
 	"github.com/labstack/pitot/internal/engine"
+	"github.com/labstack/pitot/internal/engine/querytest"
 )
 
-// buildEnvs feeds CEL rules from a SQL aggregate over service_rollup. DuckDB
+// buildEnvs feeds CEL rules from a SQL aggregate over the span and log rollups. DuckDB
 // widens SUM over integer columns to HUGEINT, which the driver scans as
 // *big.Int, so the statement casts those sums to DOUBLE. Without that,
 // throughput/log_count read 0 while the DOUBLE fields (error_rate, p50, p95,
@@ -28,22 +29,17 @@ func TestBuildEnvsUsesLatestNonfutureBucketForTotalsAndDeltas(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := db.Exec(`
-CREATE TABLE service_rollup (
-  namespace VARCHAR, bucket TIMESTAMP, service VARCHAR,
-  spans BIGINT, served_spans BIGINT, error_rate DOUBLE, p50_ms DOUBLE, p95_ms DOUBLE,
-  log_count BIGINT, metric_count BIGINT
-)`); err != nil {
-		t.Fatalf("create service_rollup: %v", err)
+	if err := engine.CreateCacheTables(db); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := db.Exec(`
-INSERT INTO service_rollup VALUES
-  ('', now(),                      'svc-a', 100, 100, 0.0, 10.0, 20.0, 5, 0),
-  ('', now() - INTERVAL 1 MINUTE,  'svc-a', 100, 100, 0.0, 10.0, 20.0, 5, 0),
-  ('', now() - INTERVAL 8 MINUTE,  'svc-a', 50, 50, 0.0, 10.0, 20.0, 5, 0),
-  ('', now() + INTERVAL 4 MINUTE,  'svc-a', 999, 0, 0.0, 0.0, 0.0, 0, 0),
-  ('', now() + INTERVAL 10 YEAR,   'future-only', 1, 0, 0.0, 0.0, 0.0, 0, 0)`); err != nil {
-		t.Fatalf("seed service_rollup: %v", err)
+	at := time.Now().UTC().Truncate(time.Minute)
+	querytest.SeedSpanRollup(t, db, at, "prod", "svc-a", "", 100, 0, 20)
+	querytest.SeedSpanRollup(t, db, at.Add(-time.Minute), "other", "svc-a", "", 100, 0, 20)
+	querytest.SeedSpanRollup(t, db, at.Add(-8*time.Minute), "prod", "svc-a", "", 50, 0, 20)
+	querytest.SeedSpanRollup(t, db, at.Add(4*time.Minute), "prod", "svc-a", "", 999, 0, 100)
+	querytest.SeedSpanRollup(t, db, at.AddDate(10, 0, 0), "prod", "future-only", "", 1, 0, 20)
+	if _, err := db.Exec(`INSERT INTO log_rollup VALUES ('prod',$1,'svc-a','INFO',10),('prod',$1,'log-only','INFO',3)`, at); err != nil {
+		t.Fatal(err)
 	}
 
 	eng := NewEngine(nil, &engine.Duck{DB: db}, nil, time.Minute, 7)
@@ -56,6 +52,9 @@ INSERT INTO service_rollup VALUES
 	if _, ok := envs["future-only"]; ok {
 		t.Error("future-only service appeared in alert environment")
 	}
+	if logs := envs["log-only"]; logs.LogCount != 3 || logs.Throughput != 0 || logs.P95 != 0 {
+		t.Fatalf("log-only: %+v", logs)
+	}
 	if env.ThroughputDelta != 300 {
 		t.Errorf("ThroughputDelta = %v, want 300%% (50 to 200 spans)", env.ThroughputDelta)
 	}
@@ -65,7 +64,7 @@ INSERT INTO service_rollup VALUES
 	if env.LogCount != 10 {
 		t.Errorf("LogCount = %v, want 10 (sum(log_count) is HUGEINT — lost in conversion?)", env.LogCount)
 	}
-	if env.P95 != 20 {
+	if env.P95 < 19 || env.P95 > 22 {
 		t.Errorf("P95 = %v, want 20", env.P95)
 	}
 }

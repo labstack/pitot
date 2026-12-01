@@ -18,7 +18,7 @@ const schema: TelemetrySchema = {
   },
   sql_relations: {
     resource_inventory: { columns: [{ name: "resource", type: "map", sql_type: "VARIANT" }] },
-    service_rollup: { columns: [{ name: "p95_ms", type: "number", sql_type: "DOUBLE" }] },
+    service_rollup: { columns: [{ name: "error_spans", type: "number", sql_type: "BIGINT" }] },
     edge_rollup: { columns: [{ name: "caller", type: "string", sql_type: "VARCHAR" }] },
   },
 };

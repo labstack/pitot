@@ -244,7 +244,7 @@ func TestPanelRollupKeysUpgradePreviousCacheOnReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for table, want := range map[string]int{"read_cache_version": 20, "rollup_schema_version": 5} {
+	for table, want := range map[string]int{"read_cache_version": 21, "rollup_schema_version": 6} {
 		var got int
 		if err := d.DB.QueryRowContext(t.Context(), "SELECT version FROM "+table).Scan(&got); err != nil || got != want {
 			t.Fatalf("reopened %s=%d want=%d: %v", table, got, want, err)

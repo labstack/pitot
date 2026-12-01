@@ -3,6 +3,8 @@ package query
 import (
 	"fmt"
 	"strings"
+
+	"github.com/labstack/pitot/internal/rollupsql"
 )
 
 func histogramMeasure(m Measure) bool {
@@ -48,15 +50,15 @@ func histogramAggregate(b *strings.Builder, prefix, from string, selects, aliase
 	aggregate = append(aggregate, "count(*) AS __hist_rows")
 	fmt.Fprintf(b, ", %s_aggregate AS (SELECT %s FROM %s%s)", prefix, strings.Join(aggregate, ","), from, grouping(false))
 	// Projection expansion avoids a correlated join over the complete map.
-	fmt.Fprintf(b, ", %s_bins AS (SELECT %s,e.key AS __hist_k,sum(e.value)::DOUBLE AS __hist_n FROM (SELECT *,unnest(map_entries(hist)) AS e FROM %s) __hist_entries%s)", prefix, strings.Join(hidden, ","), from, grouping(true))
+	fmt.Fprintf(b, ", %s_bins AS (SELECT %s,e.key AS __hist_k,sum(e.value)::DOUBLE AS all_n,sum(e.value) FILTER (WHERE %s)::DOUBLE AS served_n FROM (SELECT *,unnest(map_entries(hist)) AS e FROM %s) __hist_entries%s)", prefix, strings.Join(hidden, ","), rollupsql.Served, from, grouping(true))
 	partition := strings.Join(keys, ",")
-	fmt.Fprintf(b, ", %s_cdf AS (SELECT *,sum(__hist_n) OVER (PARTITION BY %s ORDER BY __hist_k) AS __hist_cum,sum(__hist_n) OVER (PARTITION BY %s) AS __hist_total FROM %s_bins)", prefix, partition, partition, prefix)
+	fmt.Fprintf(b, ", %s_population AS (SELECT *,CASE WHEN count(served_n) OVER (PARTITION BY %s)>0 THEN served_n ELSE all_n END AS __hist_n FROM %s_bins)", prefix, partition, prefix)
+	fmt.Fprintf(b, ", %s_cdf AS (SELECT *,sum(__hist_n) OVER (PARTITION BY %s ORDER BY __hist_k) AS __hist_cum,sum(__hist_n) OVER (PARTITION BY %s) AS __hist_total FROM %s_population WHERE __hist_n>0)", prefix, partition, partition, prefix)
 	values := append([]string(nil), keys...)
 	for i := range aliases {
 		if m, ok := quantiles[i]; ok {
 			q := sqlFloat(m.Q)
-			value := `CASE WHEN __hist_k=-2147483648 THEN 0.0 ELSE pow(2.0,(__hist_k-1)/8.0)+(pow(2.0,__hist_k/8.0)-pow(2.0,(__hist_k-1)/8.0))*greatest(0.0,least(1.0,(` + q + `*__hist_total-(__hist_cum-__hist_n))/__hist_n)) END`
-			values = append(values, "min(CASE WHEN __hist_cum >= "+q+"*__hist_total THEN "+value+" END) AS "+quoteIdent(aliases[i]))
+			values = append(values, rollupsql.Quantile(q, "__hist_k", "__hist_n", "__hist_cum", "__hist_total")+" AS "+quoteIdent(aliases[i]))
 		}
 	}
 	fmt.Fprintf(b, ", %s_quantiles AS (SELECT %s FROM %s_cdf GROUP BY %s)", prefix, strings.Join(values, ","), prefix, partition)

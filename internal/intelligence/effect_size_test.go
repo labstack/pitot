@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/labstack/pitot/internal/engine"
+	"github.com/labstack/pitot/internal/engine/querytest"
 )
 
 func TestLatencyAnomaliesRequireStatisticalAndPracticalSignificance(t *testing.T) {
@@ -25,15 +26,13 @@ func TestLatencyAnomaliesRequireStatisticalAndPracticalSignificance(t *testing.T
 		{"sub_millisecond_doubling", .3, .6, .001, false},
 		{"real_regression", 20, 60, 1, true},
 		{"flat_baseline_regression", 20, 60, 0, true},
-		{"absolute_below", 10, 15 - 1e-6, .01, false},
-		{"absolute_at", 10, 15, .01, true},
-		{"absolute_above", 10, 15 + 1e-6, .01, true},
+		{"absolute_below", 10, 14, .01, false},
+		{"absolute_above", 10, 16, .01, true},
 		{"relative_below", 100, 120 - 1e-6, .01, false},
-		{"relative_at", 100, 120, .01, true},
-		{"relative_above", 100, 120 + 1e-6, .01, true},
+		{"relative_above", 100, 130, .01, true},
 		{"noisy_baseline", 100, 125, 30, false},
 		{"statistical_below", 20, 30 - 1e-6, 5, false},
-		{"statistical_at", 20, 30, 5, true},
+		{"statistical_above", 20, 45, 5, true},
 		{"improvement", 60, 20, 1, false},
 	}
 	for _, tt := range tests {
@@ -42,9 +41,7 @@ func TestLatencyAnomaliesRequireStatisticalAndPracticalSignificance(t *testing.T
 			if i < 3 {
 				p95 = tt.baseline + float64(i-1)*tt.stddev
 			}
-			if _, err := db.Exec(`INSERT INTO service_rollup VALUES (?, 'default', ?, 100, ?)`, tt.name, start.Add(time.Duration(i-3)*5*time.Minute), p95); err != nil {
-				t.Fatal(err)
-			}
+			querytest.SeedSpanRollup(t, db, start.Add(time.Duration(i-3)*5*time.Minute), "default", tt.name, "", 100, 0, p95)
 		}
 	}
 	d := NewDetector(&engine.Duck{DB: db}, DefaultDetectorConfig())
@@ -56,6 +53,21 @@ func TestLatencyAnomaliesRequireStatisticalAndPracticalSignificance(t *testing.T
 		t.Run(tt.name, func(t *testing.T) {
 			assertEffectSizeFinding(t, d, anomalies, tt.name, AnomalyLatencyDegradation, tt.want, start, end)
 		})
+	}
+}
+
+func TestLatencyIncreaseIncludesExactDecisionBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		current, baseline, z float64
+		want                 bool
+	}{
+		{15 - 1e-6, 10, 4, false}, {15, 10, 4, true}, {15 + 1e-6, 10, 4, true},
+		{120 - 1e-6, 100, 4, false}, {120, 100, 4, true}, {120 + 1e-6, 100, 4, true},
+		{30, 20, 2 - 1e-6, false}, {30, 20, 2, true},
+	} {
+		if got := qualifiesLatencyIncrease(tc.current, tc.baseline, tc.z, 2); got != tc.want {
+			t.Errorf("current=%g baseline=%g z=%g: got %t", tc.current, tc.baseline, tc.z, got)
+		}
 	}
 }
 
@@ -99,9 +111,7 @@ func TestVolumeAnomaliesRequireStatisticalAndPracticalSignificance(t *testing.T)
 			if count == 0 {
 				continue
 			}
-			if _, err := db.Exec(`INSERT INTO service_rollup VALUES (?, 'default', ?, ?, 10)`, tt.name, start.Add(time.Duration(i-3)*5*time.Minute), count); err != nil {
-				t.Fatal(err)
-			}
+			querytest.SeedSpanRollup(t, db, start.Add(time.Duration(i-3)*5*time.Minute), "default", tt.name, "", count, 0, 10)
 		}
 	}
 	d := NewDetector(&engine.Duck{DB: db}, DefaultDetectorConfig())
@@ -132,13 +142,9 @@ func TestAnomalyScatterFloorsRetainFlatAndSingleBucketBaselines(t *testing.T) {
 						} else {
 							spans = value
 						}
-						if _, err := db.Exec(`INSERT INTO service_rollup VALUES ('api', 'default', ?, ?, ?)`, start.Add(time.Duration(i-3)*5*time.Minute), spans, p95); err != nil {
-							t.Fatal(err)
-						}
+						querytest.SeedSpanRollup(t, db, start.Add(time.Duration(i-3)*5*time.Minute), "default", "api", "", spans, 0, float64(p95))
 					}
-					if _, err := db.Exec(`INSERT INTO service_rollup VALUES ('api', 'default', ?, 150, 150)`, start); err != nil {
-						t.Fatal(err)
-					}
+					querytest.SeedSpanRollup(t, db, start, "default", "api", "", 150, 0, 150)
 					statement := latencyAnomalySQL(start.UnixNano(), end.UnixNano(), "")
 					if kind == "volume" {
 						statement = volumeAnomalySQL(start.UnixNano(), end.UnixNano(), "")
@@ -152,7 +158,24 @@ func TestAnomalyScatterFloorsRetainFlatAndSingleBucketBaselines(t *testing.T) {
 					if buckets == 3 {
 						denominator = math.Max(float64(scatter), 1)
 					}
-					if want := 50 / denominator; math.Abs(z-want) > 1e-9 {
+					if kind == "latency" && buckets == 3 {
+						// Each five-minute sample is a single populated bin.
+						estimates := make([]float64, buckets)
+						var mean float64
+						for i := range estimates {
+							k := math.Ceil(math.Log2(float64(100+(i-1)*scatter)) * 8)
+							upper := math.Exp2(k / 8)
+							lower := math.Exp2((k - 1) / 8)
+							estimates[i] = lower + .95*(upper-lower)
+							mean += estimates[i] / float64(buckets)
+						}
+						var variance float64
+						for _, p := range estimates {
+							variance += (p - mean) * (p - mean) / float64(buckets-1)
+						}
+						denominator = math.Max(1, math.Sqrt(variance))
+					}
+					if want := (current - baseline) / denominator; math.Abs(z-want) > 1e-9 {
 						t.Fatalf("z=%g, want %g", z, want)
 					}
 				})
@@ -168,7 +191,7 @@ func effectSizeDB(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.Exec(`CREATE TABLE service_rollup (service TEXT, namespace TEXT, bucket TIMESTAMP_NS, spans BIGINT, p95_ms DOUBLE)`); err != nil {
+	if err := engine.CreateCacheTables(db); err != nil {
 		t.Fatal(err)
 	}
 	return db

@@ -7,6 +7,9 @@ import (
 	"time"
 
 	_ "github.com/duckdb/duckdb-go/v2"
+
+	"github.com/labstack/pitot/internal/engine"
+	"github.com/labstack/pitot/internal/engine/querytest"
 )
 
 func TestOverviewEmptyNamespaceIncludesAllNamespaces(t *testing.T) {
@@ -16,28 +19,13 @@ func TestOverviewEmptyNamespaceIncludesAllNamespaces(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	if _, err := db.Exec(`
-CREATE TABLE service_rollup (
-  bucket TIMESTAMP,
-  namespace VARCHAR,
-  service VARCHAR,
-  spans BIGINT,
-  served_spans BIGINT,
-  error_rate DOUBLE,
-  p50_ms DOUBLE,
-  p95_ms DOUBLE,
-  log_count BIGINT,
-  metric_count BIGINT
-)`); err != nil {
-		t.Fatalf("create service_rollup: %v", err)
+	if err := engine.CreateCacheTables(db); err != nil {
+		t.Fatal(err)
 	}
 
 	stamp := time.Date(2026, 8, 23, 20, 0, 0, 0, time.UTC)
-	if _, err := db.Exec(`INSERT INTO service_rollup VALUES
-    (?, 'prod', 'checkout', 2, 2, 0, 10, 20, 1, 1),
-    (?, 'staging', 'catalog', 3, 3, 0, 10, 20, 1, 1)`, stamp, stamp); err != nil {
-		t.Fatalf("insert service rollups: %v", err)
-	}
+	querytest.SeedSpanRollup(t, db, stamp, "prod", "checkout", "", 2, 0, 20)
+	querytest.SeedSpanRollup(t, db, stamp, "staging", "catalog", "", 3, 0, 20)
 
 	svc := New(SQLDB(db), newTestRepository(t).Parquet, 30)
 	result, err := svc.Overview(context.Background(), Scope{Start: stamp.Add(-time.Minute), End: stamp.Add(time.Minute)}, 100)
@@ -46,5 +34,24 @@ CREATE TABLE service_rollup (
 	}
 	if result.ServiceCount != 2 || result.TotalSpans != 5 {
 		t.Fatalf("overview = %#v, want both namespaces", result)
+	}
+}
+
+func TestOverviewCountsDistinctMetricResourcesAcrossMinutes(t *testing.T) {
+	d, _, svc := newCompletedReadTest(t)
+	at := time.Now().UTC().Truncate(time.Minute).Add(-time.Hour)
+	if _, err := d.DB.Exec(`INSERT INTO resource_rollup (namespace,bucket,service,signal,resource) VALUES
+ ('ns',$1,'agent','metrics',{'host.name':'a'}),('ns',$2,'agent','metrics',{'host.name':'a'}),
+ ('ns',$2,'agent','metrics',{'host.name':'b'}),('ns',$2,'agent','logs',{'host.name':'c'}),
+ ('other',$2,'agent','metrics',{'host.name':'d'}),('ns',$3,'agent','metrics',{'host.name':'e'})`, at, at.Add(time.Minute), at.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	o, err := svc.Overview(t.Context(), Scope{Start: at, End: at.Add(2 * time.Minute), Namespace: "ns"}, 10)
+	if err != nil || len(o.Services) != 1 {
+		t.Fatalf("overview=%+v err=%v", o, err)
+	}
+	s := o.Services[0]
+	if s.Service != "agent" || s.MetricCount != 2 || s.Spans != 0 || s.P50MS != 0 || s.P95MS != 0 || s.ErrorRate != 0 {
+		t.Fatalf("metric-only service: %+v", s)
 	}
 }

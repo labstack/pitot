@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/labstack/pitot/internal/engine/querytest"
 	"github.com/labstack/pitot/internal/observability"
 	"github.com/labstack/pitot/internal/queryrows"
 )
@@ -15,11 +16,9 @@ import (
 func TestRollupPanelsReuseServices(t *testing.T) {
 	engine, _ := newTestEngine(t)
 	at := fixtureStart
-	_, err := engine.DB.Exec(`INSERT INTO service_rollup(namespace,bucket,service,spans,served_spans,p50_ms,p95_ms,error_rate,log_count,metric_count) VALUES ('shop',?,'checkout',10,10,50,100,.1,2,3),('shop',?,'payment',20,20,20,40,0,1,1)`, at, at)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = engine.DB.Exec(`INSERT INTO edge_rollup(namespace,bucket,caller,callee,calls,avg_ms,error_rate,edge_type) VALUES ('shop',?,'checkout','payment',10,20,.1,'call')`, at)
+	querytest.SeedSpanRollup(t, engine.DB, at, "shop", "checkout", "", 10, 1, 100)
+	querytest.SeedSpanRollup(t, engine.DB, at, "shop", "payment", "", 20, 0, 40)
+	_, err := engine.DB.Exec(`INSERT INTO edge_rollup(namespace,bucket,caller,callee,calls,avg_ms,error_rate,edge_type) VALUES ('shop',?,'checkout','payment',10,20,.1,'call')`, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +44,7 @@ func TestRollupPanelsReuseServices(t *testing.T) {
 	if got[1].Status != "ok" || got[1].Frame.Rows != 3 || got[1].Frame.Values[7][2].(float64) != 10 {
 		t.Fatalf("edges: %+v", got[1])
 	}
-	if got[1].Frame.Columns[9].Name != "p95_ms" || got[1].Frame.Values[9][0] != float64(100) || got[1].Frame.Values[6][0] != nil || got[1].Frame.Values[9][2] != nil || got[1].Frame.Values[6][2] != float64(20) {
+	if got[1].Frame.Columns[9].Name != "p95_ms" || got[1].Frame.Values[9][0] != overview.Services[0].P95MS || got[1].Frame.Values[6][0] != nil || got[1].Frame.Values[9][2] != nil || got[1].Frame.Values[6][2] != float64(20) {
 		t.Fatalf("mixed node/edge latency semantics: %+v", got[1].Frame)
 	}
 	d.Panels[0].Query.Where = []string{"namespace = 'missing'"}
@@ -59,10 +58,9 @@ func TestRollupPanelsReuseServices(t *testing.T) {
 func TestRollupPanelsAggregateContract(t *testing.T) {
 	engine, _ := newTestEngine(t)
 	at := fixtureStart
-	_, err := engine.DB.Exec(`INSERT INTO service_rollup VALUES ('shop',?,'checkout',10,10,50,100,.1,2,3),('shop',?,'checkout',30,30,70,200,0,4,5),('shop',?,'payment',20,20,20,40,0,1,1)`, at, at.Add(10*time.Minute), at)
-	if err != nil {
-		t.Fatal(err)
-	}
+	querytest.SeedSpanRollup(t, engine.DB, at, "shop", "checkout", "", 10, 1, 100)
+	querytest.SeedSpanRollup(t, engine.DB, at.Add(10*time.Minute), "shop", "checkout", "", 30, 0, 200)
+	querytest.SeedSpanRollup(t, engine.DB, at, "shop", "payment", "", 20, 0, 40)
 	reader := observability.New(engine, engine, 30)
 	e := NewExecutor(engine, 30)
 	e.SetRollupReader(reader)
@@ -81,7 +79,7 @@ func TestRollupPanelsAggregateContract(t *testing.T) {
 	if got[0].Frame == nil || !reflect.DeepEqual(got[0].Frame.Health, want) {
 		t.Fatalf("health aggregate got %+v want %+v", got, want)
 	}
-	if got[0].Frame.Rows != 1 || got[0].Frame.Values[5][0] != float64(200) {
+	if got[0].Frame.Rows != 1 || got[0].Frame.Values[5][0] != o.Services[0].P95MS {
 		t.Fatalf("service p95: %+v", got[0])
 	}
 }
@@ -149,11 +147,11 @@ func TestRollupPanelsValidateScopeOnly(t *testing.T) {
 func TestRollupPanelsApplyServiceBeforeLimit(t *testing.T) {
 	engine, _ := newTestEngine(t)
 	at := fixtureStart
-	_, err := engine.DB.Exec(`INSERT INTO service_rollup SELECT 'shop',?,'noisy-'||i,100,100,3000,4000,.5,0,0 FROM generate_series(1,500) AS t(i)`, at)
+	_, err := engine.DB.Exec(`INSERT INTO span_rollup SELECT 'shop',?,'noisy-'||i,'','STATUS_CODE_ERROR',100,400000,4000,4000,map([96],[100::UBIGINT]) FROM generate_series(1,500) AS t(i)`, at)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = engine.DB.Exec(`INSERT INTO service_rollup VALUES ('shop',?,'quiet',1,1,1,2,0,0,0)`, at)
+	_, err = engine.DB.Exec(`INSERT INTO span_rollup VALUES ('shop',?,'quiet','','',1,2,2,2,map([8],[1::UBIGINT]))`, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,9 +213,10 @@ func (db *countingHealthReadDB) QueryContext(ctx context.Context, sql string, ar
 func TestHealthPanelReadsOnlySummaryAndTrendForScopedRollups(t *testing.T) {
 	engine, _ := newTestEngine(t)
 	at := fixtureStart
-	if _, err := engine.DB.Exec(`INSERT INTO service_rollup VALUES ('shop',?,'checkout',10,10,50,100,.1,2,3),('shop',?,'checkout',30,30,70,200,0,4,5),('other',?,'checkout',100,100,1,1,1,0,0),('shop',?,'payment',100,100,1,1,1,0,0)`, at, at.Add(10*time.Minute), at, at); err != nil {
-		t.Fatal(err)
-	}
+	querytest.SeedSpanRollup(t, engine.DB, at, "shop", "checkout", "", 10, 1, 100)
+	querytest.SeedSpanRollup(t, engine.DB, at.Add(10*time.Minute), "shop", "checkout", "", 30, 0, 200)
+	querytest.SeedSpanRollup(t, engine.DB, at, "other", "checkout", "", 100, 100, 1)
+	querytest.SeedSpanRollup(t, engine.DB, at, "shop", "payment", "", 100, 100, 1)
 	counter := &countingHealthReadDB{DB: engine}
 	executor := NewExecutor(engine, 30)
 	executor.SetRollupReader(observability.New(counter, engine, 30))

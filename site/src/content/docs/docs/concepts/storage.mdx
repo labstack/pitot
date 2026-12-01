@@ -247,10 +247,25 @@ rollups process disjoint ingestion windows up to that horizon, recomputing each
 affected event-time bucket in full. Raw committed telemetry remains queryable
 before its next rollup pass.
 
-Error-rate, latency, and volume detectors read service-rollup minutes through
-the last completed minute before the service watermark. The baseline has the
-same length as the current period. Latency uses the span-weighted mean of the
-rollup's served-span minute p95 values; log-pattern detection still reads logs.
+The service-minute SQL relation keeps additive span, served-span, error-span
+and log counts. Overview, alerts and structured span-rollup panels derive
+window latency from merged scale-3 histogram bins. Latency prefers served work
+over the entire group, with an all-span fallback for outbound-only groups.
+Error rates and volumes count all spans. Overview's `metric_count` counts
+distinct reporting resource identities in the selected service and time window.
+
+When updating a saved SQL panel that used `service_rollup.error_rate`, divide
+`sum(error_spans)::DOUBLE` by `nullif(sum(spans), 0)` for the window. Use
+structured `p50(duration_ms)` and `p95(duration_ms)` measures for the removed
+latency columns. The former `service_rollup.metric_count` summed distinct
+metric names per minute. To count reporting resources over the window, use
+`count(DISTINCT resource)` on `resource_rollup` with `signal = 'metrics'`.
+
+Error-rate, latency and volume detectors read span-rollup minutes through the
+last completed minute before the service watermark. Each baseline has the same
+length as its current window. Latency compares the two whole-window p95s.
+Error detection compares whole-window error fractions. Both estimate baseline
+scatter from five-minute buckets. Log-pattern detection reads logs.
 
 Ingest admission starts adapting a rows-per-second cap at 512 batches of
 reclaimable generation-0 compaction debt. Rising debt decreases the cap by 15%
