@@ -80,7 +80,11 @@ dashboard they live on or the exact viewport width.
 relative window's start and end to the resolved step grid before keying and
 querying (`ceil` on `end` so live sub-step events are not dropped), so
 successive refreshes of a "last 1h" panel cover aligned bucket boundaries and a
-refresh can reuse prior buckets. Unbucketed raw panels keep exact `[start, end)`
+refresh can reuse prior buckets. Because `ceil` can place `window.End` ahead of
+the resolved query time (`result_cache.go` measures entry age from the stamp),
+clamp each stored entry's stamp to `min(window.End, queryNow)` (or stamp with
+computation time) so a future-rounded `end` never produces a negative entry age
+that outlives `QueryCacheTTL`. Unbucketed raw panels keep exact `[start, end)`
 bounds.
 
 **Extent cache.** Split a bucketed window at the snapshot-consistent rollup
@@ -94,11 +98,14 @@ split)`: the extent cache subscribes to batch publication (using each batch's
 `SpanTime`/`LogTime`/`MetricTime` footer bounds, treating unknown bounds as
 overlapping; for rollup-backed extents, firing when the batch's rollup/partial
 write commits) as well as compaction and retention retirement, immediately
-evicting any overlapping closed extent. To close the check-then-insert race
-where an overlapping publication lands while an extent query is in flight, each
-extent read records a monotonic invalidation generation before pinning its read
-snapshot, and cache insertion under the extent mutex drops the result if an
-overlapping invalidation advanced the generation since the snapshot was pinned.
+evicting any overlapping closed extent. To keep both hits and insertions
+snapshot-consistent, each panel run pins one read snapshot together with the
+monotonic invalidation generation: an extent lookup hits only when the cached
+entry's recorded generation equals the caller's pinned generation (otherwise the
+reader computes `[start, split)` from its own pinned snapshot rather than mixing
+a newer cached extent with an older tail), and insertion under the extent mutex
+drops the result if an overlapping invalidation advanced the generation after
+the snapshot was pinned.
 
 **TTL and revalidation.** Set the live (tail) TTL at least as long as the
 refresh period and retain today's half-TTL background stale-while-revalidate on
@@ -261,24 +268,28 @@ must come from footer event-time bounds or the split falls back to off.
   whole-dashboard hash to a per-panel spec hash. Pure key change; coarser keys
   make more requests coalesce onto one flight. Update the covering test.
 - **Phase 3 — step-aligned relative windows** (`resolveWindow`,
-  `timerange.go`), compatible with the `1970-01-01` grid and SQL `metricLookback`.
+  `timerange.go`), compatible with the `1970-01-01` grid and SQL `metricLookback`,
+  clamping stored cache stamps to `min(window.End, queryNow)` so `ceil`-aligned
+  windows never start with negative age and outlive `QueryCacheTTL`.
   Makes consecutive refreshes target identical bucket ranges (precondition for any
   extent reuse) and stabilizes the Phase-2 key across refreshes.
 - **Phase 4 — extent cache (hardest, gated behind 0007).** Split at
   `floor(min(coverage.FreshTo(), now - safety_lag), interval)`, cache the closed
-  half under an aligned `[start, split)` long-TTL flight evicted on overlapping
-  batch/rollup publication or retirement (no half-TTL timer polling on closed
-  extents), re-query only the tail with live-TTL + half-TTL revalidation, and
-  stitch half-open. Highest correctness surface (watermark race, late-data
-  invalidation, boundary bucket); gate on those tests and a measured long-window
-  raw-aggregate cost.
+  half under an aligned `[start, split)` long-TTL flight tagged with the pinned
+  invalidation generation (requiring `entry.gen == pinnedGen` on hit so closed
+  and tail halves never mix snapshots) and evicted on overlapping batch/rollup
+  publication or retirement (no half-TTL timer polling on closed extents),
+  re-query only the tail with live-TTL + half-TTL revalidation, and stitch
+  half-open. Highest correctness surface (watermark race, snapshot/generation
+  matching, late-data invalidation, boundary bucket); gate on those tests and a
+  measured long-window raw-aggregate cost.
 
 **Risks (ranked):** (1) a watermark race caches a still-changing bucket and the
 long TTL serves it wrong for the whole TTL; (2) stitch-seam double-count or drop;
 (3) the referenced-variable reduction drops a result-affecting field; (4) LRU
 eviction defeats the long TTL, or extent entries blow the 64 MiB budget; (5) the
-step-aligned window is a visible semantic change interacting with the existing
-relative-vs-fixed stamp logic.
+step-aligned window is a visible semantic change whose `ceil`-rounded `end` must
+not advance the cache entry stamp past `queryNow`.
 
 **Measurement.** A/B one lever per branch against the same Hetzner ccx33 read
 gate, never co-merged: 0012 moves `drill-traces` and 0013 moves `trace-detail`,
