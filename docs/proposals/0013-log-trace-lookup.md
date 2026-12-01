@@ -1,7 +1,8 @@
 # Indexed trace logs
 
-Status: Draft
+Status: Implemented
 Date: 2026-11-20
+Pull request: #507
 
 ## Summary
 
