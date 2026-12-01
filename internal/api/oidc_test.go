@@ -792,10 +792,9 @@ func TestOIDCAuthorizationScopes(t *testing.T) {
 	withGroups := []string{"openid", "profile", "email", "groups"}
 
 	cases := []struct {
-		name            string
-		cfg             config.Config
-		scopesSupported []string
-		want            []string
+		name string
+		cfg  config.Config
+		want []string
 	}{
 		{
 			name: "no policy requests standard scopes",
@@ -803,10 +802,9 @@ func TestOIDCAuthorizationScopes(t *testing.T) {
 			want: standard,
 		},
 		{
-			name:            "domain allowlist omits groups even when provider supports it",
-			cfg:             config.Config{OIDCAllowedDomains: "example.com"},
-			scopesSupported: []string{"openid", "profile", "email", "groups"},
-			want:            standard,
+			name: "domain allowlist omits groups",
+			cfg:  config.Config{OIDCAllowedDomains: "example.com"},
+			want: standard,
 		},
 		{
 			name: "blank group lists omit groups",
@@ -818,33 +816,44 @@ func TestOIDCAuthorizationScopes(t *testing.T) {
 			want: standard,
 		},
 		{
-			name: "allowed groups requests groups when discovery omits scopes_supported",
-			cfg:  config.Config{OIDCAllowedGroups: "sre"},
+			name: "allowed groups requests groups including names with spaces",
+			cfg:  config.Config{OIDCAllowedGroups: "Platform Engineers"},
 			want: withGroups,
 		},
 		{
-			name:            "admin group mapping requests groups when discovery advertises it",
-			cfg:             config.Config{OIDCAdminGroups: "pitot-admins"},
-			scopesSupported: []string{"openid", "profile", "email", "groups"},
-			want:            withGroups,
+			name: "admin group mapping requests groups",
+			cfg:  config.Config{OIDCAdminGroups: "pitot-admins"},
+			want: withGroups,
 		},
 		{
-			name:            "operator group mapping requests groups when discovery advertises it",
-			cfg:             config.Config{OIDCOperatorGroups: "operators"},
-			scopesSupported: []string{"openid", "profile", "email", "groups"},
-			want:            withGroups,
+			name: "operator group mapping requests groups",
+			cfg:  config.Config{OIDCOperatorGroups: "operators"},
+			want: withGroups,
 		},
 		{
-			name:            "group policy omits groups when provider advertises scopes without it",
-			cfg:             config.Config{OIDCAllowedGroups: "sre", OIDCAdminGroups: "pitot-admins"},
-			scopesSupported: []string{"openid", "profile", "email", "offline_access"},
-			want:            standard,
+			name: "explicit PITOT_OIDC_SCOPES overrides group policy default",
+			cfg: config.Config{
+				OIDCAllowedGroups: "sre",
+				OIDCScopes:        "openid, profile, email",
+			},
+			want: standard,
+		},
+		{
+			name: "explicit PITOT_OIDC_SCOPES supports custom scope releasing groups",
+			cfg: config.Config{
+				OIDCAdminGroups: "pitot-admins",
+				OIDCScopes:      "openid, profile, email, https://example.com/auth/groups",
+			},
+			want: []string{"openid", "profile", "email", "https://example.com/auth/groups"},
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := oidcAuthorizationScopes(tc.cfg, tc.scopesSupported)
+			got, err := oidcAuthorizationScopes(tc.cfg)
+			if err != nil {
+				t.Fatalf("oidcAuthorizationScopes error = %v", err)
+			}
 			if !slices.Equal(got, tc.want) {
 				t.Fatalf("oidcAuthorizationScopes = %v, want %v", got, tc.want)
 			}

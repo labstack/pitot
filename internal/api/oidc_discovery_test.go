@@ -520,47 +520,41 @@ func TestOIDCDiscoveryWrongIssuerOnRetryStaysUnavailable(t *testing.T) {
 	}
 }
 
-func TestOIDCStartRequestsGroupsScopeOnlyWhenNeededAndSupported(t *testing.T) {
+func TestOIDCStartRequestsExpectedAuthorizationScopes(t *testing.T) {
 	cases := []struct {
 		name            string
 		cfg             func(*config.Config)
-		scopesSupported any
-		hasScopesField  bool
+		scopesSupported []string
 		wantScope       string
 	}{
 		{
-			name:            "google domain allowlist",
+			name:            "google domain allowlist omits groups",
 			cfg:             func(c *config.Config) { c.OIDCAllowedDomains = "example.com" },
 			scopesSupported: []string{"openid", "email", "profile"},
-			hasScopesField:  true,
 			wantScope:       "openid profile email",
 		},
 		{
-			name:            "entra group policy without groups scope",
+			name:            "group policy keeps groups even when omitted from scopes_supported",
 			cfg:             func(c *config.Config) { c.OIDCAllowedGroups = "sre" },
+			scopesSupported: []string{"openid", "profile", "email"},
+			wantScope:       "openid profile email groups",
+		},
+		{
+			name: "entra group policy uses PITOT_OIDC_SCOPES override",
+			cfg: func(c *config.Config) {
+				c.OIDCAllowedGroups = "sre"
+				c.OIDCScopes = "openid,profile,email"
+			},
 			scopesSupported: []string{"openid", "profile", "email", "offline_access"},
-			hasScopesField:  true,
 			wantScope:       "openid profile email",
 		},
 		{
-			name:            "okta group policy with groups scope",
-			cfg:             func(c *config.Config) { c.OIDCAdminGroups = "pitot-admins" },
-			scopesSupported: []string{"openid", "profile", "email", "groups"},
-			hasScopesField:  true,
-			wantScope:       "openid profile email groups",
-		},
-		{
-			name:           "group policy with discovery omitting scopes_supported",
-			cfg:            func(c *config.Config) { c.OIDCOperatorGroups = "operators" },
-			hasScopesField: false,
-			wantScope:      "openid profile email groups",
-		},
-		{
-			name:            "group policy tolerates malformed scopes_supported metadata",
-			cfg:             func(c *config.Config) { c.OIDCAllowedGroups = "sre" },
-			scopesSupported: "unexpected-string",
-			hasScopesField:  true,
-			wantScope:       "openid profile email groups",
+			name: "custom scope releasing groups via PITOT_OIDC_SCOPES",
+			cfg: func(c *config.Config) {
+				c.OIDCAdminGroups = "pitot-admins"
+				c.OIDCScopes = "openid, profile, email, https://example.com/auth/groups"
+			},
+			wantScope: "openid profile email https://example.com/auth/groups",
 		},
 	}
 
@@ -581,7 +575,7 @@ func TestOIDCStartRequestsGroupsScopeOnlyWhenNeededAndSupported(t *testing.T) {
 					"subject_types_supported":               []string{"public"},
 					"id_token_signing_alg_values_supported": []string{"RS256"},
 				}
-				if tc.hasScopesField {
+				if tc.scopesSupported != nil {
 					doc["scopes_supported"] = tc.scopesSupported
 				}
 				w.Header().Set("Content-Type", "application/json")
@@ -609,4 +603,12 @@ func TestOIDCStartRequestsGroupsScopeOnlyWhenNeededAndSupported(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("rejects invalid OIDCScopes before discovery", func(t *testing.T) {
+		fixture := newOIDCDiscoveryFixture(t, "https://issuer.example.com")
+		fixture.cfg.OIDCScopes = "profile,email"
+		if _, err := fixture.register(t.Context(), fastOIDCDiscovery); err == nil {
+			t.Fatal("register accepted OIDCScopes missing openid")
+		}
+	})
 }

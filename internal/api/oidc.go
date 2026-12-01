@@ -52,6 +52,10 @@ func registerOIDCRoutes(ctx context.Context, e *echo.Echo, cfg config.Config, us
 	if users == nil || identities == nil || sessions == nil || audit == nil {
 		return nil, fmt.Errorf("OIDC dependencies are required")
 	}
+	scopes, err := oidcAuthorizationScopes(cfg)
+	if err != nil {
+		return nil, err
+	}
 	callback := strings.TrimRight(cfg.PublicURL, "/") + "/api/auth/oidc/callback"
 	discovery := &OIDCDiscovery{
 		issuer: cfg.OIDCIssuerURL, timing: timing, done: make(chan struct{}),
@@ -61,12 +65,12 @@ func registerOIDCRoutes(ctx context.Context, e *echo.Echo, cfg config.Config, us
 				oauth: oauth2.Config{
 					ClientID: cfg.OIDCClientID, ClientSecret: cfg.OIDCClientSecret,
 					Endpoint: provider.Endpoint(), RedirectURL: callback,
-					Scopes: oidcAuthorizationScopes(cfg, discoveredScopesSupported(provider)),
+					Scopes: scopes,
 				},
 			}
 		},
 	}
-	err := discovery.attempt(ctx)
+	err = discovery.attempt(ctx)
 	if err != nil && oidcConfigurationInvalid(err) {
 		return nil, fmt.Errorf("discover OIDC provider: %w", err)
 	}
@@ -391,30 +395,23 @@ func oidcGroupPolicyConfigured(cfg config.Config) bool {
 }
 
 // oidcAuthorizationScopes returns the OAuth 2.0 scopes to request at the
-// authorization endpoint. "groups" is not a standard OIDC Core scope:
-// providers such as Google and Microsoft Entra ID reject it with invalid_scope,
-// and Entra ID emits group claims from application token configuration rather
-// than a scope. Request it only when a group policy uses the claim and the
-// provider's discovery metadata does not advertise a scope set without it.
-func oidcAuthorizationScopes(cfg config.Config, scopesSupported []string) []string {
-	scopes := []string{oidc.ScopeOpenID, "profile", "email"}
-	if !oidcGroupPolicyConfigured(cfg) {
-		return scopes
+// authorization endpoint. When PITOT_OIDC_SCOPES is set, its validated list is
+// used directly; otherwise Pitot requests openid, profile, and email, appending
+// groups whenever a group policy uses the claim (even if the provider's
+// discovery metadata omits non-core scopes per OIDC Discovery 1.0 §3).
+func oidcAuthorizationScopes(cfg config.Config) ([]string, error) {
+	explicit, err := cfg.ParsedOIDCScopes()
+	if err != nil {
+		return nil, err
 	}
-	if len(scopesSupported) == 0 || slices.Contains(scopesSupported, "groups") {
+	if len(explicit) != 0 {
+		return explicit, nil
+	}
+	scopes := []string{oidc.ScopeOpenID, "profile", "email"}
+	if oidcGroupPolicyConfigured(cfg) {
 		scopes = append(scopes, "groups")
 	}
-	return scopes
-}
-
-func discoveredScopesSupported(provider *oidc.Provider) []string {
-	var meta struct {
-		ScopesSupported []string `json:"scopes_supported"`
-	}
-	if err := provider.Claims(&meta); err != nil {
-		return nil
-	}
-	return meta.ScopesSupported
+	return scopes, nil
 }
 
 // groupPolicyConfigured reports whether any decision depends on group claims.
