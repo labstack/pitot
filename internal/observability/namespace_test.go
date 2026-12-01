@@ -55,3 +55,20 @@ func TestOverviewCountsDistinctMetricResourcesAcrossMinutes(t *testing.T) {
 		t.Fatalf("metric-only service: %+v", s)
 	}
 }
+
+func TestOverviewIncludesLogOnlyService(t *testing.T) {
+	d, _, svc := newCompletedReadTest(t)
+	at := time.Now().UTC().Truncate(time.Minute).Add(-time.Hour)
+	if _, err := d.DB.Exec(`INSERT INTO log_rollup VALUES
+      ('ns',$1,'collector','INFO',4),('ns',$1,'collector','WARN',2),('other',$1,'collector','INFO',10)`, at); err != nil {
+		t.Fatal(err)
+	}
+	o, err := svc.Overview(t.Context(), Scope{Start: at, End: at.Add(time.Minute), Namespace: "ns"}, 10)
+	if err != nil || len(o.Services) != 1 {
+		t.Fatalf("overview=%+v err=%v", o, err)
+	}
+	s := o.Services[0]
+	if s.Service != "collector" || s.LogCount != 6 || s.MetricCount != 0 || s.Spans != 0 || s.ErrorRate != 0 || s.P50MS != 0 || s.P95MS != 0 {
+		t.Fatalf("log-only service: %+v", s)
+	}
+}

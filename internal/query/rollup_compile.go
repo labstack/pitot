@@ -77,8 +77,8 @@ func compileRollupQuery(p *Panel, measures []Measure, filters []Filter, scope Sc
 func rollupQuantileSQL(q float64) string {
 	return fmt.Sprintf(`(SELECT %[2]s FROM (SELECT k,n,sum(n) OVER (ORDER BY k) cum,sum(n) OVER () total
  FROM (SELECT e.key k,sum(e.value)::DOUBLE n
- FROM unnest(flatten(list_transform(coalesce(list(hist) FILTER (WHERE `+rollupsql.Served+`),list(hist)), lambda h: map_entries(h)))) entries(e)
- GROUP BY e.key)) cumulative WHERE cum >= %[1]s*total ORDER BY k LIMIT 1)`, sqlFloat(q), rollupsql.Interpolate(sqlFloat(q), "k", "n", "cum", "total"))
+ FROM unnest(flatten(list_transform(list(hist), lambda h: map_entries(h)))) entries(e)
+ GROUP BY e.key HAVING sum(e.value)>0)) cumulative WHERE cum >= %[1]s*total ORDER BY k LIMIT 1)`, sqlFloat(q), rollupsql.Interpolate(sqlFloat(q), "k", "n", "cum", "total"))
 }
 
 func rollupMeasureSQL(m Measure, seconds, partition string) string {

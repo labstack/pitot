@@ -12,16 +12,17 @@ const (
 
 // Bin maps a duration in milliseconds to a scale-3 exponential histogram key.
 func Bin(duration string) string {
-	return fmt.Sprintf("CASE WHEN %[1]s>0 THEN coalesce(try_cast(ceil(log2(%[1]s)*8) AS INTEGER),2147483647) ELSE -2147483648 END", duration)
+	return fmt.Sprintf("CASE WHEN %[1]s>0 AND NOT isnan(%[1]s) THEN coalesce(try_cast(ceil(log2(%[1]s)*8) AS INTEGER),2147483647) ELSE -2147483648 END", duration)
 }
 
 // Interpolate locates the rank linearly within (2^((k-1)/8), 2^(k/8)].
-// Zero has its own sentinel. A positive estimate is within one bin of the observation.
+// Zero has its own sentinel. At k >= 8192 the upper edge exceeds DOUBLE's
+// finite range, so saturate before computing the width of that bin.
 func Interpolate(q, k, n, cum, total string) string {
 	lower := "pow(2.0,(" + k + "-1)/8.0)"
 	upper := "pow(2.0," + k + "/8.0)"
 	fraction := fmt.Sprintf("greatest(0.0,least(1.0,(%s*%s-(%s-%s))/%s))", q, total, cum, n, n)
-	return fmt.Sprintf("CASE WHEN %s=-2147483648 THEN 0.0 ELSE %s+(%s-%s)*%s END", k, lower, upper, lower, fraction)
+	return fmt.Sprintf("CASE WHEN %s=-2147483648 THEN 0.0 WHEN %s>=8192 THEN 1.7976931348623157e308::DOUBLE ELSE %s+(%s-%s)*%s END", k, k, lower, upper, lower, fraction)
 }
 
 // Quantile reduces cumulative, nonempty bins to one quantile per group.
@@ -56,13 +57,13 @@ func ServiceWindow(where, bucket string) string {
 ), cdf AS (
     SELECT *, sum(n) OVER (PARTITION BY ` + group + ` ORDER BY k) AS cum,
               sum(n) OVER (PARTITION BY ` + group + `) AS total
-    FROM bins
+    FROM bins WHERE n>0
 ), latency AS (
     SELECT ` + group + `, ` + Quantile("0.5", "k", "n", "cum", "total") + ` AS p50,
            ` + Quantile("0.95", "k", "n", "cum", "total") + ` AS p95
     FROM cdf GROUP BY ` + group + `
 )
-SELECT ` + group + `, spans, error_spans, coalesce(error_rate,0) AS error_rate,
+SELECT ` + group + `, spans, served_spans, error_spans, coalesce(error_rate,0) AS error_rate,
        coalesce(p50,0) AS p50, coalesce(p95,0) AS p95
 FROM counts LEFT JOIN latency USING (` + group + `)`
 }

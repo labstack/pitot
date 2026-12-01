@@ -10,6 +10,7 @@ import (
 	"github.com/labstack/pitot/internal/intelligence"
 	"github.com/labstack/pitot/internal/observability"
 	"github.com/labstack/pitot/internal/telemetry"
+	telemetrystore "github.com/labstack/pitot/internal/telemetry/store"
 )
 
 func TestServiceWindowAgreesAcrossOverviewAlertsDetectorAndDashboards(t *testing.T) {
@@ -42,8 +43,13 @@ func TestServiceWindowAgreesAcrossOverviewAlertsDetectorAndDashboards(t *testing
 	// determine the api latency. The load generator falls back across both minutes.
 	add("api", "SPAN_KIND_CLIENT", 2, 100, 50, 600000)
 	add("load", "SPAN_KIND_PRODUCER", 3, 100, 50, 320)
-	commit(t, repo, spans, nil)
-	if _, err := d.DB.Exec(`INSERT INTO rollup_state VALUES ('service_rollup_v3',?,now())`, end.UnixNano()); err != nil {
+	if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: "agreement", Spans: spans}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.RefreshDashboardRollups(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.DB.Exec(`UPDATE rollup_state SET last_ingested_unix_nano=? WHERE cache_key='service_rollup_v3'`, end.UnixNano()); err != nil {
 		t.Fatal(err)
 	}
 	overview, err := observability.New(d, d, 30).Overview(t.Context(), observability.Scope{Start: start, End: end}, 100)
@@ -93,19 +99,36 @@ func TestServiceWindowAgreesAcrossOverviewAlertsDetectorAndDashboards(t *testing
 			}
 
 			panel := Panel{Viz: "table", Query: &Spec{From: "spans", By: []string{"service"}}}
-			compiled, err := compileRollupQuery(&panel, measuresOf(t, "spans", "p50(duration_ms)", "p95(duration_ms)", "error_rate()"), nil, Scope{Start: start, End: end})
-			if err != nil {
-				t.Fatal(err)
+			scope := Scope{Start: start, End: end}
+			var filters []Filter
+			selectKinds := ""
+			if svc.Service == "api" {
+				const served = "kind NOT IN ('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER')"
+				f, err := checkFilter(t.Context(), d, signals["spans"], nil, served)
+				if err != nil {
+					t.Fatal(err)
+				}
+				filters = []Filter{f}
+				selectKinds = " AND " + served
 			}
-			var service string
+			dashboard := func(filters []Filter, measures []string, values ...any) {
+				t.Helper()
+				compiled, err := compileQuery(&panel, measuresOf(t, "spans", measures...), filters, scope)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var service string
+				if err := d.DB.QueryRow("SELECT * FROM ("+compiled.SQL+") WHERE service=?", append(compiled.Args, svc.Service)...).Scan(append([]any{&service}, values...)...); err != nil {
+					t.Fatal(err)
+				}
+			}
 			var p50, p95, rate float64
-			if err := d.DB.QueryRow("SELECT * FROM ("+compiled.SQL+") WHERE service=?", append(compiled.Args, svc.Service)...).Scan(&service, &p50, &p95, &rate); err != nil {
-				t.Fatal(err)
-			}
+			dashboard(filters, []string{"p50(duration_ms)", "p95(duration_ms)"}, &p50, &p95)
+			dashboard(nil, []string{"error_rate()"}, &rate)
 			if p50 != svc.P50MS || p95 != svc.P95MS || rate != svc.ErrorRate*100 {
 				t.Fatalf("dashboard %g/%g/%g, overview %+v", p50, p95, rate, svc)
 			}
-			if err := d.DB.QueryRow("SELECT "+rollupQuantileSQL(.5)+","+rollupQuantileSQL(.95)+" FROM span_rollup WHERE service=? AND bucket>=? AND bucket<?", svc.Service, start, end).Scan(&p50, &p95); err != nil {
+			if err := d.DB.QueryRow("SELECT "+rollupQuantileSQL(.5)+","+rollupQuantileSQL(.95)+" FROM span_rollup WHERE service=? AND bucket>=? AND bucket<?"+selectKinds, svc.Service, start, end).Scan(&p50, &p95); err != nil {
 				t.Fatal(err)
 			}
 			if p50 != svc.P50MS || p95 != svc.P95MS {

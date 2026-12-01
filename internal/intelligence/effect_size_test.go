@@ -232,3 +232,35 @@ func assertEffectSizeFinding(t *testing.T, d *Detector, anomalies []Anomaly, ser
 		t.Fatalf("qualified finding severity: %+v", annotations)
 	}
 }
+
+func TestLatencyScatterUsesWholeBaselinePopulation(t *testing.T) {
+	db := effectSizeDB(t)
+	start := time.Date(2026, 10, 1, 12, 15, 0, 0, time.UTC)
+	end := start.Add(15 * time.Minute)
+	for _, service := range []string{"api", "outbound"} {
+		kind := "SPAN_KIND_SERVER"
+		if service == "outbound" {
+			kind = "SPAN_KIND_CLIENT"
+		}
+		querytest.SeedSpanRollup(t, db, start.Add(-15*time.Minute), "default", service, kind, 100, 0, 20)
+		querytest.SeedSpanRollup(t, db, start.Add(-10*time.Minute), "default", service, "SPAN_KIND_CLIENT", 1, 0, 600000)
+		querytest.SeedSpanRollup(t, db, start.Add(-5*time.Minute), "default", service, kind, 100, 0, 20)
+		querytest.SeedSpanRollup(t, db, start, "default", service, kind, 100, 0, 60)
+	}
+	d := NewDetector(&engine.Duck{DB: db}, DefaultDetectorConfig())
+	rows, err := d.readWindowAnomalies(t.Context(), start, end, latencyAnomalySQL)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("rows=%+v err=%v", rows, err)
+	}
+	for _, row := range rows {
+		if row.baseline < 19 || row.baseline > 22 || row.current < 55 || row.current > 65 {
+			t.Fatalf("unexpected latency: %+v", row)
+		}
+		if row.service == "api" && math.Abs(row.zScore-(row.current-row.baseline)/minLatencyStddev) > 1e-9 {
+			t.Fatalf("client-only minute contributed to serving baseline scatter: %+v", row)
+		}
+		if row.service == "outbound" && !(row.zScore > 0 && row.zScore < .001) {
+			t.Fatalf("outbound-only baseline lost its slow sample: %+v", row)
+		}
+	}
+}

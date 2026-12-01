@@ -11,11 +11,11 @@ import (
 func TestHistogramExpansionPreservesEmptyGroupsAndZeroBins(t *testing.T) {
 	d, _ := newTestEngine(t)
 	var query strings.Builder
-	query.WriteString(`WITH fixture(service,spans,hist) AS (VALUES
+	query.WriteString(`WITH input(service,spans,hist) AS (VALUES
  ('empty',2::BIGINT,map([]::INTEGER[],[]::UBIGINT[])),
  ('null',3::BIGINT,NULL::MAP(INTEGER,UBIGINT)),
  ('zero',4::BIGINT,map([-2147483648],[4]::UBIGINT[])),
- ('positive',5::BIGINT,map([8,16],[2,3]::UBIGINT[]))), input AS (SELECT *,'' AS kind FROM fixture)`)
+ ('positive',5::BIGINT,map([8,16],[2,3]::UBIGINT[])))`)
 	from := histogramAggregate(&query, "checked", "input",
 		[]string{"service", "sum(spans)::DOUBLE AS n", "NULL::DOUBLE AS p50", "NULL::DOUBLE AS p95"},
 		[]string{"service", "n", "p50", "p95"}, []string{"service"}, false,

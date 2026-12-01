@@ -508,15 +508,13 @@ const currentAlertWindow = `bucket >= (SELECT bucket FROM latest) - INTERVAL '5 
 const previousAlertWindow = `bucket >= (SELECT bucket FROM latest) - INTERVAL '10 minutes' AND bucket < (SELECT bucket FROM latest) - INTERVAL '5 minutes'`
 
 var envSQL = `WITH latest AS (
-   SELECT max(bucket) AS bucket FROM (
-    SELECT max(bucket) AS bucket FROM span_rollup WHERE service<>'' AND bucket<=now()::TIMESTAMP_NS
-    UNION ALL SELECT max(bucket) FROM log_rollup WHERE service<>'' AND bucket<=now()::TIMESTAMP_NS)
+   SELECT max(bucket) AS bucket FROM service_rollup WHERE service<>'' AND bucket<=now()::TIMESTAMP_NS
   ), current_spans AS (` + rollupsql.ServiceWindow(currentAlertWindow, "") + `),
-  current_logs AS (SELECT service,sum(logs)::DOUBLE AS log_count FROM log_rollup
+  current_services AS (SELECT service,coalesce(sum(log_count),0)::DOUBLE AS log_count FROM service_rollup
    WHERE service<>'' AND ` + currentAlertWindow + ` GROUP BY service),
   current AS (SELECT service,coalesce(error_rate,0) AS error_rate,coalesce(p50,0) AS p50,
-   coalesce(p95,0) AS p95,coalesce(spans,0)::DOUBLE AS throughput,coalesce(log_count,0) AS log_count
-   FROM current_spans FULL JOIN current_logs USING(service)),
+   coalesce(p95,0) AS p95,coalesce(spans,0)::DOUBLE AS throughput,log_count
+   FROM current_services LEFT JOIN current_spans USING(service)),
   previous AS (` + rollupsql.ServiceWindow(previousAlertWindow, "") + `)
   SELECT c.service,c.error_rate,c.p50,c.p95,c.throughput,c.log_count,
    coalesce((c.error_rate-p.error_rate)/nullif(p.error_rate,0)*100,0),

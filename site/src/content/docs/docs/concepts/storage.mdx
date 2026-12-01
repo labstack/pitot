@@ -248,10 +248,13 @@ affected event-time bucket in full. Raw committed telemetry remains queryable
 before its next rollup pass.
 
 The service-minute SQL relation keeps additive span, served-span, error-span
-and log counts. Overview, alerts and structured span-rollup panels derive
-window latency from merged scale-3 histogram bins. Latency prefers served work
-over the entire group, with an all-span fallback for outbound-only groups.
-Error rates and volumes count all spans. Overview's `metric_count` counts
+and log counts. Overview, alerts and anomaly detection derive latency from merged
+scale-3 histogram bins. They prefer served spans across the whole window and
+use all spans for outbound-only services. The detector uses the same population
+for its five-minute baseline samples. Error rates and volumes count all spans.
+Structured span queries apply the panel filters to every measure, including
+percentiles. A panel can filter out client and producer spans to measure served
+latency. Overview's `metric_count` counts
 distinct reporting resource identities in the selected service and time window.
 
 When updating a saved SQL panel that used `service_rollup.error_rate`, divide

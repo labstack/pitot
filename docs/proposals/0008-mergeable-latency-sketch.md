@@ -84,7 +84,9 @@ The batch format stays at version 6.
 - For service latency, merge served spans across the entire selected group.
   Use all spans when the group contains only client or producer calls. Counts
   and error fractions include every span. Both alert windows group across
-  namespaces by service. Detector baseline scatter still uses five-minute bins.
+  namespaces by service. Detector baseline scatter uses the whole baseline's
+  selected span population in each five-minute bin. Structured span queries
+  share the interpolation and apply the panel's explicit filters to every measure.
 - Preserve Overview's `metric_count` field as a window count of distinct
   reporting resource identities from the metrics rows of `resource_rollup`.
   The batch-level metric-name cache cannot answer a service-scoped time query.

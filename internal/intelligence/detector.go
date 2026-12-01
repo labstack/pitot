@@ -519,6 +519,11 @@ func anomalyWindowSQL(start, end int64, scope, metric string, floor float64) str
 	window := func(lo, hi int64, bucket string) string {
 		where := fmt.Sprintf("bucket >= make_timestamp_ns(%d) AND bucket < make_timestamp_ns(%d) AND spans>0 %s", lo, hi, scope)
 		if metric == "p95" {
+			if bucket != "" {
+				// Use the same population as the whole baseline. Quiet outbound-only
+				// minutes of a serving service contribute no latency sample.
+				where += " AND (" + rollupsql.Served + " OR service IN (SELECT service FROM baseline_period WHERE served_spans=0))"
+			}
 			return rollupsql.ServiceWindow(where, bucket)
 		}
 		group := "service"
