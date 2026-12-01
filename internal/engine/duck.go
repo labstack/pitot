@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"container/list"
 	"context"
 	"database/sql"
 	"database/sql/driver"
@@ -30,8 +31,16 @@ import (
 type Duck struct {
 	readPressure     readpressure.Signal
 	cachePassStarted bool // protected by cacheGate
-	backgroundOnce   sync.Once
-	backgroundSlots  chan struct{}
+	// cacheBlocked is the oldest file the last read-cache pass left; the
+	// next pass takes it first. cacheFailures holds each file that failed
+	// alone; cacheSuspects, groups of a failed pass's files not yet narrowed
+	// to one. Protected by cacheGate.
+	cacheBlocked    string
+	cacheFailures   map[string]cacheFailure
+	cacheSuspects   [][]string
+	cacheRetried    bool // the last pass was a failed file's retry
+	backgroundOnce  sync.Once
+	backgroundSlots chan struct{}
 	// fatal carries the first error after which DuckDB refuses all work until
 	// the process restarts. The query cache is rebuildable from Parquet.
 	fatal           chan error
@@ -39,8 +48,17 @@ type Duck struct {
 	cachePublishMu  sync.Mutex
 	cachePublishing map[string]bool
 	cacheTransfers  []*batchCacheTransfer
+	// snapshotMu guards the snapshot-compile cache: the most-recently-used list
+	// and its key index. Snapshot compilation is costly (serialize/rewrite/
+	// deserialize through the engine), so compiled relation aliases are kept by
+	// their now window-stable statement text and evicted one entry at a time.
 	snapshotMu      sync.Mutex
-	snapshotQueries map[string]compiledSnapshot
+	snapshotLRU     *list.List // of *snapshotCacheEntry, most recently used first
+	snapshotQueries map[string]*list.Element
+	// snapshotHits and snapshotMisses count the compile cache's lookups so a
+	// benchmark or test can observe its effectiveness; see SnapshotCacheStats.
+	snapshotHits   atomic.Int64
+	snapshotMisses atomic.Int64
 	// DB is the read pool. Reads scan immutable Parquet concurrently, so it is
 	// sized from the machine.
 	DB *sql.DB
@@ -98,6 +116,8 @@ type Duck struct {
 	servicePending bool
 	// snapshotWanted replaces the repository's retirement check in tests.
 	snapshotWanted func(telemetry.SnapshotPin) bool
+	// tracePruneSpans is tracePruneTailSpans; tests lower it to prune small tails.
+	tracePruneSpans int
 	// writeGate serializes writes to the rebuildable DuckDB rollup cache.
 	writeGate writegate.Gate
 	cacheGate writegate.Gate
@@ -238,6 +258,14 @@ func (d *Duck) runPendingCheckpoint(ctx context.Context) error {
 	return nil
 }
 
+// SnapshotCacheStats reports the cumulative snapshot-compile cache hits and
+// misses since start. A miss is a statement whose compiled relation aliases
+// had to be built; a hit reused them. It lets a benchmark or test measure the
+// cache hit rate, which window-stable statement text is meant to raise.
+func (d *Duck) SnapshotCacheStats() (hits, misses int64) {
+	return d.snapshotHits.Load(), d.snapshotMisses.Load()
+}
+
 const (
 	// Rollup progress keys in rollup_state. readCacheVersion drops that table
 	// with the rollups, so a version change also restarts their backfill; the
@@ -266,8 +294,8 @@ func (d *Duck) WriteGate() *writegate.Gate { return &d.writeGate }
 // duckDBPoolSize is the effective connection-pool size: the configured value,
 // floored at 1.
 func duckDBPoolSize(cfg config.Config) int {
-	if cfg.DuckDBMaxConns < 1 {
-		return 1
+	if cfg.DuckDBMaxConns < defaultDuckDBPoolSize {
+		return defaultDuckDBPoolSize
 	}
 	return cfg.DuckDBMaxConns
 }
@@ -387,7 +415,7 @@ func NewDuck(ctx context.Context, cfg config.Config, repository *telemetrystore.
 	if err != nil {
 		return nil, fmt.Errorf("open DuckDB query cache: %w (the cache at %s is rebuildable from Parquet)", err, dbPath)
 	}
-	d := &Duck{DB: db, writeDB: writeDB, memoryDB: memoryDB, parseDB: parseDB, cfg: cfg, repository: repository, publicationBounds: repository.PublicationBounds, fatal: make(chan error, 1)}
+	d := &Duck{DB: db, writeDB: writeDB, memoryDB: memoryDB, parseDB: parseDB, cfg: cfg, repository: repository, publicationBounds: repository.PublicationBounds, fatal: make(chan error, 1), tracePruneSpans: tracePruneTailSpans}
 	d.noteProgress()
 	// Reads are the pool that can starve, so it is the one worth watching.
 	d.releasePoolGauges = metrics.SetDuckDBPoolSource(db.Stats)
@@ -501,6 +529,17 @@ func openDuckDB(dsn, tempDir string, maxConns int) (*sql.DB, *sql.DB, *sql.DB, *
 	connector := &initializedConnector{Connector: native, init: func(ctx context.Context, execer driver.ExecerContext) error {
 		if _, err := execer.ExecContext(ctx, "SET TimeZone='UTC'", nil); err != nil {
 			return fmt.Errorf("set timezone: %w", err)
+		}
+		// parquet_metadata_cache is a GLOBAL-scoped option, but duckdb-go applies a
+		// SET to the issuing connection only — it does not reach the other pooled
+		// connections, so it must be set on each one here rather than once at boot.
+		// Every read statement binds an explicit per-file Parquet list and a panel
+		// issues several, so caching footers by path+mtime+size avoids re-reading
+		// them per statement. Our batch files are immutable with unique paths, so a
+		// cached footer is never stale. The policy keeps it in allowed_configs so
+		// this SET still succeeds on connections opened after lock_configuration.
+		if _, err := execer.ExecContext(ctx, "SET parquet_metadata_cache=true", nil); err != nil {
+			return fmt.Errorf("set parquet_metadata_cache: %w", err)
 		}
 		tempDirOnce.Do(func() {
 			_, tempDirErr = execer.ExecContext(ctx, "SET temp_directory="+sqlLiteral(tempDir), nil)
@@ -968,10 +1007,6 @@ func runMaintenanceSchedule(ctx context.Context, every time.Duration, run func()
 
 func (d *Duck) runParquetCompactionCycle(ctx context.Context) (int, error) {
 	started := time.Now()
-	if err := d.repository.RecoverParquet(ctx, d); err != nil {
-		metrics.RecordTelemetryOperation(metrics.TelemetryCompaction, metrics.TelemetryError, time.Since(started).Seconds())
-		return 0, err
-	}
 	compacted, err := d.repository.CompactParquetPass(ctx, d, parquetMaintenanceBatchLimit, parquetCompactionCycleBudget)
 	// Retired inputs wait only for readers that captured them, which query
 	// deadlines bound, so each cycle deletes what earlier cycles retired.
@@ -998,25 +1033,21 @@ func (d *Duck) runParquetCompactionCycle(ctx context.Context) (int, error) {
 
 func (d *Duck) runRepositoryMaintenance(ctx context.Context) error {
 	start := time.Now()
-	recoveryErr := d.repository.RecoverParquet(ctx, d)
 	compactStart := time.Now()
-	var cleanupErr, parquetErr, compactErr error
-	compacted := 0
-	if recoveryErr == nil {
-		cleanupErr = d.repository.CleanupParquet()
-		if d.cfg.RetentionDays > 0 {
-			_, parquetErr = d.repository.PruneParquetPass(ctx, d, time.Now().Add(-time.Duration(d.cfg.RetentionDays)*24*time.Hour).UnixNano(), parquetMaintenanceBatchLimit, parquetMaintenancePhaseBudget)
-		}
-		compacted, compactErr = d.repository.CompactParquetPass(ctx, d, parquetMaintenanceBatchLimit, parquetMaintenancePhaseBudget)
+	var parquetErr error
+	cleanupErr := d.repository.CleanupParquet()
+	if d.cfg.RetentionDays > 0 {
+		_, parquetErr = d.repository.PruneParquetPass(ctx, d, time.Now().Add(-time.Duration(d.cfg.RetentionDays)*24*time.Hour).UnixNano(), parquetMaintenanceBatchLimit, parquetMaintenancePhaseBudget)
 	}
+	compacted, compactErr := d.repository.CompactParquetPass(ctx, d, parquetMaintenanceBatchLimit, parquetMaintenancePhaseBudget)
 	compactResult := metrics.TelemetryNoop
-	if recoveryErr != nil || compactErr != nil {
+	if compactErr != nil {
 		compactResult = metrics.TelemetryError
 	} else if compacted > 0 {
 		compactResult = metrics.TelemetrySuccess
 	}
 	metrics.RecordTelemetryOperation(metrics.TelemetryCompaction, compactResult, time.Since(compactStart).Seconds())
-	pruneErr := errors.Join(recoveryErr, cleanupErr, parquetErr, compactErr)
+	pruneErr := errors.Join(cleanupErr, parquetErr, compactErr)
 	// Retention DELETEs on the rollup-cache tables are maintenance work: they
 	// reclaim storage, so a failure here still degrades maintenance readiness.
 	// They hold both write gates and the background slot, as the checkpoint
@@ -1885,12 +1916,14 @@ func forAffectedKeys(ctx context.Context, tx rollupSQL, query string, queryArgs 
 	defer rows.Close()
 	width := strings.Count(key, "?")
 	var args []any
+	// Scanning into *any copies driver-owned bytes, so the buffers can be
+	// reused; append copies each value out.
+	values := make([]any, width)
+	dest := make([]any, width)
+	for i := range values {
+		dest[i] = &values[i]
+	}
 	for rows.Next() {
-		values := make([]any, width)
-		dest := make([]any, width)
-		for i := range values {
-			dest[i] = &values[i]
-		}
 		if err := rows.Scan(dest...); err != nil {
 			return err
 		}
@@ -2051,8 +2084,6 @@ const edgeArrivalGap = 5 * time.Minute
 // Only relationship keys are read from the recent ingestion range. Its stamp
 // predicates allow Parquet footer pruning independently of event-time history.
 // Messaging uses the aggregate's exact keys, including the shared minute.
-var createEdgePassBucketsSQL = "CREATE TEMP TABLE edge_pass_buckets AS " + edgePassBucketsSelectSQL
-
 var edgePassBucketsSelectSQL = fmt.Sprintf(`
 WITH incoming AS MATERIALIZED (
   SELECT namespace, trace_id, span_id, parent_span_id, start_time, kind
@@ -2484,7 +2515,14 @@ func (d *Duck) QueryContext(ctx context.Context, query string, args ...any) (que
 	// The connection is taken explicitly and timed separately: DB.QueryContext
 	// would fold the wait for a free connection into the statement's duration,
 	// and telling queueing from execution is the whole reason this is measured.
+	var scratch queryrows.ReadProfile
+	profile := queryrows.ReadProfileFrom(ctx)
+	if profile == nil {
+		profile = &scratch
+	}
+	waited := time.Now()
 	conn, pin, err := d.readConn(ctx)
+	profile.Wait = time.Since(waited)
 	if err != nil {
 		return nil, err
 	}
@@ -2538,11 +2576,13 @@ func (d *Duck) QueryContext(ctx context.Context, query string, args ...any) (que
 		}
 	}
 	if windowed {
+		bound := time.Now()
 		tx, err = beginRead(ctx, conn)
 		if err == nil {
 			db = tx
 			query, err = d.bindSnapshot(ctx, tx, query, window)
 		}
+		profile.Bind = time.Since(bound)
 		if err != nil {
 			return nil, err
 		}
@@ -2553,7 +2593,8 @@ func (d *Duck) QueryContext(ctx context.Context, query string, args ...any) (que
 	done = d.begin(ctx, query)
 	rows, err = db.QueryContext(ctx, query, args...)
 	done(err)
-	metrics.DuckDBStatement.Observe(time.Since(started).Seconds())
+	profile.Execute = time.Since(started)
+	metrics.DuckDBStatement.Observe(profile.Execute.Seconds())
 	if err != nil {
 		return nil, err
 	}
@@ -2688,6 +2729,13 @@ func (d *Duck) Trace(ctx context.Context, query telemetry.TraceQuery) ([]telemet
 	pin := d.pinParquet()
 	defer d.unpinParquet(pin)
 	return d.repository.Parquet.Trace(ctx, query)
+}
+
+// TraceDetail pins one snapshot for a trace's spans and logs together.
+func (d *Duck) TraceDetail(ctx context.Context, query telemetry.TraceQuery) (telemetry.TraceDetail, error) {
+	pin := d.pinParquet()
+	defer d.unpinParquet(pin)
+	return d.repository.Parquet.TraceDetail(ctx, query)
 }
 
 // TraceSummaries pins one snapshot for the bounded multi-trace root pass.

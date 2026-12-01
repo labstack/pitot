@@ -105,7 +105,7 @@ e2e-image-check:
 
 # Generate Linux baselines with the same image and shared-memory setting as CI.
 e2e-linux-baselines:
-    docker run --rm --ipc=host -v "{{justfile_directory()}}:/work" -v /work/ui/host/node_modules -w /work mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf bash -euc 'npm install --global bun@1.4.2; cd ui/host; bun install --frozen-lockfile; cd ../..; node scripts/playwright-image-check.mjs; cd ui/host; bun run e2e --project visual --update-snapshots'
+    docker run --rm --ipc=host -v "{{justfile_directory()}}:/work" -v /work/ui/host/node_modules -w /work mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579 bash -euc 'npm install --global bun@1.4.2; cd ui/host; bun install --frozen-lockfile; cd ../..; node scripts/playwright-image-check.mjs; cd ui/host; bun run e2e --project visual --update-snapshots'
 
 # Refresh all six landing captures and export the app lockup as logo.svg.
 landing-captures:
@@ -155,7 +155,7 @@ notices-check:
 db-gen:
     cd internal/db && sqlc generate
 
-# Regenerate the format-5 dedicated attribute keys from the pinned semconv tag (network).
+# Regenerate the format-6 dedicated attribute keys from the pinned semconv tag (network).
 semconv-generate:
     bash scripts/semconv-generate.sh
 
@@ -228,8 +228,12 @@ ui-boundaries-check:
 # events from Pitot's own authenticated /api/agent/runs, so the worst case is
 # the user's own tab running out of memory. Drop this exception when AG-UI
 # moves to zod 4.6.6 or later.
+# GHSA-fc5q-39xc-vjpf is a ReDoS in picomatch <=4.0.7, reached only as a build
+# and lint dependency of knip, vite, vitest, storybook, and the tanstack router
+# plugin. These match our own static globs, never attacker input, and picomatch
+# has no patched release above 4.0.7. Drop this exception when one ships.
 ui-audit:
-    cd ui/host && bun audit --ignore=GHSA-vfj7-8cjw-p6xm --ignore=GHSA-mrhx-c7xc-m3w5
+    cd ui/host && bun audit --ignore=GHSA-vfj7-8cjw-p6xm --ignore=GHSA-mrhx-c7xc-m3w5 --ignore=GHSA-fc5q-39xc-vjpf
 
 # Compare temporary builds without requiring clean or committed embeds.
 ui-check:

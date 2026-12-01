@@ -1,11 +1,13 @@
 package engine
 
 import (
+	"container/list"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -14,6 +16,9 @@ import (
 	"github.com/labstack/pitot/internal/queryrows"
 	"github.com/labstack/pitot/internal/telemetry"
 )
+
+// summaryRelations are the rollup summary tables a snapshot read can name.
+var summaryRelations = []string{"receiver_rollup", "receiver_points", "resource_rollup", "receiver_entity_rollup"}
 
 type snapshotSQL interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -29,31 +34,50 @@ func overlapping(b telemetry.BatchMetadata, signal string, w queryrows.Window) b
 	return count > 0 && (!bounds.Known || bounds.MaxNanos >= w.Start.UnixNano() && bounds.MinNanos < w.End.UnixNano())
 }
 
+// signalWindowBounded reports whether a windowed column from a trusted SQL
+// panel bounds this signal's own event-time clock, so that pruning files to the
+// read window is sound. A bare column must equal the clock; a qualified column
+// must name the signal's own relation (alias qualifiers we cannot resolve stay
+// unbounded, which binds every file — correct, if slower). Columns come only
+// from the validated macro expansion, never from unvalidated statement text.
+func signalWindowBounded(columns []string, s *telemetry.Signal) bool {
+	clock := s.Clock()
+	for _, column := range columns {
+		if dot := strings.LastIndexByte(column, '.'); dot >= 0 {
+			if column[dot+1:] == clock && strings.EqualFold(column[:dot], s.Name) {
+				return true
+			}
+			continue
+		}
+		if column == clock {
+			return true
+		}
+	}
+	return false
+}
+
+// physicalSource enumerates the captured files even for broad selections.
+// A glob plus filename IN becomes expensive at larger file counts. The caller's
+// pin keeps these exact immutable paths available through row consumption.
 func (d *Duck) physicalSource(signal string, batches []telemetry.BatchMetadata) string {
 	s, _ := telemetry.LookupSignal(signal)
 	sort.SliceStable(batches, func(i, j int) bool {
-		a, _ := batchTime(batches[i], signal)
-		b, _ := batchTime(batches[j], signal)
+		a, _ := batches[i].Signal(s)
+		b, _ := batches[j].Signal(s)
 		if a.MaxNanos != b.MaxNanos {
 			return a.MaxNanos > b.MaxNanos
 		}
 		return batches[i].ID < batches[j].ID
 	})
+	store := d.repository.Parquet
 	files := make([]string, 0, len(batches))
 	for _, b := range batches {
-		files = append(files, sqlLiteral(filepath.ToSlash(filepath.Join(d.repository.Parquet.Dir(), "batches", b.ID+".batch", signal+".parquet"))))
+		files = append(files, sqlLiteral(filepath.ToSlash(filepath.Join(store.BatchPath(b.ID), signal+".parquet"))))
 	}
 	if len(files) == 0 {
-		files = append(files, sqlLiteral(filepath.ToSlash(filepath.Join(d.repository.Parquet.Dir(), "batches", "_schema.batch", signal+".parquet"))))
+		files = append(files, sqlLiteral(filepath.ToSlash(filepath.Join(store.BatchesDir(), telemetry.SchemaBatch, signal+".parquet"))))
 	}
 	return "SELECT " + rawProjection(s) + " FROM read_parquet([" + strings.Join(files, ",") + "], union_by_name=false, hive_partitioning=false)"
-}
-
-// snapshotSource enumerates the captured files even for broad selections.
-// A glob plus filename IN becomes expensive at larger file counts. The caller's
-// pin keeps these exact immutable paths available through row consumption.
-func (d *Duck) snapshotSource(signal string, selected, _ []telemetry.BatchMetadata) string {
-	return d.physicalSource(signal, selected)
 }
 
 func (d *Duck) batchIDColumn(signal, filename string) string {
@@ -99,7 +123,7 @@ func (d *Duck) bindRollupSnapshotFiles(ctx context.Context, tx *sql.Tx, batches 
 				selected = append(selected, b)
 			}
 		}
-		physical := d.snapshotSource(s.Name, selected, batches)
+		physical := d.physicalSource(s.Name, selected)
 		if _, err := tx.ExecContext(ctx, "CREATE OR REPLACE TEMP VIEW "+s.Name+" AS "+cleanSource(s.Name, physical)); err != nil {
 			return nil, err
 		}
@@ -126,7 +150,7 @@ func (d *Duck) bindSnapshot(ctx context.Context, db snapshotSQL, query string, w
 	batches := d.repository.Parquet.BatchMetadata()
 	sources := map[string]string{}
 	summaries := false
-	for _, name := range []string{"receiver_rollup", "receiver_points", "resource_rollup", "receiver_entity_rollup"} {
+	for _, name := range summaryRelations {
 		if _, used := compiled.names[name]; used {
 			sources[name] = "SELECT * FROM " + name
 			summaries = true
@@ -148,6 +172,7 @@ func (d *Duck) bindSnapshot(ctx context.Context, db snapshotSQL, query string, w
 		}
 		queryrows.RecordCoverage(ctx, fresh)
 	}
+	windowColumns, scopedColumns := queryrows.ReadWindowColumns(ctx)
 	for _, s := range telemetry.Signals {
 		signal := s.Name
 		if _, raw := compiled.names["telemetry."+signal]; !raw {
@@ -155,28 +180,40 @@ func (d *Duck) bindSnapshot(ctx context.Context, db snapshotSQL, query string, w
 				continue
 			}
 		}
+		// A raw signal is event-time pruned only when the statement actually
+		// bounds its own clock with the window. When a trusted SQL panel windows
+		// on another column (or joins this signal unwindowed), pruning by the
+		// clock would drop rows the statement keeps, so bind every captured file.
+		selectWindow := w
+		if scopedColumns && !signalWindowBounded(windowColumns, s) {
+			selectWindow = allTime
+		}
 		selected := []telemetry.BatchMetadata{}
 		for _, b := range batches {
-			if overlapping(b, signal, w) {
+			if overlapping(b, signal, selectWindow) {
 				selected = append(selected, b)
 			}
 		}
 		// Only an explicit internal window may prune. Public arbitrary SQL
-		// uses allTime and always binds every captured file.
-		if signal == "metrics" && len(compiled.metricNames) > 0 && w != allTime {
+		// uses allTime and always binds every captured file. Metric-name
+		// pruning likewise requires the metrics signal to be genuinely
+		// window-bounded.
+		if signal == "metrics" && len(compiled.metricNames) > 0 && selectWindow != allTime {
 			var err error
 			selected, err = pruneMetricNames(ctx, db, selected, compiled.metricNames)
 			if err != nil {
 				return "", err
 			}
 		}
-		physical := d.snapshotSource(signal, selected, batches)
+		physical := d.physicalSource(signal, selected)
 		sources["telemetry."+signal] = physical
 		sources[signal] = cleanSource(signal, physical)
 	}
 	_, inventory := compiled.names["resource_inventory"]
-	if w.Kind != queryrows.RawRead || inventory {
-		if err := d.aggregateSources(ctx, db, batches, w, inventory, sources); err != nil {
+	_, traces := compiled.names["trace_exemplars"]
+	traces = traces && w.Kind != queryrows.RawRead
+	if traces || inventory {
+		if err := d.aggregateSources(ctx, db, batches, w, inventory, traces, sources); err != nil {
 			return "", err
 		}
 	}
@@ -286,13 +323,7 @@ func compileRelations(ctx context.Context, db snapshotSQL, query string, sources
 						template = parsed["statements"].([]any)[0].(map[string]any)["node"].(map[string]any)["from_table"].(map[string]any)
 						templates[key] = template
 					}
-					encoded, _ := json.Marshal(template)
-					var replacement map[string]any
-					decoder := json.NewDecoder(strings.NewReader(string(encoded)))
-					decoder.UseNumber()
-					if err := decoder.Decode(&replacement); err != nil {
-						return err
-					}
+					replacement := clone(template)
 					alias, _ := v["alias"].(string)
 					if alias == "" {
 						alias = name
@@ -344,43 +375,87 @@ type compiledSnapshot struct {
 	metricNames []string
 }
 
+// snapshotCacheCapacity bounds the compile cache. Reaching it evicts the single
+// least-recently-used entry, so a burst of one-off statements cannot discard
+// the dashboard's stable, repeatedly-run ones.
+const snapshotCacheCapacity = 128
+
+// snapshotCacheEntry is one cached compilation, held in the LRU list under its
+// statement text.
+type snapshotCacheEntry struct {
+	key      string
+	compiled compiledSnapshot
+}
+
+// cachedSnapshot returns a compilation for query and moves it to the front of
+// the LRU when present.
+func (d *Duck) cachedSnapshot(query string) (compiledSnapshot, bool) {
+	d.snapshotMu.Lock()
+	defer d.snapshotMu.Unlock()
+	element, ok := d.snapshotQueries[query]
+	if !ok {
+		return compiledSnapshot{}, false
+	}
+	d.snapshotLRU.MoveToFront(element)
+	return element.Value.(*snapshotCacheEntry).compiled, true
+}
+
+// storeSnapshot records compiled under query at the front of the LRU, evicting
+// the least-recently-used entry once over capacity.
+func (d *Duck) storeSnapshot(query string, compiled compiledSnapshot) {
+	d.snapshotMu.Lock()
+	defer d.snapshotMu.Unlock()
+	if d.snapshotQueries == nil {
+		d.snapshotQueries = map[string]*list.Element{}
+		d.snapshotLRU = list.New()
+	}
+	if element, ok := d.snapshotQueries[query]; ok {
+		element.Value.(*snapshotCacheEntry).compiled = compiled
+		d.snapshotLRU.MoveToFront(element)
+		return
+	}
+	d.snapshotQueries[query] = d.snapshotLRU.PushFront(&snapshotCacheEntry{key: query, compiled: compiled})
+	for d.snapshotLRU.Len() > snapshotCacheCapacity {
+		oldest := d.snapshotLRU.Back()
+		d.snapshotLRU.Remove(oldest)
+		delete(d.snapshotQueries, oldest.Value.(*snapshotCacheEntry).key)
+	}
+}
+
 // compileSnapshot compiles relation aliases once with the native parser. Per-read
 // scopes become ordinary CTEs, avoiding repeated JSON SQL parse/deserialize work.
+// The window bounds ride as bind parameters, so a panel's statement text is
+// identical across time windows and this cache hits instead of recompiling.
 func (d *Duck) compileSnapshot(ctx context.Context, db snapshotSQL, query string) (compiledSnapshot, error) {
-	d.snapshotMu.Lock()
-	compiled, ok := d.snapshotQueries[query]
-	d.snapshotMu.Unlock()
-	if !ok {
-		aliases := map[string]string{}
-		names := []string{"trace_candidates", "trace_tail", "resource_inventory", "receiver_rollup", "receiver_points", "resource_rollup", "receiver_entity_rollup"}
-		for _, s := range telemetry.Signals {
-			names = append(names, "telemetry."+s.Name, s.Name)
-		}
-		for _, name := range names {
-			alias := "__pitot_snapshot_" + strings.ReplaceAll(name, ".", "_")
-			aliases[name] = "SELECT * FROM " + alias
-		}
-		used := map[string]string{}
-		rewritten, err := compileRelations(ctx, db, query, aliases, used)
+	if compiled, ok := d.cachedSnapshot(query); ok {
+		d.snapshotHits.Add(1)
+		return compiled, nil
+	}
+	d.snapshotMisses.Add(1)
+	aliases := map[string]string{}
+	names := append([]string{"trace_exemplars", "resource_inventory"}, summaryRelations...)
+	for _, s := range telemetry.Signals {
+		names = append(names, "telemetry."+s.Name, s.Name)
+	}
+	for _, name := range names {
+		alias := "__pitot_snapshot_" + strings.ReplaceAll(name, ".", "_")
+		aliases[name] = "SELECT * FROM " + alias
+	}
+	used := map[string]string{}
+	rewritten, err := compileRelations(ctx, db, query, aliases, used)
+	if err != nil {
+		return compiledSnapshot{}, err
+	}
+	// The AST records only rewritten table references, never SQL literals.
+	compiled := compiledSnapshot{query: rewritten, names: used}
+	if _, ok := used["metrics"]; ok {
+		root, err := parseSQLTree(ctx, db, query)
 		if err != nil {
 			return compiledSnapshot{}, err
 		}
-		// The AST records only rewritten table references, never SQL literals.
-		compiled = compiledSnapshot{query: rewritten, names: used}
-		if _, ok := used["metrics"]; ok {
-			root, err := parseSQLTree(ctx, db, query)
-			if err != nil {
-				return compiledSnapshot{}, err
-			}
-			compiled.metricNames = singleMetricNames(root)
-		}
-		d.snapshotMu.Lock()
-		if d.snapshotQueries == nil || len(d.snapshotQueries) >= 128 {
-			d.snapshotQueries = map[string]compiledSnapshot{}
-		}
-		d.snapshotQueries[query] = compiled
-		d.snapshotMu.Unlock()
+		compiled.metricNames = singleMetricNames(root)
 	}
+	d.storeSnapshot(query, compiled)
 	return compiled, nil
 }
 
@@ -392,11 +467,10 @@ func bindCompiledSnapshot(compiled compiledSnapshot, sources map[string]string) 
 			return "", fmt.Errorf("missing snapshot relation %s", name)
 		}
 		materialization := " AS ("
-		if name == "trace_candidates" || name == "receiver_rollup" || name == "receiver_points" || name == "resource_rollup" || name == "receiver_entity_rollup" {
+		if name == "trace_exemplars" || slices.Contains(summaryRelations, name) {
 			// These sources can have several consumers. Inline them so their
 			// time/key predicates reach scans instead of copying every retained
-			// candidate or receiver payload into a temporary relation.
-			// Mixed-scope candidate aggregates keep their required barriers.
+			// exemplar or receiver payload into a temporary relation.
 			materialization = " AS NOT MATERIALIZED ("
 		}
 		definitions = append(definitions, alias+materialization+body+")")

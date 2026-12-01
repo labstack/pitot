@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -94,6 +96,69 @@ func TestSnapshotUsesActualEventBoundsAndPreservesParameters(t *testing.T) {
 	}
 
 }
+
+// A trusted SQL panel may window on a column other than a signal's
+// footer-sorted event-time clock. Pruning raw files by the clock then drops
+// rows the panel's own predicate keeps. When the windowed column is not the
+// signal's clock, every captured file for that signal must bind.
+func TestSQLPanelBindsAllFilesWhenWindowColumnIsNotTheFooterClock(t *testing.T) {
+	d, repo := newBatchCacheTest(t)
+	at := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	// Spans are footer-sorted on start_time, but this panel windows on end_time.
+	commit := func(id string, start, end time.Time) {
+		t.Helper()
+		if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: id, Spans: []telemetry.Span{{
+			TraceID: "trace", SpanID: id, StartUnixNanos: start.UnixNano(), EndUnixNanos: end.UnixNano(), IngestedAt: at.UnixNano(),
+		}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit("before", at.Add(-time.Hour), at.Add(30*time.Second)) // starts before the window, ends inside it
+	commit("inside", at, at.Add(time.Second))
+	commit("after", at.Add(time.Hour), at.Add(time.Hour+time.Second))
+
+	w := queryrows.Window{Start: at, End: at.Add(time.Minute)}
+	ctx := queryrows.WithWindowColumns(queryrows.WithWindow(t.Context(), w), []string{"end_time"})
+	var count int
+	q := `SELECT count(*) FROM spans WHERE end_time>=?::TIMESTAMP_NS::TIMESTAMPTZ_NS AND end_time<?::TIMESTAMP_NS::TIMESTAMPTZ_NS`
+	if err := d.QueryRowScan(ctx, []any{&count}, q, w.Start, w.End); err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 {
+		t.Fatalf("end_time window pruned by the start_time footer dropped rows: count=%d want 2", count)
+	}
+}
+
+// The default dashboard windows spans on their clock (start_time). That common
+// case must still prune to the overlapping files, with no file-selection
+// regression from the non-clock fix above.
+func TestSQLPanelPrunesFilesWhenWindowColumnIsTheFooterClock(t *testing.T) {
+	d, repo := newBatchCacheTest(t)
+	at := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	for i := range 3 {
+		start := at.Add(time.Duration(i-1) * time.Hour)
+		if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: fmt.Sprint("batch", i), Spans: []telemetry.Span{{
+			TraceID: "trace", SpanID: fmt.Sprint(i), StartUnixNanos: start.UnixNano(), EndUnixNanos: start.UnixNano() + 1, IngestedAt: at.UnixNano(),
+		}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := queryrows.Window{Start: at, End: at.Add(time.Minute)}
+	conn, err := d.DB.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	ctx := queryrows.WithWindowColumns(t.Context(), []string{"start_time"})
+	rewritten, err := d.bindSnapshot(ctx, conn, `SELECT * FROM spans`, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(rewritten, "batch0.batch") || strings.Contains(rewritten, "batch2.batch") || !strings.Contains(rewritten, "batch1.batch") {
+		t.Fatalf("clock window did not prune to the overlapping file: %s", rewritten)
+	}
+}
+
 func TestCompletedBatchCachesIncludeLatePublicationAndPartialMinutes(t *testing.T) {
 	d, repo := newBatchCacheTest(t)
 	at := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
@@ -117,7 +182,7 @@ func TestCompletedBatchCachesIncludeLatePublicationAndPartialMinutes(t *testing.
 	w := queryrows.Window{Start: at.Add(20 * time.Second), End: at.Add(140 * time.Second), Namespace: "prod", Service: "api"}
 	w.Kind = queryrows.TraceCandidateRead
 	var count int
-	q := `SELECT count(DISTINCT trace_id) FROM (SELECT trace_id FROM trace_candidates UNION ALL SELECT trace_id FROM trace_tail)`
+	q := `SELECT count(DISTINCT trace_id) FROM trace_exemplars`
 	if err := d.QueryRowScan(queryrows.WithWindow(t.Context(), w), []any{&count}, q); err != nil || count != 5 {
 		t.Fatalf("partial/late trace candidates=%d: %v", count, err)
 	}
@@ -130,7 +195,7 @@ func TestCompletedBatchCachesIncludeLatePublicationAndPartialMinutes(t *testing.
 	if err := d.DB.QueryRow(`SELECT count(*) FROM read_batches`).Scan(&markers); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.DB.QueryRow(`SELECT count(*) FROM read_trace_parts`).Scan(&parts); err != nil {
+	if err := d.DB.QueryRow(`SELECT count(*) FROM read_trace_exemplars`).Scan(&parts); err != nil {
 		t.Fatal(err)
 	}
 	if markers != 2 || parts != 8 {
@@ -176,11 +241,12 @@ func TestBatchCachesStayExactThroughCompactionAndRetention(t *testing.T) {
 		w.Kind = queryrows.TraceCandidateRead
 		w.Namespace = "prod"
 		w.Service = "api"
-		if err := d.QueryRowScan(queryrows.WithWindow(t.Context(), w), []any{&count}, `SELECT (SELECT count(*) FROM trace_candidates)+(SELECT count(*) FROM trace_tail)`); err != nil {
+		if err := d.QueryRowScan(queryrows.WithWindow(t.Context(), w), []any{&count}, `SELECT count(*) FROM trace_exemplars`); err != nil {
 			t.Fatal(err)
 		}
 		// A replacement derived from complete inputs is immediately cached even
-		// while the retired input markers remain. It has one candidate and no tail.
+		// while the retired input markers remain: the covered minute holds the
+		// trace's one best span and nothing reads the inputs or a raw tail.
 		if count != 1 {
 			t.Fatalf("candidate coverage=%d", count)
 		}
@@ -202,13 +268,13 @@ func TestBatchCachesStayExactThroughCompactionAndRetention(t *testing.T) {
 	}
 	w := queryrows.Window{Start: at.Add(-time.Minute), End: at.Add(time.Minute), Kind: queryrows.TraceCandidateRead, Namespace: "prod", Service: "api"}
 	var count int
-	if err := d.QueryRowScan(queryrows.WithWindow(t.Context(), w), []any{&count}, `SELECT (SELECT count(*) FROM trace_candidates)+(SELECT count(*) FROM trace_tail)`); err != nil || count != 0 {
+	if err := d.QueryRowScan(queryrows.WithWindow(t.Context(), w), []any{&count}, `SELECT count(*) FROM trace_exemplars`); err != nil || count != 0 {
 		t.Fatalf("retired trace visible: %d: %v", count, err)
 	}
 	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.DB.QueryRow(`SELECT count(*) FROM read_trace_parts`).Scan(&count); err != nil || count != 0 {
+	if err := d.DB.QueryRow(`SELECT count(*) FROM read_trace_exemplars`).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("retired index retained: %d %v", count, err)
 	}
 }
@@ -222,7 +288,7 @@ func TestReadCacheCancellationLeavesNoMarkerOrPartialContributions(t *testing.T)
 	if _, err := d.RefreshReadCaches(ctx); err == nil {
 		t.Fatal("cancelled backfill succeeded")
 	}
-	for _, table := range []string{"read_batches", "read_resource_inventory", "read_trace_parts", "read_trace_candidates"} {
+	for _, table := range []string{"read_batches", "read_resource_inventory", "read_trace_exemplars"} {
 		var count int
 		if err := d.DB.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("%s partial rows=%d: %v", table, count, err)
@@ -239,13 +305,13 @@ func TestFailedBatchCacheTransactionPublishesNoContributions(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Fail after the span writes, before acknowledgement.
-	if _, err := d.DB.Exec(`DROP TABLE read_trace_candidates`); err != nil {
+	if _, err := d.DB.Exec(`DROP TABLE read_trace_exemplars`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := d.RefreshReadCaches(t.Context()); err == nil {
 		t.Fatal("broken cache schema accepted")
 	}
-	for _, table := range []string{"read_batches", "read_resource_inventory", "read_trace_parts"} {
+	for _, table := range []string{"read_batches", "read_resource_inventory", "read_resource_seconds"} {
 		var count int
 		if err := d.DB.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("%s partial rows=%d: %v", table, count, err)
@@ -254,6 +320,11 @@ func TestFailedBatchCacheTransactionPublishesNoContributions(t *testing.T) {
 	if err := CreateCacheTables(d.DB); err != nil {
 		t.Fatal(err)
 	}
+	// The failed file backs off before its retry; skip the wait.
+	if _, ok := d.cacheFailures["atomic"]; !ok {
+		t.Fatal("failed file has no backoff")
+	}
+	d.cacheFailures = nil
 	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +413,7 @@ func TestReadCacheSemanticVersionRebuildsAllContributions(t *testing.T) {
 	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for _, stmt := range []string{`UPDATE read_trace_candidates SET min_start=0`, `UPDATE read_resource_inventory SET first_seen=make_timestamp_ns(0)::TIMESTAMPTZ_NS`, `UPDATE read_cache_version SET version=5`, `INSERT INTO read_edge_buckets VALUES ('ns',now(),10)`, `INSERT INTO rollup_state VALUES ('edge_rollup_v2_substart',1,now()),('edge_rollup_v2_subwindow_end',2,now())`, `CREATE TABLE read_endpoints (value INTEGER)`, `CREATE TABLE read_logs (value INTEGER)`, `CREATE TABLE read_obsolete (value INTEGER)`,
+	for _, stmt := range []string{`UPDATE read_trace_exemplars SET start_unix_nano=0`, `UPDATE read_resource_inventory SET first_seen=make_timestamp_ns(0)::TIMESTAMPTZ_NS`, `UPDATE read_cache_version SET version=5`, `INSERT INTO read_edge_buckets VALUES ('ns',now(),10)`, `INSERT INTO rollup_state VALUES ('edge_rollup_v2_substart',1,now()),('edge_rollup_v2_subwindow_end',2,now())`, `CREATE TABLE read_endpoints (value INTEGER)`, `CREATE TABLE read_logs (value INTEGER)`, `CREATE TABLE read_obsolete (value INTEGER)`,
 		`INSERT INTO service_rollup (namespace,bucket,service,spans) VALUES ('ns',now(),'svc',1)`, `INSERT INTO edge_rollup (namespace,bucket,caller,callee,calls) VALUES ('ns',now(),'a','b',1)`,
 		`INSERT INTO version_rollup VALUES ('ns','svc','v1',now(),now())`, `INSERT INTO version_rollup_batches VALUES ('semantic',1)`,
 		`INSERT INTO anomaly_log VALUES ('ns','svc','latency',now(),now(),'slow','bad')`, `INSERT INTO rollup_state VALUES ('service_rollup_v3',1,now())`} {
@@ -353,7 +424,7 @@ func TestReadCacheSemanticVersionRebuildsAllContributions(t *testing.T) {
 	if err := CreateCacheTables(d.DB); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"read_batches", "read_resource_inventory", "read_trace_parts", "read_trace_candidates", "read_edge_buckets",
+	for _, table := range []string{"read_batches", "read_resource_inventory", "read_trace_exemplars", "read_edge_buckets",
 		"service_rollup", "edge_rollup", "rollup_state", "version_rollup", "version_rollup_batches"} {
 		var count int
 		if err := d.DB.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
@@ -380,7 +451,7 @@ func TestReadCacheSemanticVersionRebuildsAllContributions(t *testing.T) {
 		t.Fatal(err)
 	}
 	var minStart int64
-	if err := d.DB.QueryRow(`SELECT min_start FROM read_trace_candidates`).Scan(&minStart); err != nil || minStart != at.UnixNano() {
+	if err := d.DB.QueryRow(`SELECT start_unix_nano FROM read_trace_exemplars`).Scan(&minStart); err != nil || minStart != at.UnixNano() {
 		t.Fatalf("rebuilt bound=%d: %v", minStart, err)
 	}
 	var version int
@@ -408,7 +479,7 @@ func TestBroadSelectionRetainsCapturedFilesAcrossPublicationAndRetirement(t *tes
 	captured := repo.Parquet.BatchMetadata()
 	pin := d.pinParquet()
 	defer d.unpinParquet(pin)
-	source := d.snapshotSource("spans", captured, captured)
+	source := d.physicalSource("spans", captured)
 	if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: "new-after-capture", Spans: []telemetry.Span{{TraceID: "new", StartUnixNanos: at.UnixNano(), IngestedAt: at.Add(time.Hour).UnixNano()}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +487,7 @@ func TestBroadSelectionRetainsCapturedFilesAcrossPublicationAndRetirement(t *tes
 	if err := d.DB.QueryRow("SELECT count(*) FROM (" + source + ")").Scan(&count); err != nil || count != 64 {
 		t.Fatalf("captured rows=%d: %v", count, err)
 	}
-	narrow := d.snapshotSource("spans", captured[:1], captured)
+	narrow := d.physicalSource("spans", captured[:1])
 	if strings.Contains(narrow, "*.batch") {
 		t.Fatal("narrow selection used glob")
 	}
@@ -467,11 +538,11 @@ func TestBatchFilenameIdentityWithRelativeDataDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := d.DB.QueryRow(`SELECT count(*) FROM read_trace_parts WHERE batch_id IN (SELECT batch_id FROM read_batches)`).Scan(&count); err != nil || count != readCacheBatchLimit {
+	if err := d.DB.QueryRow(`SELECT count(*) FROM read_trace_exemplars WHERE batch_id IN (SELECT batch_id FROM read_batches)`).Scan(&count); err != nil || count != readCacheBatchLimit {
 		t.Fatalf("relative cache batch identity=%d: %v", count, err)
 	}
 	active := repo.Parquet.BatchMetadata()
-	if err := d.DB.QueryRow(`SELECT count(*) FROM (` + d.snapshotSource("logs", active, active) + `)`).Scan(&count); err != nil || count != readCacheBatchLimit {
+	if err := d.DB.QueryRow(`SELECT count(*) FROM (` + d.physicalSource("logs", active) + `)`).Scan(&count); err != nil || count != readCacheBatchLimit {
 		t.Fatalf("relative glob identity=%d: %v", count, err)
 	}
 }
@@ -539,11 +610,14 @@ func TestPreparedReplacementDoesNotHoldCacheWriteGate(t *testing.T) {
 	}
 }
 
-func TestRetiredTraceRepairsOnlyItsActiveScopeAndBounds(t *testing.T) {
+// Retention removes a retired batch's spans from a trace's score: the shared
+// trace loses its retired error span, in the same scope as its kept span, and
+// ranks below the remaining winner.
+func TestRetentionRemovesRetiredSpansFromTraceRanking(t *testing.T) {
 	d, repo := newBatchCacheTest(t)
 	at := time.Now().UTC().Truncate(time.Hour)
 	old := at.Add(-2 * time.Hour).UnixNano()
-	if err := commitRestoredFixture(repo, t.Context(), telemetrystore.Batch{ID: "retire-scope", Spans: []telemetry.Span{{Namespace: "gone", ServiceName: "retired", TraceID: "shared", StartUnixNanos: old, EndUnixNanos: old + 1, StatusCode: "STATUS_CODE_ERROR", IngestedAt: old}}}); err != nil {
+	if err := commitRestoredFixture(repo, t.Context(), telemetrystore.Batch{ID: "retire-scope", Spans: []telemetry.Span{{Namespace: "prod", ServiceName: "api", TraceID: "shared", StartUnixNanos: old, EndUnixNanos: old + 1, StatusCode: "STATUS_CODE_ERROR", IngestedAt: old}}}); err != nil {
 		t.Fatal(err)
 	}
 	now := at.UnixNano()
@@ -556,28 +630,28 @@ func TestRetiredTraceRepairsOnlyItsActiveScopeAndBounds(t *testing.T) {
 	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if count, err := repo.PruneParquet(t.Context(), d, at.Add(-time.Hour).UnixNano(), 8); err != nil || count != 1 {
-		t.Fatalf("prune=%d: %v", count, err)
-	}
-	check := func() {
+	check := func(want []oracleRow) {
 		t.Helper()
-		for _, ns := range []string{"", "prod"} {
-			w := queryrows.Window{Start: at.Add(-3 * time.Hour), End: at.Add(time.Minute), Kind: queryrows.TraceCandidateRead, Namespace: ns}
-			var id string
-			if err := d.QueryRowScan(queryrows.WithWindow(t.Context(), w), []any{&id}, `SELECT trace_id FROM trace_candidates ORDER BY has_error DESC,max_end-min_start DESC,trace_id LIMIT 1`); err != nil || id != "winner" {
-				t.Fatalf("namespace %q winner=%q: %v", ns, id, err)
+		for _, scope := range [][2]string{{"", ""}, {"prod", ""}, {"prod", "api"}} {
+			w := queryrows.Window{Start: at.Add(-3 * time.Hour), End: at.Add(time.Minute), Kind: queryrows.TraceCandidateRead, Namespace: scope[0], Service: scope[1]}
+			if got := completedTraces(t, d, w, traceExemplarDepth); !reflect.DeepEqual(got, want) {
+				t.Fatalf("scope %v ranking=%v want %v", scope, got, want)
 			}
 		}
 	}
-	check()
+	check([]oracleRow{{"prod", "shared", 1}, {"prod", "winner", 0}})
+	if count, err := repo.PruneParquet(t.Context(), d, at.Add(-time.Hour).UnixNano(), 8); err != nil || count != 1 {
+		t.Fatalf("prune=%d: %v", count, err)
+	}
+	retained := []oracleRow{{"prod", "winner", 0}, {"prod", "shared", 0}}
+	check(retained)
 	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	check()
-	var namespace, service string
-	var hasError int
-	if err := d.DB.QueryRow(`SELECT namespace,service,has_error FROM read_trace_candidates WHERE trace_id='shared'`).Scan(&namespace, &service, &hasError); err != nil || namespace != "prod" || service != "api" || hasError != 0 {
-		t.Fatalf("remaining scope=%q/%q error=%d: %v", namespace, service, hasError, err)
+	check(retained)
+	var retired int
+	if err := d.DB.QueryRow(`SELECT count(*) FROM read_trace_exemplars WHERE batch_id='retire-scope'`).Scan(&retired); err != nil || retired != 0 {
+		t.Fatalf("retired exemplars=%d: %v", retired, err)
 	}
 }
 
@@ -606,7 +680,7 @@ func TestTraceCacheFollowsMultipleCompactionLevels(t *testing.T) {
 	w := queryrows.Window{Start: at.Add(-time.Minute), End: at.Add(2 * time.Minute), Kind: queryrows.TraceCandidateRead}
 	assertInventoryOracle(t, d, w, 1)
 	var count int
-	if err := d.QueryRowScan(queryrows.WithWindow(t.Context(), w), []any{&count}, `SELECT count(*) FROM trace_candidates`); err != nil || count != 1 {
+	if err := d.QueryRowScan(queryrows.WithWindow(t.Context(), w), []any{&count}, `SELECT count(DISTINCT trace_id) FROM trace_exemplars`); err != nil || count != 1 {
 		t.Fatalf("candidate=%d: %v", count, err)
 	}
 	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
@@ -615,8 +689,8 @@ func TestTraceCacheFollowsMultipleCompactionLevels(t *testing.T) {
 	if err := d.DB.QueryRow(`SELECT count(*) FROM read_batches`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("retired markers=%d: %v", count, err)
 	}
-	if err := d.DB.QueryRow(`SELECT count(*) FROM read_trace_candidates`).Scan(&count); err != nil || count != 1 {
-		t.Fatalf("trace index=%d: %v", count, err)
+	if err := d.DB.QueryRow(`SELECT count(DISTINCT batch_id) FROM read_trace_exemplars`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("exemplar owners=%d: %v", count, err)
 	}
 }
 
@@ -668,6 +742,11 @@ func TestReadCacheRowBudgetAndOversizedFileProgress(t *testing.T) {
 	if err != nil || !markers["newest"] || markers["oversized"] {
 		t.Fatalf("row budget not respected: %v %v", markers, err)
 	}
+	// Steady ingest keeps a newer file pending at every pass; the file the
+	// last pass stopped at still goes next.
+	if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: "newer", Spans: []telemetry.Span{{TraceID: "newer", StartUnixNanos: 3, EndUnixNanos: 4, IngestedAt: 3}}}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -676,8 +755,216 @@ func TestReadCacheRowBudgetAndOversizedFileProgress(t *testing.T) {
 		t.Fatalf("oversized file made no progress: %v %v", markers, err)
 	}
 	var count int
-	if err := d.DB.QueryRow(`SELECT count(*) FROM read_trace_parts WHERE batch_id='oversized'`).Scan(&count); err != nil || count != len(old) {
+	if err := d.DB.QueryRow(`SELECT count(*) FROM read_trace_exemplars WHERE batch_id='oversized'`).Scan(&count); err != nil || count == 0 {
 		t.Fatalf("oversized count=%d: %v", count, err)
+	}
+}
+
+// More newer files than one pass takes arrive before every pass; the oldest
+// file left still leads the next.
+func TestReadCacheOldestFileLeadsPastTheBatchLimit(t *testing.T) {
+	d, repo := newBatchCacheTest(t)
+	if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: "old", Spans: []telemetry.Span{{TraceID: "old", StartUnixNanos: 1, EndUnixNanos: 2, IngestedAt: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	at := int64(10)
+	for pass := range 3 {
+		for range readCacheBatchLimit + 1 {
+			at++
+			if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: fmt.Sprintf("new-%d", at), Spans: []telemetry.Span{{TraceID: fmt.Sprint(at), StartUnixNanos: at, EndUnixNanos: at + 1, IngestedAt: at}}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := d.RefreshReadCaches(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		markers, err := batchMarkers(t.Context(), d.DB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if markers["old"] != (pass > 0) {
+			t.Fatalf("pass %d: old cached=%v", pass, markers["old"])
+		}
+	}
+}
+
+// A lead that failed is left out until its retry time, even when another file
+// leads and succeeds, and is not backlog meanwhile; then it runs alone.
+func TestReadCacheFailedLeadBacksOffAndRunsAlone(t *testing.T) {
+	d, repo := newBatchCacheTest(t)
+	for i, id := range []string{"older", "failed", "newer"} {
+		at := int64(i + 1)
+		if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: id, Spans: []telemetry.Span{{TraceID: id, StartUnixNanos: at, EndUnixNanos: at + 1, IngestedAt: at}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.cacheBlocked = "older"
+	d.cacheFailures = map[string]cacheFailure{"failed": {failures: 1, retry: time.Now().Add(time.Hour)}}
+	_, backlog, err := d.refreshReadCaches(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	markers, err := batchMarkers(t.Context(), d.DB)
+	if err != nil || !markers["older"] || !markers["newer"] || markers["failed"] || backlog || len(d.cacheFailures) != 1 || d.cacheBlocked != "" {
+		t.Fatalf("backoff pass: %v backlog=%v failed=%v blocked=%q %v", markers, backlog, d.cacheFailures, d.cacheBlocked, err)
+	}
+	if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: "newest", Spans: []telemetry.Span{{TraceID: "newest", StartUnixNanos: 9, EndUnixNanos: 10, IngestedAt: 9}}}); err != nil {
+		t.Fatal(err)
+	}
+	d.cacheFailures["failed"] = cacheFailure{failures: 1, retry: time.Now().Add(-time.Second)}
+	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	markers, err = batchMarkers(t.Context(), d.DB)
+	if err != nil || !markers["failed"] || markers["newest"] || len(d.cacheFailures) != 0 || d.cacheBlocked != "newest" {
+		t.Fatalf("retry pass: %v failed=%v blocked=%q %v", markers, d.cacheFailures, d.cacheBlocked, err)
+	}
+}
+
+// A lead whose pass fails is narrowed with its company; only failing alone
+// earns a backoff, so an innocent lead is never held back and fresh files
+// keep caching.
+func TestReadCacheBlamesOnlyFilesThatFailAlone(t *testing.T) {
+	d, repo := newBatchCacheTest(t)
+	at := int64(0)
+	commit := func(id string) {
+		at++
+		if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: id, Spans: []telemetry.Span{{TraceID: id, StartUnixNanos: at, EndUnixNanos: at + 1, IngestedAt: at}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"bad-a", "bad-b"} {
+		commit(id)
+		if err := os.Remove(filepath.Join(d.repository.Parquet.BatchPath(id), "spans.parquet")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit("good")
+	d.cacheBlocked = "good"
+	// The innocent lead fails beside the bad files, then caches as its half succeeds.
+	for pass := range 12 {
+		commit(fmt.Sprintf("fresh-%02d", pass))
+		_, _ = d.RefreshReadCaches(t.Context())
+	}
+	markers, err := batchMarkers(t.Context(), d.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !markers["good"] || markers["bad-a"] || markers["bad-b"] {
+		t.Fatalf("markers=%v", markers)
+	}
+	if _, ok := d.cacheFailures["good"]; ok || len(d.cacheFailures) != 2 {
+		t.Fatalf("failure records %v", d.cacheFailures)
+	}
+	for id, f := range d.cacheFailures {
+		if f.failures < 1 || !f.retry.After(time.Now()) {
+			t.Fatalf("%s failure record %+v", id, f)
+		}
+	}
+	if !markers["fresh-11"] {
+		t.Fatalf("fresh files stopped caching: %v", markers)
+	}
+}
+
+// Fresh files that fail beside other fresh files, with nothing older to
+// lead, are each narrowed to alone in halves, and no failing file rejoins a
+// pass with fresh files on the way; the rest cache once it is found.
+func TestReadCacheIsolatesFailingFilesInHalves(t *testing.T) {
+	for _, bad := range [][]string{{"file-5"}, {"file-1", "file-6"}, {"file-0", "file-3"}} {
+		t.Run(strings.Join(bad, ","), func(t *testing.T) {
+			d, repo := newBatchCacheTest(t)
+			for i := range 8 {
+				id := fmt.Sprintf("file-%d", i)
+				at := int64(i + 1)
+				if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: id, Spans: []telemetry.Span{{TraceID: id, StartUnixNanos: at, EndUnixNanos: at + 1, IngestedAt: at}}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, id := range bad {
+				if err := os.Remove(filepath.Join(d.repository.Parquet.BatchPath(id), "spans.parquet")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// A fresh file arrives before every pass. Only the first pass may
+			// fail with fresh files in it: every later failure is a suspect
+			// group's, so no failing file rejoins fresh files on the way.
+			freshFailures, at := 0, int64(100)
+			for pass := 0; pass < 12 && (len(d.cacheSuspects) > 0 || pass == 0); pass++ {
+				at++
+				if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: fmt.Sprintf("fresh-%d", at), Spans: []telemetry.Span{{TraceID: fmt.Sprint(at), StartUnixNanos: at, EndUnixNanos: at + 1, IngestedAt: at}}}); err != nil {
+					t.Fatal(err)
+				}
+				suspecting := len(d.cacheSuspects) > 0
+				if _, err := d.RefreshReadCaches(t.Context()); err != nil && !suspecting {
+					freshFailures++
+				}
+			}
+			if len(d.cacheSuspects) != 0 || freshFailures != 1 {
+				t.Fatalf("suspects=%v failed passes with fresh files=%d", d.cacheSuspects, freshFailures)
+			}
+			// The fresh files that waited cache in one pass.
+			if _, err := d.RefreshReadCaches(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			markers, err := batchMarkers(t.Context(), d.DB)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for fresh := int64(101); fresh <= at; fresh++ {
+				if id := fmt.Sprintf("fresh-%d", fresh); !markers[id] {
+					t.Fatalf("%s uncached", id)
+				}
+			}
+			for i := range 8 {
+				id := fmt.Sprintf("file-%d", i)
+				_, failed := d.cacheFailures[id]
+				if isBad := slices.Contains(bad, id); markers[id] == isBad || failed != isBad {
+					t.Fatalf("%s cached=%v failed=%v: %v", id, markers[id], failed, d.cacheFailures)
+				}
+			}
+		})
+	}
+}
+
+// Through the worker: a file failing alone backs off by itself, so its
+// failures neither back the worker off nor keep newer files uncached.
+func TestReadCacheWorkerCachesFreshFilesPastAFailingFile(t *testing.T) {
+	d, repo := newBatchCacheTest(t)
+	at := int64(0)
+	commit := func(id string) {
+		at++
+		if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: id, Spans: []telemetry.Span{{TraceID: id, StartUnixNanos: at, EndUnixNanos: at + 1, IngestedAt: at}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit("bad")
+	if err := os.Remove(filepath.Join(d.repository.Parquet.BatchPath("bad"), "spans.parquet")); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); d.runReadCacheLoop(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	// Each fresh file arrives after the failing file has retried, and backed
+	// off, a few times; the worker must still cache it within a second or two.
+	for i := range 3 {
+		time.Sleep(3 * time.Second)
+		id := fmt.Sprintf("fresh-%d", i)
+		commit(id)
+		deadline := time.Now().Add(2500 * time.Millisecond)
+		for {
+			var n int
+			if err := d.DB.QueryRow(`SELECT count(*) FROM read_batches WHERE batch_id=?`, id).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n == 1 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s not cached past a failing file", id)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 	}
 }
 
@@ -707,24 +994,23 @@ func TestReadCacheBudgetsAllSignalsAndReportsInventoryWork(t *testing.T) {
 	if got := metricFamily(t, "pitot_read_cache_pending_batches").Metric[0].GetGauge().GetValue(); got != 3 {
 		t.Fatalf("pending all-signal gauge=%v want 3", got)
 	}
+	if got := metricFamily(t, "pitot_read_cache_pending_spans").Metric[0].GetGauge().GetValue(); got != 2 {
+		t.Fatalf("pending spans gauge=%v want 2", got)
+	}
 	written, err = d.RefreshReadCaches(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The oldest file left leads, beside the oversized newer one.
 	markers, err = batchMarkers(t.Context(), d.DB)
-	if err != nil || !markers["log-heavy-trace"] || markers["older-trace"] || written != 6 {
+	if err != nil || len(markers) != 3 || written != 8 {
 		t.Fatalf("oversized mixed batch: %v written=%d err=%v", markers, written, err)
-	}
-	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	markers, err = batchMarkers(t.Context(), d.DB)
-	if err != nil || len(markers) != 3 {
-		t.Fatalf("remaining batch: %v %v", markers, err)
 	}
 }
 
-func TestRetirementRepairsOnlyMatchingNamespaceIdentity(t *testing.T) {
+// The same trace_id in two namespaces ranks as two traces, and retiring one
+// namespace's error span changes only that identity.
+func TestRetentionRanksTraceIdentityPerNamespace(t *testing.T) {
 	d, repo := newBatchCacheTest(t)
 	at := time.Now().UTC().Truncate(time.Hour)
 	old, now := at.Add(-2*time.Hour).UnixNano(), at.UnixNano()
@@ -746,26 +1032,8 @@ func TestRetirementRepairsOnlyMatchingNamespaceIdentity(t *testing.T) {
 	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []struct {
-		namespace, service string
-		start, end         int64
-		hasError           int
-	}{
-		{"a", "api", now, now + 10, 0},
-		{"b", "worker", now + 20, now + 30, 1},
-	} {
-		var service string
-		var start, maxStart, end int64
-		var hasError int
-		if err := d.DB.QueryRow(`SELECT service,min_start,max_start,max_end,has_error FROM read_trace_candidates WHERE namespace=? AND trace_id='shared'`, want.namespace).Scan(&service, &start, &maxStart, &end, &hasError); err != nil {
-			t.Fatal(err)
-		}
-		if service != want.service || start != want.start || maxStart != want.start || end != want.end || hasError != want.hasError {
-			t.Fatalf("namespace=%s service=%s bounds=%d/%d/%d error=%d", want.namespace, service, start, maxStart, end, hasError)
-		}
-	}
-	var count int
-	if err := d.DB.QueryRow(`SELECT count(*) FROM read_trace_candidates WHERE trace_id='shared'`).Scan(&count); err != nil || count != 2 {
-		t.Fatalf("candidates=%d: %v", count, err)
+	w := queryrows.Window{Start: at.Add(-3 * time.Hour), End: at.Add(time.Minute)}
+	if got, want := completedTraces(t, d, w, traceExemplarDepth), []oracleRow{{"b", "shared", 1}, {"a", "shared", 0}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("ranking=%v want %v", got, want)
 	}
 }

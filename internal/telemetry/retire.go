@@ -23,7 +23,7 @@ const replacesFile = "replaces.json"
 const prunedFile = "pruned"
 
 // syncRetiredDirectory is the batch-directory fsync CollectRetired issues.
-var syncRetiredDirectory = syncDirectory
+var syncRetiredDirectory = SyncDirectory
 
 // SnapshotPin records the catalog epoch a reader entered at. A reader pins
 // before it captures BatchMetadata and unpins when it no longer opens files.
@@ -103,8 +103,11 @@ func (p *ParquetStore) retireLocked(batches []BatchMetadata) {
 
 func (p *ParquetStore) retire(batches []BatchMetadata) {
 	p.pinMu.Lock()
-	defer p.pinMu.Unlock()
 	p.retireLocked(batches)
+	p.pinMu.Unlock()
+	for _, b := range batches {
+		p.footers.drop(p.BatchPath(b.ID))
+	}
 }
 
 // retiredMetadata returns a retired batch that has not been deleted yet.
@@ -247,7 +250,7 @@ func writePruned(dir string) error {
 	if err := writeBytesFile(path, nil); err != nil {
 		return err
 	}
-	return syncDirectory(dir)
+	return SyncDirectory(dir)
 }
 
 func hasPruned(dir string) (bool, error) {
@@ -260,6 +263,8 @@ func hasPruned(dir string) (bool, error) {
 
 func (p *ParquetStore) removeRetiredBatch(id string) error {
 	active := p.BatchPath(id)
+	// A reader pinned before the retirement may have cached the files again.
+	p.footers.drop(active)
 	// Retired directories reuse retention's suffix: startup cleanup reclaims a
 	// removal that was interrupted after the rename.
 	retired := filepath.Join(p.batchesDir, id+".retired")
@@ -288,7 +293,7 @@ func writeReplaces(dir string, inputs []string) error {
 	if err := writeBytesFile(path, data); err != nil {
 		return err
 	}
-	return syncDirectory(dir)
+	return SyncDirectory(dir)
 }
 
 func readReplaces(dir string) ([]string, error) {

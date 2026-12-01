@@ -43,5 +43,7 @@ Earlier proposals predate the template and keep their original structure.
 | 0009 | [Manifest catalog, write-ahead log, and parallel compaction](0009-manifest-catalog-wal-compaction.md) | Draft |
 | 0010 | [Result-cache key normalization and an extent cache](0010-result-cache-extent-key.md) | Draft |
 | 0011 | [One cost-aware admission layer at the engine boundary](0011-engine-admission-classes.md) | Draft |
+| 0012 | [Bounded trace ranking for drill-down](0012-bounded-trace-ranking.md) | Implemented |
+| 0013 | [Indexed trace logs](0013-log-trace-lookup.md) | Implemented |
 
 Settled decisions that a proposal leads to are recorded in [../adr](../adr/README.md).

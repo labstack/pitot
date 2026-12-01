@@ -352,17 +352,9 @@ func (e *Executor) run(ctx context.Context, req RunRequest, emit func(int, Resul
 	if err != nil {
 		return batchError(err)
 	}
-	t := d.Time
-	if req.Time != nil {
-		t = *req.Time
-		if t.Refresh == "" {
-			t.Refresh = d.Time.Refresh
-		}
-		var problems Problems
-		validateTime(t, &problems)
-		if len(problems) > 0 {
-			return problems
-		}
+	t, problems := requestTime(d.Time, req.Time)
+	if len(problems) > 0 {
+		return problems
 	}
 	start, end, err := resolveWindow(t, nil, now, e.maxWindow)
 	if err != nil {
@@ -952,6 +944,9 @@ func (e *Executor) runScope(ctx context.Context, p *Panel, checked *Checked, sco
 	if err != nil {
 		return nil, "", err
 	}
+	// Carry the panel's windowed columns so the engine prunes a raw signal's
+	// files only when the statement bounds that signal's own event-time clock.
+	ctx = queryrows.WithWindowColumns(ctx, plan.windowColumns)
 	patterns := plan.patterns
 	query, _, args, err := bindParams(plan.canonical, func(name string) ([]any, bool, error) {
 		switch name {
