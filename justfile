@@ -378,7 +378,7 @@ check: check-static test ui-test
 # a settings page that no longer matches the type the loader binds is a
 # documented setting the binary would reject, and it should fail here rather
 # than be published.
-check-static: script-tests dashboard-eval-generate-check test-names-check go-deadcode ui-deadcode fmt-check ui-boundaries-check lint release-test duckdb-wrapper-test ui-audit ui-check notices-check docs-generate-check site-build
+check-static: go-deadcode script-tests dashboard-eval-generate-check test-names-check ui-deadcode fmt-check ui-boundaries-check lint release-test duckdb-wrapper-test ui-audit ui-check notices-check docs-generate-check site-build
 
 clean:
     rm -rf bin
