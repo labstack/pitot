@@ -3,6 +3,76 @@ import { ApiError } from "./api-error";
 export const unauthorizedEvent = "pitot:unauthorized";
 
 const ingestTokensPath = "/settings/ingest";
+const pendingEmailCodeKey = "pitot:pending-email-code";
+const emailCodeTTL = 5 * 60_000;
+const emailCodeResendCooldown = 30_000;
+
+interface PendingEmailCode {
+  email: string;
+  expiresAt: number;
+  resendAt: number;
+}
+
+export function readPendingEmailCode(now = Date.now()): PendingEmailCode | null {
+  if (typeof window === "undefined") return null;
+  let raw: string | null = null;
+  try {
+    raw = window.sessionStorage.getItem(pendingEmailCodeKey);
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PendingEmailCode>;
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      typeof parsed.email !== "string" ||
+      parsed.email.trim() === "" ||
+      typeof parsed.expiresAt !== "number" ||
+      !Number.isFinite(parsed.expiresAt) ||
+      typeof parsed.resendAt !== "number" ||
+      !Number.isFinite(parsed.resendAt) ||
+      parsed.expiresAt <= now
+    ) {
+      clearPendingEmailCode();
+      return null;
+    }
+    return {
+      email: parsed.email.trim(),
+      expiresAt: Math.min(parsed.expiresAt, now + emailCodeTTL),
+      resendAt: Math.min(parsed.resendAt, now + emailCodeResendCooldown),
+    };
+  } catch {
+    clearPendingEmailCode();
+    return null;
+  }
+}
+
+export function writePendingEmailCode(email: string, sentAt = Date.now()): PendingEmailCode {
+  const entry: PendingEmailCode = {
+    email: email.trim(),
+    expiresAt: sentAt + emailCodeTTL,
+    resendAt: sentAt + emailCodeResendCooldown,
+  };
+  if (typeof window !== "undefined") {
+    try {
+      window.sessionStorage.setItem(pendingEmailCodeKey, JSON.stringify(entry));
+    } catch {
+      // Storage restrictions fall back to in-memory state.
+    }
+  }
+  return entry;
+}
+
+export function clearPendingEmailCode(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(pendingEmailCodeKey);
+  } catch {
+    // Ignore storage restrictions.
+  }
+}
 
 export function oauthReturnTo(): string {
   const value = new URLSearchParams(window.location.search).get("return_to");
@@ -28,6 +98,7 @@ export function browserViewerFromMe(user: unknown): BrowserViewer {
 }
 
 function clearSession() {
+  clearPendingEmailCode();
   window.dispatchEvent(new Event(unauthorizedEvent));
 }
 
