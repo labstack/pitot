@@ -80,15 +80,15 @@ COMPONENT INVENTORY
 - npm: @ag-ui/proto 1.0.5 (declared license: MIT)
 - npm: @bufbuild/protobuf 2.16.0 (declared license: (Apache-2.0 AND BSD-3-Clause)); no license file was present in the installed package
 - npm: @codemirror/autocomplete 6.20.4 (declared license: MIT)
-- npm: @codemirror/commands 6.11.1 (declared license: MIT)
+- npm: @codemirror/commands 6.11.2 (declared license: MIT)
 - npm: @codemirror/lang-sql 6.10.0 (declared license: MIT)
 - npm: @codemirror/language 6.13.1 (declared license: MIT)
 - npm: @codemirror/lint 6.9.8 (declared license: MIT)
 - npm: @codemirror/state 6.7.6 (declared license: MIT)
 - npm: @codemirror/streamparser 6.0.0 (declared license: MIT)
-- npm: @codemirror/view 6.43.15 (declared license: MIT)
-- npm: @dagrejs/dagre 3.1.3 (declared license: MIT)
-- npm: @dagrejs/graphlib 4.0.6 (declared license: MIT)
+- npm: @codemirror/view 6.44.2 (declared license: MIT)
+- npm: @dagrejs/dagre 3.1.4 (declared license: MIT)
+- npm: @dagrejs/graphlib 4.0.8 (declared license: MIT)
 - npm: @floating-ui/core 1.8.0 (declared license: MIT)
 - npm: @floating-ui/dom 1.8.0 (declared license: MIT)
 - npm: @floating-ui/react 0.27.20 (declared license: MIT)
@@ -100,8 +100,8 @@ COMPONENT INVENTORY
 - npm: @lezer/common 1.5.3 (declared license: MIT)
 - npm: @lezer/highlight 1.2.5 (declared license: MIT)
 - npm: @lezer/lr 1.4.11 (declared license: MIT)
-- npm: @mantine/core 9.8.1 (declared license: MIT)
-- npm: @mantine/hooks 9.8.1 (declared license: MIT)
+- npm: @mantine/core 9.8.2 (declared license: MIT)
+- npm: @mantine/hooks 9.8.2 (declared license: MIT)
 - npm: @marijn/find-cluster-break 1.0.4 (declared license: MIT)
 - npm: @modelcontextprotocol/client 2.4.0 (declared license: Apache-2.0)
 - npm: @modelcontextprotocol/core 2.4.0 (declared license: Apache-2.0)
@@ -111,8 +111,8 @@ COMPONENT INVENTORY
 - npm: @protobuf-ts/protoc 2.11.1 (declared license: Apache-2.0)
 - npm: @standard-schema/spec 1.1.0 (declared license: MIT)
 - npm: @tanstack/history 1.162.5 (declared license: MIT)
-- npm: @tanstack/query-core 5.108.1 (declared license: MIT)
-- npm: @tanstack/react-query 5.108.1 (declared license: MIT)
+- npm: @tanstack/query-core 5.108.4 (declared license: MIT)
+- npm: @tanstack/react-query 5.108.4 (declared license: MIT)
 - npm: @tanstack/react-router 1.170.46 (declared license: MIT)
 - npm: @tanstack/react-store 0.11.2 (declared license: MIT)
 - npm: @tanstack/react-table 9.3.1 (declared license: MIT)
@@ -125,7 +125,7 @@ COMPONENT INVENTORY
 - npm: @types/hast 3.0.5 (declared license: MIT)
 - npm: @types/mdast 4.0.4 (declared license: MIT)
 - npm: @types/ms 2.1.0 (declared license: MIT)
-- npm: @types/react 19.3.0 (declared license: MIT)
+- npm: @types/react 19.3.3 (declared license: MIT)
 - npm: @types/unist 2.0.11 (declared license: MIT)
 - npm: @types/unist 3.0.3 (declared license: MIT)
 - npm: @types/uuid 10.0.0 (declared license: MIT)
@@ -141,7 +141,7 @@ COMPONENT INVENTORY
 - npm: compare-versions 6.1.1 (declared license: MIT)
 - npm: cookie-es 3.1.1 (declared license: MIT)
 - npm: crelt 1.0.7 (declared license: MIT)
-- npm: cross-spawn 7.0.6 (declared license: MIT)
+- npm: cross-spawn 7.1.2 (declared license: MIT)
 - npm: csstype 3.2.3 (declared license: MIT)
 - npm: debug 4.4.3 (declared license: MIT)
 - npm: decode-named-character-reference 1.3.0 (declared license: MIT)
@@ -175,7 +175,7 @@ COMPONENT INVENTORY
 - npm: jiti 2.7.0 (declared license: MIT)
 - npm: jose 6.2.12 (declared license: MIT)
 - npm: js-tokens 4.0.0 (declared license: MIT)
-- npm: knip 6.46.1 (declared license: ISC)
+- npm: knip 6.48.0 (declared license: ISC)
 - npm: longest-streak 3.1.0 (declared license: MIT)
 - npm: loose-envify 1.4.0 (declared license: MIT)
 - npm: markdown-table 3.0.4 (declared license: MIT)
@@ -7347,13 +7347,13 @@ authorization of the copyright holder.
 
 --- Applies to -------------------------------------------------------------
 - npm: @codemirror/autocomplete 6.20.4 / LICENSE
-- npm: @codemirror/commands 6.11.1 / LICENSE
+- npm: @codemirror/commands 6.11.2 / LICENSE
 - npm: @codemirror/lang-sql 6.10.0 / LICENSE
 - npm: @codemirror/language 6.13.1 / LICENSE
 - npm: @codemirror/lint 6.9.8 / LICENSE
 - npm: @codemirror/state 6.7.6 / LICENSE
 - npm: @codemirror/streamparser 6.0.0 / LICENSE
-- npm: @codemirror/view 6.43.15 / LICENSE
+- npm: @codemirror/view 6.44.2 / LICENSE
 ----------------------------------------------------------------------------
 
 MIT License
@@ -7379,8 +7379,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 --- Applies to -------------------------------------------------------------
-- npm: @dagrejs/dagre 3.1.3 / LICENSE
-- npm: @dagrejs/graphlib 4.0.6 / LICENSE
+- npm: @dagrejs/dagre 3.1.4 / LICENSE
+- npm: @dagrejs/graphlib 4.0.8 / LICENSE
 ----------------------------------------------------------------------------
 
 Copyright (c) 2012-2014 Chris Pettitt
@@ -7683,8 +7683,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 --- Applies to -------------------------------------------------------------
-- npm: @mantine/core 9.8.1 / LICENSE
-- npm: @mantine/hooks 9.8.1 / LICENSE
+- npm: @mantine/core 9.8.2 / LICENSE
+- npm: @mantine/hooks 9.8.2 / LICENSE
 ----------------------------------------------------------------------------
 
 MIT License
@@ -8041,8 +8041,8 @@ SOFTWARE.
 
 --- Applies to -------------------------------------------------------------
 - npm: @tanstack/history 1.162.5 / LICENSE
-- npm: @tanstack/query-core 5.108.1 / LICENSE
-- npm: @tanstack/react-query 5.108.1 / LICENSE
+- npm: @tanstack/query-core 5.108.4 / LICENSE
+- npm: @tanstack/react-query 5.108.4 / LICENSE
 - npm: @tanstack/react-router 1.170.46 / LICENSE
 - npm: @tanstack/router-core 1.171.39 / LICENSE
 ----------------------------------------------------------------------------
@@ -8130,7 +8130,7 @@ SOFTWARE.
 - npm: @types/hast 3.0.5 / LICENSE
 - npm: @types/mdast 4.0.4 / LICENSE
 - npm: @types/ms 2.1.0 / LICENSE
-- npm: @types/react 19.3.0 / LICENSE
+- npm: @types/react 19.3.3 / LICENSE
 - npm: @types/unist 2.0.11 / LICENSE
 - npm: @types/unist 3.0.3 / LICENSE
 - npm: @types/uuid 10.0.0 / LICENSE
@@ -8348,7 +8348,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 --- Applies to -------------------------------------------------------------
-- npm: cross-spawn 7.0.6 / LICENSE
+- npm: cross-spawn 7.1.2 / LICENSE
 ----------------------------------------------------------------------------
 
 The MIT License (MIT)
@@ -9273,7 +9273,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 --- Applies to -------------------------------------------------------------
-- npm: knip 6.46.1 / LICENSE
+- npm: knip 6.48.0 / LICENSE
 ----------------------------------------------------------------------------
 
 ISC License (ISC)
