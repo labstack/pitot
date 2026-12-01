@@ -1,1 +1,0 @@
-import{li as e,mi as t}from"./index-CWKegrve.js";var n=t();function r(){return(0,n.jsx)(e,{to:`/dashboards`,replace:!0})}export{r as component};

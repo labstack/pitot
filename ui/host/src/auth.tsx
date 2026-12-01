@@ -117,8 +117,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const returnTo = oauthReturnTo();
   const authenticated = viewer === "user";
 
-  function resetPendingCode(clearEmail = false) {
-    codeFlowEpoch.current += 1;
+  function resetPendingCode(clearEmail = false, cancelInFlight = true) {
+    if (cancelInFlight) codeFlowEpoch.current += 1;
     clearPendingEmailCode();
     setCodeSent(false);
     setCode("");
@@ -206,17 +206,21 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   // whether a restored code expired while the user was away in their mail client.
   useEffect(() => {
     if (!codeSent) return;
+    const expirePending = () => {
+      if (signInPending === "resend") return;
+      resetPendingCode(false, false);
+    };
     const syncPending = () => {
       const current = Date.now();
       if (expiresAt > 0 && expiresAt <= current) {
-        resetPendingCode();
+        expirePending();
         return;
       }
       setNow(current);
     };
     const current = Date.now();
     if (expiresAt > 0 && expiresAt <= current) {
-      resetPendingCode();
+      expirePending();
       return;
     }
     if (resendAt > 0 && resendAt <= current) {
@@ -228,7 +232,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         const tick = Date.now();
         if (expiresAt > 0 && tick >= expiresAt) {
           if (timer !== null) clearInterval(timer);
-          resetPendingCode();
+          expirePending();
           return;
         }
         setNow(tick);
@@ -242,7 +246,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       window.removeEventListener("focus", syncPending);
       document.removeEventListener("visibilitychange", syncPending);
     };
-  }, [codeSent, expiresAt, resendAt]);
+  }, [codeSent, expiresAt, resendAt, signInPending]);
   const resendWait = Math.max(0, Math.ceil((resendAt - now) / 1000));
 
   async function copyText(value: string) {
