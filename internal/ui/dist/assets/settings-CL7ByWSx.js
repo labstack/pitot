@@ -1,1 +1,0 @@
-import{n as e}from"./settings-GJX6Tvd4.js";var t=e;export{t as component};

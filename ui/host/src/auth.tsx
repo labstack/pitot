@@ -104,6 +104,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const [displayName, setDisplayName] = useState("");
   const [code, setCode] = useState("");
   const [codeSent, setCodeSent] = useState(() => initialPending !== null);
+  const [expiresAt, setExpiresAt] = useState(() => initialPending?.expiresAt ?? 0);
   const [resendAt, setResendAt] = useState(() => initialPending?.resendAt ?? 0);
   const [now, setNow] = useState(() => Date.now());
   const [signInPending, setSignInPending] = useState<SignInPending>(null);
@@ -112,13 +113,16 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const [setupResult, setSetupResult] = useState<SetupResult | null>(null);
   const [copied, setCopied] = useState(false);
   const emailInput = useRef<HTMLInputElement>(null);
+  const codeFlowEpoch = useRef(0);
   const returnTo = oauthReturnTo();
   const authenticated = viewer === "user";
 
   function resetPendingCode(clearEmail = false) {
+    codeFlowEpoch.current += 1;
     clearPendingEmailCode();
     setCodeSent(false);
     setCode("");
+    setExpiresAt(0);
     setResendAt(0);
     if (clearEmail) setEmail("");
   }
@@ -198,28 +202,47 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   // The resend cooldown is a wall-clock deadline rather than a tick count, so a
   // backgrounded tab cannot stall it. The ticker exists only for the countdown:
   // it never starts without a live deadline and stops itself at the deadline, so
-  // no interval outlives the code step.
+  // no interval outlives the code step. Focus and visibility changes recheck
+  // whether a restored code expired while the user was away in their mail client.
   useEffect(() => {
-    if (resendAt <= 0) return;
+    if (!codeSent) return;
+    const syncPending = () => {
+      const current = Date.now();
+      if (expiresAt > 0 && expiresAt <= current) {
+        resetPendingCode();
+        return;
+      }
+      setNow(current);
+    };
     const current = Date.now();
-    if (resendAt <= current) {
-      setNow((prev) => (prev < resendAt ? current : prev));
+    if (expiresAt > 0 && expiresAt <= current) {
+      resetPendingCode();
       return;
     }
-    const syncNow = () => setNow(Date.now());
-    const timer = setInterval(() => {
-      const tick = Date.now();
-      setNow(tick);
-      if (tick >= resendAt) clearInterval(timer);
-    }, 1000);
-    window.addEventListener("focus", syncNow);
-    document.addEventListener("visibilitychange", syncNow);
+    if (resendAt > 0 && resendAt <= current) {
+      setNow((prev) => (prev < resendAt ? current : prev));
+    }
+    let timer: ReturnType<typeof setInterval> | null = null;
+    if (resendAt > current) {
+      timer = setInterval(() => {
+        const tick = Date.now();
+        if (expiresAt > 0 && tick >= expiresAt) {
+          if (timer !== null) clearInterval(timer);
+          resetPendingCode();
+          return;
+        }
+        setNow(tick);
+        if (tick >= resendAt && timer !== null) clearInterval(timer);
+      }, 1000);
+    }
+    window.addEventListener("focus", syncPending);
+    document.addEventListener("visibilitychange", syncPending);
     return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", syncNow);
-      document.removeEventListener("visibilitychange", syncNow);
+      if (timer !== null) clearInterval(timer);
+      window.removeEventListener("focus", syncPending);
+      document.removeEventListener("visibilitychange", syncPending);
     };
-  }, [resendAt]);
+  }, [codeSent, expiresAt, resendAt]);
   const resendWait = Math.max(0, Math.ceil((resendAt - now) / 1000));
 
   async function copyText(value: string) {
@@ -265,19 +288,23 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
   async function sendCode() {
     if (busy || !status?.smtp_configured || (codeSent && resendWait > 0)) return;
+    const epoch = codeFlowEpoch.current;
     setBusy(true);
     setSignInPending(codeSent ? "resend" : "send");
     setError("");
     try {
       await jsonRequest("/api/auth/code/send", { email });
+      if (codeFlowEpoch.current !== epoch) return;
       const sentAt = Date.now();
       const pending = writePendingEmailCode(email, sentAt);
       setEmail(pending.email);
       setCodeSent(true);
       setCode("");
+      setExpiresAt(pending.expiresAt);
       setResendAt(pending.resendAt);
       setNow(sentAt);
     } catch (value) {
+      if (codeFlowEpoch.current !== epoch) return;
       setError(value instanceof Error ? value.message : String(value));
     } finally {
       setBusy(false);

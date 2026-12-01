@@ -13,6 +13,15 @@ interface PendingEmailCode {
   resendAt: number;
 }
 
+function persistPendingEmailCode(entry: PendingEmailCode): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(pendingEmailCodeKey, JSON.stringify(entry));
+  } catch {
+    // Storage restrictions fall back to in-memory state.
+  }
+}
+
 export function readPendingEmailCode(now = Date.now()): PendingEmailCode | null {
   if (typeof window === "undefined") return null;
   let raw: string | null = null;
@@ -38,11 +47,19 @@ export function readPendingEmailCode(now = Date.now()): PendingEmailCode | null 
       clearPendingEmailCode();
       return null;
     }
-    return {
+    const normalized: PendingEmailCode = {
       email: parsed.email.trim(),
       expiresAt: Math.min(parsed.expiresAt, now + emailCodeTTL),
       resendAt: Math.min(parsed.resendAt, now + emailCodeResendCooldown),
     };
+    if (
+      normalized.email !== parsed.email ||
+      normalized.expiresAt !== parsed.expiresAt ||
+      normalized.resendAt !== parsed.resendAt
+    ) {
+      persistPendingEmailCode(normalized);
+    }
+    return normalized;
   } catch {
     clearPendingEmailCode();
     return null;
@@ -55,13 +72,7 @@ export function writePendingEmailCode(email: string, sentAt = Date.now()): Pendi
     expiresAt: sentAt + emailCodeTTL,
     resendAt: sentAt + emailCodeResendCooldown,
   };
-  if (typeof window !== "undefined") {
-    try {
-      window.sessionStorage.setItem(pendingEmailCodeKey, JSON.stringify(entry));
-    } catch {
-      // Storage restrictions fall back to in-memory state.
-    }
-  }
+  persistPendingEmailCode(entry);
   return entry;
 }
 

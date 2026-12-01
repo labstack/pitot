@@ -219,13 +219,18 @@ describe("pending email-code storage", () => {
     expect(readPendingEmailCode(1_500)).toBeNull();
   });
 
-  it("clamps far-future deadlines against backward clock skew and tolerates blocked storage", () => {
+  it("clamps far-future deadlines against backward clock skew, persists normalized deadlines, and tolerates blocked storage", () => {
     sessionStorage.setItem("pitot:pending-email-code", JSON.stringify({
-      email: "v@example.com",
+      email: "  v@example.com  ",
       expiresAt: 99_999_999,
       resendAt: 99_999_999,
     }));
     expect(readPendingEmailCode(1_000)).toEqual({
+      email: "v@example.com",
+      expiresAt: 301_000,
+      resendAt: 31_000,
+    });
+    expect(readPendingEmailCode(50_000)).toEqual({
       email: "v@example.com",
       expiresAt: 301_000,
       resendAt: 31_000,

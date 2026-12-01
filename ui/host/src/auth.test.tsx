@@ -488,7 +488,8 @@ describe("AuthGate OAuth return", () => {
     await act(async () => root.unmount());
     document.body.innerHTML = "";
 
-    // Reloading when resendAt has just passed unlocks Resend code immediately under StrictMode.
+    // Reloading when resendAt has just passed unlocks Resend code immediately under StrictMode,
+    // and returning focus after expiresAt clears the expired code step.
     sessionStorage.setItem("pitot:pending-email-code", JSON.stringify({
       email: "stale@example.com",
       expiresAt: Date.now() + 120_000,
@@ -498,6 +499,13 @@ describe("AuthGate OAuth return", () => {
     await vi.waitFor(() => expect(document.body.textContent).toContain("Enter the code sent to stale@example.com"));
     expect(Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Resend code")?.disabled).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
+    await act(async () => {
+      vi.advanceTimersByTime(120_000);
+      window.dispatchEvent(new Event("focus"));
+    });
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Continue with email"));
+    expect(document.querySelectorAll('input[inputmode="numeric"]')).toHaveLength(0);
+    expect(sessionStorage.getItem("pitot:pending-email-code")).toBeNull();
     await act(async () => root.unmount());
     document.body.innerHTML = "";
 
