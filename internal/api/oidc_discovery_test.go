@@ -519,3 +519,94 @@ func TestOIDCDiscoveryWrongIssuerOnRetryStaysUnavailable(t *testing.T) {
 	default:
 	}
 }
+
+func TestOIDCStartRequestsGroupsScopeOnlyWhenNeededAndSupported(t *testing.T) {
+	cases := []struct {
+		name            string
+		cfg             func(*config.Config)
+		scopesSupported any
+		hasScopesField  bool
+		wantScope       string
+	}{
+		{
+			name:            "google domain allowlist",
+			cfg:             func(c *config.Config) { c.OIDCAllowedDomains = "example.com" },
+			scopesSupported: []string{"openid", "email", "profile"},
+			hasScopesField:  true,
+			wantScope:       "openid profile email",
+		},
+		{
+			name:            "entra group policy without groups scope",
+			cfg:             func(c *config.Config) { c.OIDCAllowedGroups = "sre" },
+			scopesSupported: []string{"openid", "profile", "email", "offline_access"},
+			hasScopesField:  true,
+			wantScope:       "openid profile email",
+		},
+		{
+			name:            "okta group policy with groups scope",
+			cfg:             func(c *config.Config) { c.OIDCAdminGroups = "pitot-admins" },
+			scopesSupported: []string{"openid", "profile", "email", "groups"},
+			hasScopesField:  true,
+			wantScope:       "openid profile email groups",
+		},
+		{
+			name:           "group policy with discovery omitting scopes_supported",
+			cfg:            func(c *config.Config) { c.OIDCOperatorGroups = "operators" },
+			hasScopesField: false,
+			wantScope:      "openid profile email groups",
+		},
+		{
+			name:            "group policy tolerates malformed scopes_supported metadata",
+			cfg:             func(c *config.Config) { c.OIDCAllowedGroups = "sre" },
+			scopesSupported: "unexpected-string",
+			hasScopesField:  true,
+			wantScope:       "openid profile email groups",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var issuer string
+			idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/.well-known/openid-configuration" {
+					http.NotFound(w, r)
+					return
+				}
+				doc := map[string]any{
+					"issuer":                                issuer,
+					"authorization_endpoint":                issuer + "/authorize",
+					"token_endpoint":                        issuer + "/token",
+					"jwks_uri":                              issuer + "/keys",
+					"response_types_supported":              []string{"code"},
+					"subject_types_supported":               []string{"public"},
+					"id_token_signing_alg_values_supported": []string{"RS256"},
+				}
+				if tc.hasScopesField {
+					doc["scopes_supported"] = tc.scopesSupported
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(doc)
+			}))
+			defer idp.Close()
+			issuer = idp.URL
+
+			fixture := newOIDCDiscoveryFixture(t, idp.URL)
+			tc.cfg(&fixture.cfg)
+			if _, err := fixture.register(t.Context(), fastOIDCDiscovery); err != nil {
+				t.Fatalf("register: %v", err)
+			}
+
+			redirect := fixture.get("/api/auth/oidc/start")
+			if redirect.Code != http.StatusFound {
+				t.Fatalf("start status = %d, want 302: %s", redirect.Code, redirect.Body.String())
+			}
+			location, err := url.Parse(redirect.Header().Get("Location"))
+			if err != nil {
+				t.Fatalf("parse redirect location: %v", err)
+			}
+			if got := location.Query().Get("scope"); got != tc.wantScope {
+				t.Fatalf("redirect scope = %q, want %q", got, tc.wantScope)
+			}
+		})
+	}
+}

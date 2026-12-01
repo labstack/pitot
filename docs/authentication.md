@@ -256,6 +256,15 @@ If neither list is configured there is no allow policy to enforce. Membership
 is then managed locally through user administration, unless a role mapping is
 set; see [Who owns accounts](#who-owns-accounts).
 
+Pitot always requests the standard `openid`, `profile`, and `email` scopes. It
+appends `groups` only when `PITOT_OIDC_ALLOWED_GROUPS`,
+`PITOT_OIDC_ADMIN_GROUPS`, or `PITOT_OIDC_OPERATOR_GROUPS` is configured and
+the provider's discovery document either advertises `groups` in
+`scopes_supported` or omits `scopes_supported`. Providers such as Google (when
+no group policy is set) and Microsoft Entra ID (which emits group claims from
+token configuration rather than a `groups` scope) therefore never receive an
+unsupported `groups` scope.
+
 ### Role ownership
 
 If `PITOT_OIDC_ADMIN_GROUPS` or `PITOT_OIDC_OPERATOR_GROUPS` is set, the

@@ -61,7 +61,7 @@ func registerOIDCRoutes(ctx context.Context, e *echo.Echo, cfg config.Config, us
 				oauth: oauth2.Config{
 					ClientID: cfg.OIDCClientID, ClientSecret: cfg.OIDCClientSecret,
 					Endpoint: provider.Endpoint(), RedirectURL: callback,
-					Scopes: []string{oidc.ScopeOpenID, "profile", "email", "groups"},
+					Scopes: oidcAuthorizationScopes(cfg, discoveredScopesSupported(provider)),
 				},
 			}
 		},
@@ -385,9 +385,41 @@ func (h *OIDCHandler) reconcileEligibility(claims oidcClaims) error {
 	return nil
 }
 
+// oidcGroupPolicyConfigured reports whether any decision depends on group claims.
+func oidcGroupPolicyConfigured(cfg config.Config) bool {
+	return len(csvValues(cfg.OIDCAllowedGroups)) != 0 || cfg.OIDCRoleMappingConfigured()
+}
+
+// oidcAuthorizationScopes returns the OAuth 2.0 scopes to request at the
+// authorization endpoint. "groups" is not a standard OIDC Core scope:
+// providers such as Google and Microsoft Entra ID reject it with invalid_scope,
+// and Entra ID emits group claims from application token configuration rather
+// than a scope. Request it only when a group policy uses the claim and the
+// provider's discovery metadata does not advertise a scope set without it.
+func oidcAuthorizationScopes(cfg config.Config, scopesSupported []string) []string {
+	scopes := []string{oidc.ScopeOpenID, "profile", "email"}
+	if !oidcGroupPolicyConfigured(cfg) {
+		return scopes
+	}
+	if len(scopesSupported) == 0 || slices.Contains(scopesSupported, "groups") {
+		scopes = append(scopes, "groups")
+	}
+	return scopes
+}
+
+func discoveredScopesSupported(provider *oidc.Provider) []string {
+	var meta struct {
+		ScopesSupported []string `json:"scopes_supported"`
+	}
+	if err := provider.Claims(&meta); err != nil {
+		return nil
+	}
+	return meta.ScopesSupported
+}
+
 // groupPolicyConfigured reports whether any decision depends on group claims.
 func (h *OIDCHandler) groupPolicyConfigured() bool {
-	return len(csvValues(h.cfg.OIDCAllowedGroups)) != 0 || h.roleMappingConfigured()
+	return oidcGroupPolicyConfigured(h.cfg)
 }
 
 // roleMappingConfigured reports whether the IdP owns the fixed role. Without a
