@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -38,6 +39,7 @@ type batchSubmitter interface {
 type Server struct {
 	cfg       config.Config
 	submitter batchSubmitter
+	now       func() time.Time
 }
 
 type traceService struct {
@@ -56,7 +58,7 @@ type metricsService struct {
 }
 
 func NewServer(cfg config.Config, submitter batchSubmitter) *Server {
-	return &Server{cfg: cfg, submitter: submitter}
+	return &Server{cfg: cfg, submitter: submitter, now: time.Now}
 }
 
 func RegisterOTLP(s grpc.ServiceRegistrar, srv *Server) {
@@ -82,6 +84,7 @@ func (s *Server) exportTraces(ctx context.Context, req *collectortrace.ExportTra
 	if err := s.submitter.Admit(ctx, count); err != nil {
 		return nil, ingestStatusError(err)
 	}
+	times := s.timestampFilter()
 	batch := telemetrystore.Batch{}
 	if count > 0 {
 		batch.Spans = make([]telemetry.Span, 0, count)
@@ -94,6 +97,9 @@ func (s *Server) exportTraces(ctx context.Context, req *collectortrace.ExportTra
 		for _, ss := range rs.ScopeSpans {
 			scopeName, scopeVer := scopeInfo(ss.Scope)
 			for _, sp := range ss.Spans {
+				if times.reject(sp.StartTimeUnixNano, max(sp.EndTimeUnixNano, latestTimestamp(sp.Events))) {
+					continue
+				}
 				attrs, err := attributes(sp.Attributes)
 				if err != nil {
 					return nil, status.Error(codes.InvalidArgument, err.Error())
@@ -150,10 +156,15 @@ func (s *Server) exportTraces(ctx context.Context, req *collectortrace.ExportTra
 			}
 		}
 	}
-	if err := s.submitter.Submit(ctx, batch); err != nil {
-		return nil, ingestStatusError(err)
+	rejected, err := s.submitFiltered(ctx, batch, count, "spans", times)
+	if err != nil {
+		return nil, err
 	}
-	return &collectortrace.ExportTraceServiceResponse{}, nil
+	resp := &collectortrace.ExportTraceServiceResponse{}
+	if rejected > 0 {
+		resp.PartialSuccess = &collectortrace.ExportTracePartialSuccess{RejectedSpans: rejected, ErrorMessage: timestampRejectionMessage}
+	}
+	return resp, nil
 }
 
 // shedRetryDelay is how long a shed sender is asked to wait before resending.
@@ -199,6 +210,7 @@ func (s *Server) exportLogs(ctx context.Context, req *collectorlogs.ExportLogsSe
 	if err := s.submitter.Admit(ctx, count); err != nil {
 		return nil, ingestStatusError(err)
 	}
+	times := s.timestampFilter()
 	batch := telemetrystore.Batch{}
 	if count > 0 {
 		batch.Logs = make([]telemetry.Log, 0, count)
@@ -211,6 +223,10 @@ func (s *Server) exportLogs(ctx context.Context, req *collectorlogs.ExportLogsSe
 		for _, sl := range rl.ScopeLogs {
 			scopeName, scopeVer := scopeInfo(sl.Scope)
 			for _, lr := range sl.LogRecords {
+				event := cmp.Or(lr.TimeUnixNano, lr.ObservedTimeUnixNano)
+				if times.reject(event, lr.ObservedTimeUnixNano) {
+					continue
+				}
 				attrs, err := attributes(lr.Attributes)
 				if err != nil {
 					return nil, status.Error(codes.InvalidArgument, err.Error())
@@ -238,10 +254,15 @@ func (s *Server) exportLogs(ctx context.Context, req *collectorlogs.ExportLogsSe
 			}
 		}
 	}
-	if err := s.submitter.Submit(ctx, batch); err != nil {
-		return nil, ingestStatusError(err)
+	rejected, err := s.submitFiltered(ctx, batch, count, "logs", times)
+	if err != nil {
+		return nil, err
 	}
-	return &collectorlogs.ExportLogsServiceResponse{}, nil
+	resp := &collectorlogs.ExportLogsServiceResponse{}
+	if rejected > 0 {
+		resp.PartialSuccess = &collectorlogs.ExportLogsPartialSuccess{RejectedLogRecords: rejected, ErrorMessage: timestampRejectionMessage}
+	}
+	return resp, nil
 }
 
 // ---- Metrics ingest ----
@@ -274,6 +295,7 @@ func (s *Server) exportMetrics(ctx context.Context, req *collectormetrics.Export
 	if err := s.submitter.Admit(ctx, count); err != nil {
 		return nil, ingestStatusError(err)
 	}
+	times := s.timestampFilter()
 	batch := telemetrystore.Batch{}
 	if count > 0 {
 		batch.Metrics = make([]telemetry.Metric, 0, count)
@@ -290,21 +312,26 @@ func (s *Server) exportMetrics(ctx context.Context, req *collectormetrics.Export
 					Namespace: namespace, Name: m.Name, Description: m.Description, Unit: m.Unit,
 					ServiceName: svc, Resource: resources, ScopeName: scopeName, ScopeVersion: scopeVer,
 				}
-				if batch.Metrics, err = appendMetricPoints(batch.Metrics, base, m); err != nil {
+				if batch.Metrics, err = appendMetricPoints(batch.Metrics, base, m, &times); err != nil {
 					return nil, status.Error(codes.InvalidArgument, fmt.Sprintf("metric %q: %v", m.Name, err))
 				}
 			}
 		}
 	}
-	if err := s.submitter.Submit(ctx, batch); err != nil {
-		return nil, ingestStatusError(err)
+	rejected, err := s.submitFiltered(ctx, batch, count, "metrics", times)
+	if err != nil {
+		return nil, err
 	}
-	return &collectormetrics.ExportMetricsServiceResponse{}, nil
+	resp := &collectormetrics.ExportMetricsServiceResponse{}
+	if rejected > 0 {
+		resp.PartialSuccess = &collectormetrics.ExportMetricsPartialSuccess{RejectedDataPoints: rejected, ErrorMessage: timestampRejectionMessage}
+	}
+	return resp, nil
 }
 
 // appendMetricPoints converts one OTLP metric's points. A malformed point
 // rejects the export: the quantile path relies on what is checked here.
-func appendMetricPoints(out []telemetry.Metric, base telemetry.Metric, m *metricspb.Metric) ([]telemetry.Metric, error) {
+func appendMetricPoints(out []telemetry.Metric, base telemetry.Metric, m *metricspb.Metric, times *timestampFilter) ([]telemetry.Metric, error) {
 	point := func(attrs []*common.KeyValue, start, at uint64, flags uint32) (telemetry.Metric, error) {
 		row := base
 		var err error
@@ -319,6 +346,9 @@ func appendMetricPoints(out []telemetry.Metric, base telemetry.Metric, m *metric
 	switch d := m.Data.(type) {
 	case *metricspb.Metric_Gauge:
 		for _, dp := range d.Gauge.DataPoints {
+			if times.rejectPoint(dp.TimeUnixNano, dp.StartTimeUnixNano, dp.Exemplars) {
+				continue
+			}
 			row, err := point(dp.Attributes, dp.StartTimeUnixNano, dp.TimeUnixNano, dp.Flags)
 			if err != nil {
 				return out, err
@@ -342,6 +372,9 @@ func appendMetricPoints(out []telemetry.Metric, base telemetry.Metric, m *metric
 			kind = "counter"
 		}
 		for _, dp := range d.Sum.DataPoints {
+			if times.rejectPoint(dp.TimeUnixNano, dp.StartTimeUnixNano, dp.Exemplars) {
+				continue
+			}
 			row, err := point(dp.Attributes, dp.StartTimeUnixNano, dp.TimeUnixNano, dp.Flags)
 			if err != nil {
 				return out, err
@@ -361,6 +394,9 @@ func appendMetricPoints(out []telemetry.Metric, base telemetry.Metric, m *metric
 			return out, err
 		}
 		for _, dp := range d.Histogram.DataPoints {
+			if times.rejectPoint(dp.TimeUnixNano, dp.StartTimeUnixNano, dp.Exemplars) {
+				continue
+			}
 			if err := checkBuckets(dp.ExplicitBounds, dp.BucketCounts); err != nil {
 				return out, err
 			}
@@ -384,6 +420,9 @@ func appendMetricPoints(out []telemetry.Metric, base telemetry.Metric, m *metric
 			return out, err
 		}
 		for _, dp := range d.ExponentialHistogram.DataPoints {
+			if times.rejectPoint(dp.TimeUnixNano, dp.StartTimeUnixNano, dp.Exemplars) {
+				continue
+			}
 			if math.IsNaN(dp.ZeroThreshold) || math.IsInf(dp.ZeroThreshold, 0) || dp.ZeroThreshold < 0 {
 				return out, errors.New("exponential histogram zero_threshold must be a finite, non-negative number")
 			}
@@ -406,6 +445,9 @@ func appendMetricPoints(out []telemetry.Metric, base telemetry.Metric, m *metric
 		}
 	case *metricspb.Metric_Summary:
 		for _, dp := range d.Summary.DataPoints {
+			if times.rejectPoint(dp.TimeUnixNano, dp.StartTimeUnixNano, nil) {
+				continue
+			}
 			row, err := point(dp.Attributes, dp.StartTimeUnixNano, dp.TimeUnixNano, dp.Flags)
 			if err != nil {
 				return out, err

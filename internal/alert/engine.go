@@ -514,14 +514,18 @@ func (e *Engine) buildEnvs(ctx context.Context) map[string]Env {
 	}
 
 	const envSQL = `
-WITH current AS (
+WITH latest AS (
+    SELECT max(bucket) AS bucket FROM service_rollup WHERE bucket <= now()::TIMESTAMP_NS
+),
+current AS (
     SELECT service,
            avg(error_rate) as error_rate,
            COALESCE(avg(p50_ms) FILTER (WHERE served_spans > 0), avg(p50_ms)) as p50,
            COALESCE(avg(p95_ms) FILTER (WHERE served_spans > 0), avg(p95_ms)) as p95,
            sum(spans)::DOUBLE as throughput, sum(log_count)::DOUBLE as log_count
     FROM service_rollup
-    WHERE bucket >= (SELECT max(bucket) FROM service_rollup) - INTERVAL '5 minutes'
+    WHERE bucket >= (SELECT bucket FROM latest) - INTERVAL '5 minutes'
+      AND bucket <= now()::TIMESTAMP_NS
     GROUP BY service
 ),
 previous AS (
@@ -530,8 +534,8 @@ previous AS (
            COALESCE(avg(p95_ms) FILTER (WHERE served_spans > 0), avg(p95_ms)) as p95,
            sum(spans)::DOUBLE as throughput
     FROM service_rollup
-    WHERE bucket >= (SELECT max(bucket) FROM service_rollup) - INTERVAL '10 minutes'
-      AND bucket < (SELECT max(bucket) FROM service_rollup) - INTERVAL '5 minutes'
+    WHERE bucket >= (SELECT bucket FROM latest) - INTERVAL '10 minutes'
+      AND bucket < (SELECT bucket FROM latest) - INTERVAL '5 minutes'
     GROUP BY service
 )
 SELECT c.service, coalesce(c.error_rate, 0), coalesce(c.p50, 0), coalesce(c.p95, 0),

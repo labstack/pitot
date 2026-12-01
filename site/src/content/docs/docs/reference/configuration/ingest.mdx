@@ -21,6 +21,7 @@ Vendor credentials and endpoints keep the vendor's documented names.
 |---|---|---|
 | `PITOT_DEFAULT_NAMESPACE` | string | `default` |
 | `PITOT_INGEST_BATCH_SIZE` | integer | `50000` |
+| `PITOT_INGEST_MAX_FUTURE_SKEW` | duration | `5m` |
 | `PITOT_INGEST_MAX_IN_FLIGHT_BYTES` | integer | `268435456` |
 | `PITOT_INGEST_TOKEN` or `PITOT_INGEST_TOKEN_FILE` | string · secret | — |
 
@@ -33,6 +34,10 @@ Supplies the namespace for telemetry without one.
 ### `PITOT_INGEST_BATCH_SIZE`
 
 Sets the group-commit row target; valid values are 1–50000. Individual requests remain atomic and can exceed this target.
+
+### `PITOT_INGEST_MAX_FUTURE_SKEW`
+
+Sets how far client timestamps may lead the server clock. Zero disables clock-skew checks. Timestamps must still fit in finite signed nanoseconds.
 
 ### `PITOT_INGEST_MAX_IN_FLIGHT_BYTES`
 

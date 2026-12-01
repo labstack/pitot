@@ -58,6 +58,20 @@ completes, so a sender that gives up during it and retries stores those rows
 twice. Delivery is therefore at least once only within that commit window: OTLP
 has no idempotency key that lets Pitot recognize a resent request.
 
+## Which event times reach storage
+
+Pitot applies retention to the span start, log time (or observed time when the
+log time is absent), and metric point time. Missing event times use ingestion
+time. A cumulative metric may retain a process start time older than retention.
+All supplied timestamps, including span events and metric exemplars, must fit
+in finite signed nanoseconds and respect the configured future tolerance
+(`PITOT_INGEST_MAX_FUTURE_SKEW`, default `5m`).
+
+An out-of-range timestamp drops the containing span, log record, or metric
+data point. OTLP `PartialSuccess` reports how many rows were dropped after the
+valid rows are durable. An entirely rejected request creates no batch. Rollup
+maintenance also removes existing buckets beyond the configured future tolerance.
+
 ## One authoritative copy for logs and metrics
 
 Every signal is written once, to typed Zstandard-compressed Parquet. DuckDB

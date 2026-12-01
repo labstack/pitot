@@ -99,6 +99,11 @@ var (
 		Help: "Total flush operations",
 	}, []string{"signal"})
 
+	IngestRejectedRows = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "pitot_ingest_rejected_rows_total",
+		Help: "Telemetry rows rejected because a client timestamp was outside the accepted range",
+	}, []string{"signal", "reason"})
+
 	// IngestShedTotal counts requests refused because accepting them would
 	// take the process past the bytes it is willing to hold in flight. A
 	// non-zero value is the system protecting itself, not a fault -- but a

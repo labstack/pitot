@@ -45,5 +45,6 @@ Earlier proposals predate the template and keep their original structure.
 | 0011 | [One cost-aware admission layer at the engine boundary](0011-engine-admission-classes.md) | Draft |
 | 0012 | [Bounded trace ranking for drill-down](0012-bounded-trace-ranking.md) | Implemented |
 | 0013 | [Indexed trace logs](0013-log-trace-lookup.md) | Implemented |
+| 0014 | [Bounds for OTLP client timestamps](0014-ingest-timestamp-bounds.md) | Implemented |
 
 Settled decisions that a proposal leads to are recorded in [../adr](../adr/README.md).

@@ -481,6 +481,69 @@ func TestCheckpointTracksConsecutiveFailures(t *testing.T) {
 	}
 }
 
+func TestRollupPruningHonorsPastAndFutureBoundsIndependently(t *testing.T) {
+	tables := []struct{ name, dimensions string }{
+		{"service_rollup", ", 'svc' AS service"},
+		{"span_rollup", ", 'svc' AS service, 'server' AS kind, 'ok' AS status"},
+		{"log_rollup", ", 'svc' AS service, 'info' AS severity"},
+		{"endpoint_rollup", ", 'svc' AS service, 'server' AS kind, 'ok' AS status, '/' AS route, false AS overflow"},
+		{"receiver_rollup", ""},
+		{"resource_rollup", ""},
+		{"receiver_entity_rollup", ""},
+		{"edge_rollup", ", 'client' AS caller, 'svc' AS callee"},
+	}
+	for _, tc := range []struct {
+		name string
+		days int
+		skew time.Duration
+		want string
+	}{
+		{"both", 1, 5 * time.Minute, "current,tolerated"},
+		{"future only", 0, 5 * time.Minute, "current,expired,tolerated"},
+		{"retention before the finite range", 150000, 5 * time.Minute, "current,expired,tolerated"},
+		{"past only", 1, 0, "current,future,tolerated"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := openTestDuck(t)
+			if err := CreateCacheTables(db); err != nil {
+				t.Fatal(err)
+			}
+			d := &Duck{DB: db, writeDB: db, cfg: config.Config{RetentionDays: tc.days, IngestMaxFutureSkew: tc.skew}}
+			for _, table := range tables {
+				if _, err := db.Exec("INSERT INTO " + table.name + " BY NAME SELECT namespace, bucket" + table.dimensions + ` FROM (VALUES
+					('expired', now() - INTERVAL 2 DAY), ('current', now()),
+					('tolerated', now() + INTERVAL 1 MINUTE), ('future', now() + INTERVAL 1 YEAR)
+				) AS t(namespace, bucket)`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := d.pruneRollupCache(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			for _, table := range tables {
+				var got string
+				if err := db.QueryRow("SELECT string_agg(namespace, ',' ORDER BY namespace) FROM " + table.name).Scan(&got); err != nil {
+					t.Fatal(err)
+				}
+				if got != tc.want {
+					t.Errorf("%s retained %s, want %s", table.name, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestRollupPruningSkipsWriteGateWhenNeitherBoundApplies(t *testing.T) {
+	d := &Duck{cfg: config.Config{RetentionDays: 150000}}
+	unlock := d.writeGate.Lock(writegate.Maintenance)
+	defer unlock()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := d.pruneRollupCache(ctx); err != nil {
+		t.Fatalf("pruning with no applicable bound tried to acquire a gate: %v", err)
+	}
+}
+
 // Retention DELETEs on the rollup cache are real maintenance work: a failure
 // there still degrades maintenance health and consecutive-failure tracking,
 // while leaving checkpoint health clean when the fold itself succeeds.
