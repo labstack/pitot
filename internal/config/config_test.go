@@ -800,3 +800,60 @@ func TestControlDatabaseUsesProductFilename(t *testing.T) {
 		t.Fatal("control database must use the product filename")
 	}
 }
+
+func TestOIDCScopesValidation(t *testing.T) {
+	oidcEnv := []string{
+		"PITOT_AUTH_MODE=oidc",
+		"PITOT_OIDC_ISSUER_URL=https://issuer.example.com",
+		"PITOT_OIDC_CLIENT_ID=client",
+		"PITOT_OIDC_CLIENT_SECRET=secret",
+		"PITOT_PUBLIC_URL=https://pitot.example.com",
+	}
+
+	t.Run("valid comma-separated scopes preserve case and deduplicate", func(t *testing.T) {
+		cfg, err := Load(LoadOptions{Environ: append(slices.Clone(oidcEnv), "PITOT_OIDC_SCOPES=openid, profile, email, CustomGroups, https://example.com/auth/groups, profile")})
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		scopes, err := cfg.ParsedOIDCScopes()
+		if err != nil {
+			t.Fatalf("ParsedOIDCScopes: %v", err)
+		}
+		want := []string{"openid", "profile", "email", "CustomGroups", "https://example.com/auth/groups"}
+		if !slices.Equal(scopes, want) {
+			t.Fatalf("ParsedOIDCScopes = %v, want %v", scopes, want)
+		}
+	})
+
+	t.Run("ignored in local mode", func(t *testing.T) {
+		if _, err := Load(LoadOptions{Environ: append(validEnvironment(), "PITOT_OIDC_SCOPES=profile")}); err != nil {
+			t.Fatalf("local mode should ignore PITOT_OIDC_SCOPES: %v", err)
+		}
+	})
+
+	t.Run("separator-only allowlists fail issuer verification and auto-provisioning", func(t *testing.T) {
+		if _, err := Load(LoadOptions{Environ: append(slices.Clone(oidcEnv), "PITOT_OIDC_EMAIL_VERIFICATION=issuer", "PITOT_OIDC_ALLOWED_GROUPS= , ")}); err == nil {
+			t.Fatal("separator-only PITOT_OIDC_ALLOWED_GROUPS satisfied issuer verification allowlist check")
+		}
+		if _, err := Load(LoadOptions{Environ: append(slices.Clone(oidcEnv), "PITOT_OIDC_AUTO_PROVISION=true", "PITOT_OIDC_ALLOWED_DOMAINS= , ")}); err == nil {
+			t.Fatal("separator-only PITOT_OIDC_ALLOWED_DOMAINS satisfied auto-provisioning allowlist check")
+		}
+	})
+
+	for label, raw := range map[string]string{
+		"missing openid":    "profile,email",
+		"wrong openid case": "OPENID,profile,email",
+		"space separated":   "openid profile email",
+		"blank separators":  " , , ",
+		"quoted token":      `openid,"groups"`,
+		"backslash token":   `openid,domain\groups`,
+		"non-ascii token":   "openid,gröups",
+	} {
+		t.Run(label, func(t *testing.T) {
+			_, err := Load(LoadOptions{Environ: append(slices.Clone(oidcEnv), "PITOT_OIDC_SCOPES="+raw)})
+			if err == nil || !strings.Contains(err.Error(), "PITOT_OIDC_SCOPES") {
+				t.Fatalf("Load(%q) = %v, want PITOT_OIDC_SCOPES validation error", raw, err)
+			}
+		})
+	}
+}

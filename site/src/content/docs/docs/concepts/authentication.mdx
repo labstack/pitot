@@ -48,6 +48,13 @@ If neither `PITOT_OIDC_ALLOWED_GROUPS` nor `PITOT_OIDC_ALLOWED_DOMAINS` is
 configured, no eligibility allow policy is enforced. Membership is then managed
 locally, unless a role mapping is set; see [Who owns accounts](#who-owns-accounts).
 
+Pitot requests `openid`, `profile` and `email` by default, and appends `groups`
+only when a group allowlist or group role mapping is configured. Set
+`PITOT_OIDC_SCOPES` (comma-separated, must include `openid`) when a provider
+uses a different scope to release the `groups` claim or emits group claims from
+token configuration while rejecting `scope=groups` (such as Microsoft Entra ID:
+`PITOT_OIDC_SCOPES=openid,profile,email`).
+
 ### Account provisioning
 
 `PITOT_OIDC_AUTO_PROVISION` creates eligible accounts on first sign-in after

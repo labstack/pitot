@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -207,6 +208,8 @@ type Config struct {
 	OIDCOperatorGroups string `group:"auth" env:"PITOT_OIDC_OPERATOR_GROUPS"`
 	// OIDCAdminGroups lists identity-provider groups mapped to admin, separated by commas.
 	OIDCAdminGroups string `group:"auth" env:"PITOT_OIDC_ADMIN_GROUPS"`
+	// OIDCScopes overrides the OAuth 2.0 scopes requested during OIDC sign-in, separated by commas; empty requests openid, profile, and email, plus groups when a group policy is configured.
+	OIDCScopes string `group:"auth" env:"PITOT_OIDC_SCOPES"`
 	// MetricsToken authorizes Prometheus scrapes with a bearer token; optional when using an admin session.
 	MetricsToken string `group:"metrics" env:"PITOT_METRICS_TOKEN" secret:"true"`
 	// MetricsPublic allows unauthenticated Prometheus scrapes.
@@ -256,6 +259,45 @@ func (c Config) LogStartup() {
 // group. A list of only separators and spaces maps nothing.
 func (c Config) OIDCRoleMappingConfigured() bool {
 	return nameListed(c.OIDCAdminGroups) || nameListed(c.OIDCOperatorGroups)
+}
+
+// ParsedOIDCScopes parses PITOT_OIDC_SCOPES as comma-separated RFC 6749 §3.3
+// scope tokens, preserving case and deduplicating in order. It returns nil when
+// PITOT_OIDC_SCOPES is unset.
+func (c Config) ParsedOIDCScopes() ([]string, error) {
+	if c.OIDCScopes == "" {
+		return nil, nil
+	}
+	var scopes []string
+	for _, raw := range strings.Split(c.OIDCScopes, ",") {
+		scope := strings.TrimSpace(raw)
+		if scope == "" {
+			continue
+		}
+		if !validOAuthScopeToken(scope) {
+			return nil, fmt.Errorf("PITOT_OIDC_SCOPES contains invalid scope token %q", scope)
+		}
+		if !slices.Contains(scopes, scope) {
+			scopes = append(scopes, scope)
+		}
+	}
+	if len(scopes) == 0 {
+		return nil, fmt.Errorf("PITOT_OIDC_SCOPES must list at least openid when set")
+	}
+	if !slices.Contains(scopes, "openid") {
+		return nil, fmt.Errorf("PITOT_OIDC_SCOPES must include openid")
+	}
+	return scopes, nil
+}
+
+func validOAuthScopeToken(s string) bool {
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b < 0x21 || b == '"' || b == '\\' || b > 0x7e {
+			return false
+		}
+	}
+	return len(s) > 0
 }
 
 func nameListed(raw string) bool {
@@ -424,14 +466,17 @@ func (c Config) Validate() error {
 		if strings.TrimSpace(c.OIDCEmailClaim) == "" {
 			return fmt.Errorf("PITOT_OIDC_EMAIL_CLAIM must not be empty")
 		}
-		if c.OIDCEmailVerification == "issuer" && strings.TrimSpace(c.OIDCAllowedGroups) == "" && strings.TrimSpace(c.OIDCAllowedDomains) == "" {
+		if c.OIDCEmailVerification == "issuer" && !nameListed(c.OIDCAllowedGroups) && !nameListed(c.OIDCAllowedDomains) {
 			return fmt.Errorf("OIDC issuer email verification requires PITOT_OIDC_ALLOWED_GROUPS or PITOT_OIDC_ALLOWED_DOMAINS")
 		}
 		if !appauth.ValidRole(c.OIDCDefaultRole) {
 			return fmt.Errorf("PITOT_OIDC_DEFAULT_ROLE must be viewer, operator, or admin")
 		}
-		if c.OIDCAutoProvision && strings.TrimSpace(c.OIDCAllowedGroups) == "" && strings.TrimSpace(c.OIDCAllowedDomains) == "" {
+		if c.OIDCAutoProvision && !nameListed(c.OIDCAllowedGroups) && !nameListed(c.OIDCAllowedDomains) {
 			return fmt.Errorf("OIDC auto-provisioning requires PITOT_OIDC_ALLOWED_GROUPS or PITOT_OIDC_ALLOWED_DOMAINS")
+		}
+		if _, err := c.ParsedOIDCScopes(); err != nil {
+			return err
 		}
 	}
 	provider, supported := providers[c.AIProvider]
