@@ -18,10 +18,11 @@ The engine audit found the ingest/storage layer correct and crash-safe but
 structurally expensive:
 
 - **Filesystem as catalog.** Boot is proportional to stored data (per batch:
-  `metadata.json` read twice, three footers, the whole `trace.fidx`), and
-  `BatchMetadata()` copies and sorts the entire catalog under a lock on every
-  statement. (Issues: "BatchMetadata copies and sorts the whole catalog";
-  startup cost.)
+  `metadata.json` read twice, up to three footers, the whole `trace.fidx`, and
+  `logs.fidx` fences), and directory retirement (`pinMu`/epoch) plus indexed
+  batch capture (`catalog()`) remain separate from `BatchMetadata()`'s atomic
+  snapshot. (See startup-cost issue; the per-statement `BatchMetadata()` copy
+  and sort was already removed in PR #488.)
 - **No WAL.** Every group commit is a sort, up to three wide Parquet encodes,
   up to seven fsyncs, a rename, and a footer re-parse, and it creates a
   generation-0 directory re-encoded at least twice. The debt limit, admission
@@ -35,8 +36,9 @@ structurally expensive:
 Goals:
 
 - Boot proportional to the manifest, not to stored data.
-- One refcounted catalog snapshot per epoch, shared by all readers, replacing
-  the pin/epoch scheme and the per-statement catalog copy.
+- One refcounted catalog snapshot per epoch, shared by all readers, unifying
+  `BatchMetadata()`'s immutable snapshot with indexed batch handles and
+  replacing the separate `pinMu`/epoch retirement scheme.
 - Acknowledge ingest after a bounded append, not a full publish.
 - Parallel compaction with no discarded work and time-prunable large files.
 
@@ -54,7 +56,8 @@ fsynced, carrying per-batch row counts and event-time bounds, plus namespace and
 service sets for pruning. It replaces `metadata.json` re-reads, `replaces.json`,
 `pruned`, `COMPACTION.json`, the `.retired` renames, and the large-directory
 fsync. Boot is a log replay; a snapshot is a refcounted manifest version, which
-subsumes `pinMu`/epoch and lets `BatchMetadata()` become one immutable load.
+subsumes `pinMu`/epoch and backs `BatchMetadata()` and indexed readers from one
+immutable version.
 
 **WAL + head block.** Ingest appends group-committed rows to a WAL and
 acknowledges after one `fdatasync`; a sorted Parquet batch is cut at a size or
@@ -72,9 +75,10 @@ can go.
 ## Alternatives
 
 - **Incremental fixes without the manifest.** The atomic-snapshot fix for
-  `BatchMetadata()` (issue) and header-only boot loading recover much of the
-  per-statement and boot cost without the manifest. These should ship first
-  regardless; the manifest is justified only if those prove insufficient.
+  `BatchMetadata()` (shipped in PR #488) and header-only boot loading recover
+  the per-statement cost and much of the boot cost without the manifest.
+  Header-only boot loading should ship first regardless; the manifest is
+  justified only if residual boot and retirement cost still warrants it.
 - **SQLite as the catalog.** Couples ingest durability to control-plane state
   and adds a second fsync domain; rejected in favor of a plain append-only file.
 
@@ -147,7 +151,7 @@ vParquet. But against today's single-marker machinery it loses data:
    preempt-and-retry is traded for an OOM. Reserve ≥1 lane for small/recent
    parts so a multi-day merge cannot starve freshness-critical compactions
    (ClickHouse/LSM lesson).
-4. **Span reorder needs a format bump** (format 5 → 6; the offline sort-tuple
+4. **Span reorder needs a format bump** (format 6 → 7; the offline sort-tuple
    check updates with it), validated on non-pico data per the no-curve-fitting
    rule. Accept and document the trace-by-id point-lookup regression: one hash
    maps to several row-group ranges, so `trace.fidx` must store *all* ranges and

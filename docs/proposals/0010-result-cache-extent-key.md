@@ -55,11 +55,14 @@ Goals:
 
 Non-goals:
 
-- No change to what a panel computes or to the arbitrary-SQL safety boundary.
-  Normalization is for keying only; it never alters the statement sent to the
-  engine.
-- No change to the rollup watermark or freshness semantics; the extent cache is
-  bounded by the existing watermark, not a new freshness guarantee.
+- No change to compiled SQL or to the arbitrary-SQL safety boundary. Key
+  normalization (Phase 2) is for keying only and never alters the statement or
+  parameters sent to the engine; only step-aligned relative windows (Phase 3)
+  change query inputs, by snapping bucketed relative `[start, end)` bounds to
+  the resolved step grid (which shifts edge-bucket membership; see Risks).
+- No relaxation of freshness semantics; the extent split uses the existing
+  snapshot-consistent rollup horizon and invalidates closed extents when late
+  publications, compaction, or retention touch their event-time range.
 
 ## Design
 
@@ -70,22 +73,32 @@ the variables the panel's query references. Panels that produce the same
 statement over the same interval and variables share one entry regardless of the
 dashboard they live on or the exact viewport width.
 
-**Step-aligned relative windows.** Snap a relative window's start and end to the
-resolved step before keying and querying, so successive refreshes of a "last 1h"
-panel cover the same bucket boundaries and a refresh can reuse the previous
-run's buckets.
+**Step-aligned relative windows.** For bucketed queries (`interval > 0`), snap a
+relative window's start and end to the resolved step grid before keying and
+querying (`ceil` on `end` so live sub-step events are not dropped), so
+successive refreshes of a "last 1h" panel cover aligned bucket boundaries and a
+refresh can reuse prior buckets. Unbucketed raw panels keep exact `[start, end)`
+bounds.
 
-**Extent cache.** Split a window at the rollup watermark. Buckets older than the
-watermark are closed: their result cannot change, so cache them with a long TTL
-keyed by the aligned extent. Re-query only the open tail between the watermark
-and now on each refresh, and stitch the cached closed extent to the fresh tail.
-This is the query-frontend extent cache used by Mimir, Cortex, and Loki, and
-Druid's per-segment result cache. The TTL question above disappears for the
-closed portion, because a closed extent is immutable.
+**Extent cache.** Split a bucketed window at the snapshot-consistent rollup
+horizon (`min(coverage.FreshTo(), now - safety_lag)`). Buckets older than that
+horizon are closed unless late-arriving data lands in their event-time range, so
+cache them with a long TTL keyed by the aligned extent and re-query only the
+open tail on each refresh, stitching the cached closed extent to the fresh tail
+(following Mimir, Cortex, Loki, and Druid). Because `FreshTo` tracks ingest time
+rather than event time, a later batch can still carry events inside `[start,
+split)`: the extent cache subscribes to batch publication (using each batch's
+`SpanTime`/`LogTime`/`MetricTime` footer bounds, treating unknown bounds as
+overlapping; for rollup-backed extents, firing when the batch's rollup/partial
+write commits) as well as compaction and retention retirement, immediately
+evicting any overlapping closed extent.
 
-**TTL.** Set the live (tail) TTL at least as long as the refresh period so a
-single viewer's own refresh hits, while the closed extents carry their own long
-TTL.
+**TTL and revalidation.** Set the live (tail) TTL at least as long as the
+refresh period and retain today's half-TTL background stale-while-revalidate on
+the live tail (and on whole-window entries before Phase 4). Closed extents omit
+periodic half-TTL background polling because overlapping publications and
+retirements evict them directly; their long TTL acts only as a bounded expiry
+backstop.
 
 ## Alternatives
 
@@ -136,11 +149,13 @@ window that does not decompose over per-bucket partials. The one op the extent
 cache fits — `dashboard-refresh`, which reads the bucketed `service_rollup` — is
 the cheap, already-passing op (837/1000). And result caching only helps
 *repeated* keys: a load that reads varied traces gets a ~0% hit rate whatever the
-TTL or key shape. So **0007 owns the two failing ops** (make drill/aggregate reads
-hit rollups instead of raw scans; a `trace_id` point lookup is cost-bound on the
-trace index regardless), **0011 owns p99 under pressure**, and 0010 improves
-multi-viewer and refresh-cadence efficiency on top. State this in the proposal:
-do not credit 0010 with gate throughput.
+TTL or key shape. So dedicated trace proposals own the two failing ops —
+**0012** (bounded per-minute span exemplars, #504) owns `drill-traces` and
+**0013** (per-batch `logs.fidx` trace-log index and fenced index probes, #507)
+owns `trace-detail`, while **0007** covers summary-rollup aggregates only —
+**0011 owns p99 under pressure**, and 0010 improves multi-viewer and
+refresh-cadence efficiency on top. State this in the proposal: do not credit
+0010 (or 0007) with trace-read gate throughput.
 
 **Prior art.** The extent cache is the Grafana Mimir/Cortex/Thanos query-frontend
 pattern: split a range query, cache answered extents, detect partial overlap,
@@ -187,8 +202,9 @@ must come from footer event-time bounds or the split falls back to off.
 
 **Required revisions before build:**
 1. **Reframe the contribution** (above): 0010 is cross-viewer/repeated-request
-   efficiency; the failing ops belong to 0007; measuring ~0 gate movement from
-   0010 alone is the expected, confirming result.
+   efficiency; the failing trace ops belong to 0012 and 0013 (while 0007 covers
+   summary-rollup aggregates); measuring ~0 gate movement from 0010 alone is the
+   expected, confirming result.
 2. **Split Feature 1 (key + TTL normalization) from Feature 2 (extent cache).**
    Feature 1 is cheap and independently valuable. **Gate the extent cache behind
    0007** — it only pays off once there is an additive aggregate to split, and it
@@ -214,13 +230,19 @@ must come from footer event-time bounds or the split falls back to off.
    per refresh explodes entry count; store the closed-prefix aggregate once per
    `(panel, interval, referenced-vars)` and give extent entries a separate budget
    or reservation.
-8. **Subscribe the extent cache to compaction/retention invalidation** (the engine
-   already must invalidate retired contributions), or a closed extent will serve
-   data for files compacted away.
-9. **Key normalization is key-only.** It never alters the statement sent to the
-   engine; arbitrary-SQL panels are key-normalization-only in the first phases and
-   opt out of the extent split (they carry a `metricLookback` back-scan the split
-   must respect).
+8. **Subscribe the extent cache to late-publication, compaction, and retention
+   invalidation.** `FreshTo` is an ingest-time horizon, so a newly published
+   batch (or its committed rollup/partial pass) whose signal event-time bounds
+   overlap `[start, split)` — or unknown footer bounds — must evict matching
+   closed extents alongside compaction/retention retirement; closed extents then
+   skip periodic half-TTL background polling and rely on long-TTL expiry as a
+   safety net, while the live tail retains half-TTL revalidation.
+9. **Key normalization is key-only; step alignment is Phase 3 only.** Phase 2
+   never alters the statement or bounds sent to the engine (only Phase 3 rounds
+   relative bucketed `[start, end)` bounds); arbitrary-SQL panels are
+   key-normalization-only in the first phases and opt out of both step alignment
+   and the extent split (they carry a `metricLookback` back-scan the split must
+   respect).
 
 **Phased build sequence:**
 - **Phase 1 — TTL ≥ refresh (one line).** Raise the `QueryCacheTTL` default past
@@ -236,10 +258,13 @@ must come from footer event-time bounds or the split falls back to off.
   Makes consecutive refreshes target identical bucket ranges (precondition for any
   extent reuse) and stabilizes the Phase-2 key across refreshes.
 - **Phase 4 — extent cache (hardest, gated behind 0007).** Split at
-  `floor(coverage.FreshTo(), interval)`, cache the closed half under a
-  watermark-pinned long-TTL fixed-window flight, re-query only the tail, stitch
-  half-open. Highest correctness surface (watermark race, boundary bucket,
-  invalidation); gate on those tests and a measured long-window raw-aggregate cost.
+  `floor(min(coverage.FreshTo(), now - safety_lag), interval)`, cache the closed
+  half under an aligned `[start, split)` long-TTL flight evicted on overlapping
+  batch/rollup publication or retirement (no half-TTL timer polling on closed
+  extents), re-query only the tail with live-TTL + half-TTL revalidation, and
+  stitch half-open. Highest correctness surface (watermark race, late-data
+  invalidation, boundary bucket); gate on those tests and a measured long-window
+  raw-aggregate cost.
 
 **Risks (ranked):** (1) a watermark race caches a still-changing bucket and the
 long TTL serves it wrong for the whole TTL; (2) stitch-seam double-count or drop;
@@ -249,9 +274,10 @@ step-aligned window is a visible semantic change interacting with the existing
 relative-vs-fixed stamp logic.
 
 **Measurement.** A/B one lever per branch against the same Hetzner ccx33 read
-gate, never co-merged: 0007 should move `drill-traces`/`trace-detail`; 0010
-should move the multi-viewer hit rate and `dashboard-refresh` cost but **not** the
-failing ops; 0011 changes p99. Add a multi-viewer test (a single stream cannot
+gate, never co-merged: 0012 moves `drill-traces` and 0013 moves `trace-detail`,
+while 0007 moves summary-rollup maintenance and rollup-backed aggregate panels;
+0010 should move the multi-viewer hit rate and `dashboard-refresh` cost but
+**not** the failing trace ops; 0011 changes p99. Add a multi-viewer test (a single stream cannot
 exercise cross-viewer sharing) and report the cache hit rate so a gain is not
 mis-attributed.
 

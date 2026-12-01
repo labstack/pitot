@@ -132,12 +132,15 @@ working as designed, not a leak). Reaching 20 ops/s needs ~6.7× more read
 throughput, which scheduling cannot manufacture. dashboard-refresh is
 rollup-backed and cheap (hence 837/1000); the hard failures are drill-traces and
 trace-detail, which scan the **growing raw Parquet snapshot** and are cost-bound.
-Those pass only once per-op read cost drops — i.e. **0010** (result-cache extent
-reuse) and **0007** (additive rollups so drill/exemplar/trace reads hit an
-aggregate instead of re-scanning). This proposal is the stability/fairness layer
-that makes the box degrade gracefully while those land. Its own exit test is
+Those pass only once per-op read cost drops — **0012** (bounded per-minute span
+exemplar ranking for `drill-traces`, #504), **0013** (per-batch `logs.fidx` and
+fenced index probes for `trace-detail`, #507), and **0007** for summary-rollup
+aggregate reads within its scope (not 0010, whose result/extent cache gets a ~0%
+hit rate on varied trace reads and cannot split `drill-traces` or
+`trace-detail`). This proposal is the stability/fairness layer that makes the box
+degrade gracefully alongside those cost reductions. Its own exit test is
 **errors → ~0, no thrash pegging, dashboard-refresh goodput up, ingest flat** —
-not 20 ops/s, which binds to 0007/0010.
+not 20 ops/s, which binds to 0012/0013 (and 0007 for rollup-scoped aggregates).
 
 **Prior art.** The design maps onto established systems: CockroachDB elastic
 admission control (Go; gate on runnable-goroutines/CPU and scheduler latency, not
@@ -156,21 +159,23 @@ admission needs an estimated-wait model and must not shed mid-work-sequence).
 engine-boundary bound is the read pool `SetMaxOpenConns` (`duck.go:552`), FIFO,
 no classes, entered through `readConn`/`acquireRead` (`duck.go:2440-2455`). The
 class-aware semaphore `readAdmission` (`admission.go`) lives only in
-`query.Executor`, sized to `pool-2` (`sizing.go:56-73`), leaving two raw
-connections for annotations and readiness. The collapse is structural: the
-observability readers (`overview`/`topology`/`dependencies`/`trace`/
-`health_trend`), annotations, and variable-options call `Duck.QueryContext`
-directly and **never pass through `readAdmission`**, so a saturating dashboard
-oversubscribes the pool (admitted `pool-2` panels + unbounded observability reads
-→ `DB.Conn` blocks), defeating deadline shedding and even starving the two
-reserved connections.
+`query.Executor`, sized to `pool-2` when `pool >= 4` (including all auto-sized
+pools, `cores+4 ≥ 5`) and `max(1, pool)` when an operator pins `pool < 4`
+(`sizing.go:58-75`), leaving two raw connections for readiness and nested reads
+only when `pool >= 4`. Before #502/#507, the observability readers
+(`overview`/`topology`/`dependencies`/`trace`/`health_trend`), annotations, and
+variable-options called `Duck.QueryContext` (and `repository.TraceDetail`)
+directly without `readAdmission`, so a saturating dashboard oversubscribed the
+pool (admitted slots + unbounded direct reads → `DB.Conn` blocks), defeating
+deadline shedding and starving the reserved connections.
 
 **Required revisions before build:**
 
 1. **Bind the success criterion.** 0011's exit test is errors→~0 / no thrash /
    dashboard-refresh goodput up / ingest flat. The 20 ops/s gate binds to
-   0007 + 0010 (read cost), not here. Do not benchmark 0011 against a target it
-   structurally cannot hit.
+   0012 + 0013 (trace ranking and indexed trace-log reads) plus 0007 for
+   rollup-scoped aggregates — not here and not 0010. Do not benchmark 0011
+   against a target it structurally cannot hit.
 2. **Overload signal is measured, not connection count.** Gate on DuckDB
    worker-thread saturation + measured admission queue-wait (+ runnable
    goroutines/CPU, available cheaply in Go). Delete "2 spare connections" as the
@@ -226,25 +231,31 @@ reserved connections.
 **Phased build sequence** (each independently shippable; later phases gated on
 earlier measurements, A/B on chip x86_64 / Hetzner, never pico):
 
-- **Phase 0 — make admission global (pure plumbing, no policy, ship first).**
-  Route every bypass reader (`observability.{overview,topology,dependencies,
-  trace,health_trend}`, annotations, `query.variables` options) through the
-  existing `readAdmission` interactive lane via an admitting
-  `queryrows.Queryer`/`ReadTransactioner` wrapper defined in package `query`
-  (`observability` must not import `query`; `query` already imports it) and passed
-  into `observability.New`/`annotations.New` at wiring time. The wrapper holds the
-  slot **across row iteration** (release on `Rows.Close`, mirroring the engine's
-  `lockedRows`) and admits via the caller's own deadline. This restores the pool
-  invariant (admitted ≤ `pool-2` < pool), so a saturating dashboard can no longer
-  starve `DB.Conn`; bypass reads are deadline-shed as `ErrBusy` instead of piling
-  up, and refusals feed the existing `interactiveRefusals` → ingest backpressure.
-  Wrapping the injected `db` fixes the MCP observability path too. Add the metrics
-  every later phase needs: per-path queue depth, wait, admit/reject counts, DuckDB
-  thread saturation, runnable-goroutines/CPU. `Duck.Trace` (snapshot-pinned,
-  index-bounded, takes no pool connection) stays raw for now. This directly
-  addresses the measured "unadmitted readers oversubscribe the pool" collapse and
-  yields the clean baseline that quantifies how much per-op cost 0007/0010 must
-  still remove.
+- **Phase 0 — make admission global (pure plumbing, no policy, ship first;
+  partially landed in #502 and #507).** Route every bypass reader
+  (`observability.{overview,topology,dependencies,trace,health_trend}`,
+  annotations, `query.variables` options) through the existing `readAdmission`
+  interactive lane via `Executor.AdmitReader` (`queryrows.Queryer`/
+  `ReadTransactioner`) and `Executor.AdmitTraceDetail` (`internal/query/
+  admit_reader.go`), passed into `observability.New` (for direct/MCP callers) and
+  `annotations.New` at wiring time. Wrapping `db` alone is not enough for
+  `observability.Trace`: when a caller supplies a `trace_id`, it skips
+  `db.QueryContext` and calls the separately injected `repository.TraceDetail`, so
+  `AdmitTraceDetail` wraps that reader as well (HTTP trace detail is already
+  admitted once by `CachedTraces`, and the panel-internal `rollupReader` stays raw
+  so nested reads inside a panel slot cannot deadlock). `AdmitReader` holds the
+  slot **across row iteration** (release once on `Rows.Close`) and bounds the
+  admission wait by `batchTimeout`. For `pool >= 4` (all auto-sized pools), this
+  restores `admitted ≤ pool-2 < pool` so admitted work cannot starve `DB.Conn` for
+  `/readyz` and nested `rollupReader` calls; when an operator pins `pool < 4`
+  (e.g. a 2-connection pool where `QueryAdmission` sets `slots = pool`), Phase 0
+  still caps admitted concurrency at `pool` and stops unbounded oversubscription,
+  though admitted interactive reads can occupy every connection so direct `/readyz`
+  or nested reads may still wait on `DB.Conn` until Phase 2/3. Still open in
+  Phase 0: routing `query.variables` option queries (`variables.go:25,72,107`)
+  through admission and adding per-path queue depth, wait, admit/reject, DuckDB
+  thread saturation, and runnable-goroutines/CPU metrics. This yields the clean
+  baseline for the read-cost proposals (0012, 0013, and 0007).
 - **Phase 1 — split the background choke.** `backgroundSlots` is one permit
   (`duck.go:35/680/692`) shared by rollups and the read-cache refresh even though
   they already write disjoint tables under disjoint gates (`writeGate` vs
@@ -265,6 +276,8 @@ The per-run shared snapshot+connection (the one cost-reducing move) folds into
 Phase 2/3 and carries the checkpoint-refusal hazard (revision 7), so it is not in
 the Phase 0 slice.
 
-**Build readiness.** Phase 0 is buildable now: bounded, additive, no policy, no
-engine/snapshot/sizing change. Phases 2-3 are gated on Phase-0 production metrics
-and per-phase A/B. The 20 ops/s gate stays owned by 0007/0010.
+**Build readiness.** Phase 0's `observability`, `TraceDetail`, and `annotations`
+wrappers have landed (#502, #507); `query.variables` admission and the Phase-0
+metrics remain. Phases 2-3 are gated on Phase-0 production metrics and per-phase
+A/B. The 20 ops/s gate stays owned by 0012/0013 (and 0007 for rollup-scoped
+aggregates).

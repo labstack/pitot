@@ -91,21 +91,27 @@ before build. Findings:
 **Prior art.** Deriving percentiles at read from a summed, mergeable
 exponential histogram is exactly how Prometheus native histograms
 (`histogram_quantile`), Mimir, and the existing dashboards compute them. The
-`span_rollup` histogram is already a scale-3 OTel exponential histogram, whose
-relative error is a fixed `(base-1)/(base+1) ≈ 4.33%` per bucket that holds
-*through merges* — i.e. it already has DDSketch-class guarantees, so adding a
-separate DDSketch/`quantileState` structure buys no new information. Averaging
-quantiles (`avg(p95)`, alerts) and `MAX(p95)` (overview) are textbook-wrong; the
-fix direction is unambiguously correct.
+`span_rollup` histogram is already a scale-3 OTel exponential histogram
+(`γ = 2^(1/8) ≈ 1.09051` per positive bucket; harmonic-midpoint bucket precision
+`(γ-1)/(γ+1) ≈ 4.33%`). Under `rollupQuantileSQL`'s linear within-bucket
+interpolation (`internal/query/rollup_compile.go:75-82`), positive quantile
+estimates stay within the target rank's bucket `(L, γL]`, giving a worst-case
+relative error of `[-8.30%, +9.05%]` (`1 - γ^-1` to `γ - 1`, bounded by
+`γ - 1 ≈ 9.05%`) that holds *through merges* — i.e. it already has
+DDSketch-class post-merge guarantees, so adding a separate
+DDSketch/`quantileState` structure buys no new information. Averaging quantiles
+(`avg(p95)`, alerts) and `MAX(p95)` (overview) are textbook-wrong; the fix
+direction is unambiguously correct.
 
 **Framing to tighten:** the bug is the stored *scalar* `p50_ms`/`p95_ms` (a
 t-digest *result*), which is categorically non-mergeable. A t-digest *state*
 would be mergeable but has no formal post-merge error bound (reported >100% tail
 error after many merges), whereas the exponential histogram's bound holds through
 merges — so "derive from the histogram" is the clearly superior option, not just
-a convenient one. State the ±4.33% scale-3 bound in the proposal and use it to
-answer the alert-migration question: a threshold near a bucket edge can flip, so
-a migration note is required.
+a convenient one. State `rollupQuantileSQL`'s `≤ 9.05%` (`2^(1/8) - 1`) scale-3
+interpolation bound in the proposal and use it to answer the alert-migration
+question: a threshold within one bucket width can flip, so a migration note is
+required.
 
 **Required for the shared helper (all surfaces must use it):**
 
