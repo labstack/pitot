@@ -86,6 +86,10 @@ fi
 	exit 1
 }
 
+# Resolve symlinks (such as temporary probe copies linking .cache) so CGO
+# include and library paths stay identical across workspaces and hit GOCACHE.
+libs="$(cd "$libs" && pwd -P)"
+
 # Go's CGO flag parser understands double-quoted arguments, including spaces.
 escaped_libs="${libs//\\/\\\\}"
 escaped_libs="${escaped_libs//\"/\\\"}"
