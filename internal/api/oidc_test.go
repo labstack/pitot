@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -783,5 +784,79 @@ func TestReconciledRoleChangeIsAttributableToItsSource(t *testing.T) {
 	}
 	if ip != source.IP || agent != source.UserAgent {
 		t.Fatalf("role.changed recorded ip=%q agent=%q, want %q and %q: the handler's most security-relevant event must be correlatable", ip, agent, source.IP, source.UserAgent)
+	}
+}
+
+func TestOIDCAuthorizationScopes(t *testing.T) {
+	standard := []string{"openid", "profile", "email"}
+	withGroups := []string{"openid", "profile", "email", "groups"}
+
+	cases := []struct {
+		name string
+		cfg  config.Config
+		want []string
+	}{
+		{
+			name: "no policy requests standard scopes",
+			cfg:  config.Config{},
+			want: standard,
+		},
+		{
+			name: "domain allowlist omits groups",
+			cfg:  config.Config{OIDCAllowedDomains: "example.com"},
+			want: standard,
+		},
+		{
+			name: "blank group lists omit groups",
+			cfg: config.Config{
+				OIDCAllowedGroups:  " , , ",
+				OIDCAdminGroups:    " , ",
+				OIDCOperatorGroups: "   ",
+			},
+			want: standard,
+		},
+		{
+			name: "allowed groups requests groups including names with spaces",
+			cfg:  config.Config{OIDCAllowedGroups: "Platform Engineers"},
+			want: withGroups,
+		},
+		{
+			name: "admin group mapping requests groups",
+			cfg:  config.Config{OIDCAdminGroups: "pitot-admins"},
+			want: withGroups,
+		},
+		{
+			name: "operator group mapping requests groups",
+			cfg:  config.Config{OIDCOperatorGroups: "operators"},
+			want: withGroups,
+		},
+		{
+			name: "explicit PITOT_OIDC_SCOPES overrides group policy default",
+			cfg: config.Config{
+				OIDCAllowedGroups: "sre",
+				OIDCScopes:        "openid, profile, email",
+			},
+			want: standard,
+		},
+		{
+			name: "explicit PITOT_OIDC_SCOPES supports custom scope releasing groups",
+			cfg: config.Config{
+				OIDCAdminGroups: "pitot-admins",
+				OIDCScopes:      "openid, profile, email, https://example.com/auth/groups",
+			},
+			want: []string{"openid", "profile", "email", "https://example.com/auth/groups"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := oidcAuthorizationScopes(tc.cfg)
+			if err != nil {
+				t.Fatalf("oidcAuthorizationScopes error = %v", err)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("oidcAuthorizationScopes = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

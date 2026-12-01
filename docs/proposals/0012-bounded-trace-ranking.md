@@ -1,6 +1,6 @@
 # Bounded trace ranking for drill-down
 
-Status: Accepted
+Status: Implemented
 Date: 2026-11-18
 Pull request: #504
 
