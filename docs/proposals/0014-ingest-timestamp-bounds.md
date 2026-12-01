@@ -2,7 +2,7 @@
 
 Status: Draft
 Date: 2026-12-01
-Pull request: pending
+Pull request: [#525](https://github.com/labstack/pitot/pull/525)
 
 ## Summary
 
