@@ -1088,9 +1088,10 @@ func (d *Duck) runRepositoryMaintenance(ctx context.Context) error {
 
 // pruneRollupCache deletes expired and implausibly future-dated rollup buckets
 // under both write gates and the background slot. It is a no-op taking no gate
-// when both bounds are disabled.
+// when neither bound applies.
 func (d *Duck) pruneRollupCache(ctx context.Context) error {
-	if d.cfg.RetentionDays <= 0 && d.cfg.IngestMaxFutureSkew <= 0 {
+	cutoff, pruneExpired := d.cfg.RetentionCutoff(time.Now())
+	if !pruneExpired && d.cfg.IngestMaxFutureSkew <= 0 {
 		return nil
 	}
 	unlock, err := d.writeGate.LockContext(ctx, writegate.Maintenance)
@@ -1110,17 +1111,13 @@ func (d *Duck) pruneRollupCache(ctx context.Context) error {
 	defer background()
 	var predicates []string
 	var args []any
-	now := time.Now()
-	if cutoff, ok := d.cfg.RetentionCutoff(now); ok {
+	if pruneExpired {
 		predicates = append(predicates, "bucket < make_timestamp_ns(?)")
 		args = append(args, cutoff)
 	}
 	if d.cfg.IngestMaxFutureSkew > 0 {
 		predicates = append(predicates, "bucket > make_timestamp_ns(?)")
-		args = append(args, d.cfg.LatestEventTime(now).UnixNano())
-	}
-	if len(predicates) == 0 {
-		return nil
+		args = append(args, d.cfg.LatestEventTime(time.Now()).UnixNano())
 	}
 	where := strings.Join(predicates, " OR ")
 	var errs []error

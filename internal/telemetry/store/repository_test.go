@@ -308,7 +308,7 @@ func TestRepositoryCleanupOwnsRetiredDirectories(t *testing.T) {
 
 func TestMissingTimestampsNormalizeToConsistentEventTimes(t *testing.T) {
 	batch := Batch{
-		Spans: []telemetry.Span{{}, {StartUnixNanos: 32}, {EndUnixNanos: 16}, {EndUnixNanos: 1500000}},
+		Spans: []telemetry.Span{{}, {StartUnixNanos: 32, DurationMS: 12}, {EndUnixNanos: 16}, {EndUnixNanos: 1500000}},
 		Logs:  []telemetry.Log{{}}, Metrics: []telemetry.Metric{{}},
 	}
 	const receipt = 1000000

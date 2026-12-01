@@ -308,18 +308,22 @@ func nameListed(raw string) bool {
 	return len(strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })) != 0
 }
 
+var (
+	firstFiniteTimestamp = time.Unix(0, math.MinInt64+2).UTC()
+	lastFiniteTimestamp  = time.Unix(0, math.MaxInt64-1).UTC()
+)
+
 // RetentionCutoff returns the oldest retained Unix nanosecond, when the cutoff
 // falls within the finite timestamp range. Do the day arithmetic in seconds:
 // a valid retention period can exceed the range of a time.Duration.
 func (c Config) RetentionCutoff(now time.Time) (int64, bool) {
 	const secondsPerDay = 24 * 60 * 60
-	first := time.Unix(0, math.MinInt64+2)
 	days := int64(c.RetentionDays)
-	if days <= 0 || days > (now.Unix()-first.Unix())/secondsPerDay {
+	if days <= 0 || days > (now.Unix()-firstFiniteTimestamp.Unix())/secondsPerDay {
 		return 0, false
 	}
 	cutoff := time.Unix(now.Unix()-days*secondsPerDay, int64(now.Nanosecond()))
-	if cutoff.Before(first) {
+	if cutoff.Before(firstFiniteTimestamp) || cutoff.After(lastFiniteTimestamp) {
 		return 0, false
 	}
 	return cutoff.UnixNano(), true
@@ -328,11 +332,17 @@ func (c Config) RetentionCutoff(now time.Time) (int64, bool) {
 // LatestEventTime returns the inclusive upper bound used by ingest and rollup pruning.
 // DuckDB reserves MaxInt64 for infinity, even when the clock-skew check is disabled.
 func (c Config) LatestEventTime(now time.Time) time.Time {
-	limit := time.Unix(0, math.MaxInt64-1).UTC()
-	if skew := c.IngestMaxFutureSkew; skew > 0 && now.Add(skew).Before(limit) {
-		return now.Add(skew)
+	if c.IngestMaxFutureSkew <= 0 {
+		return lastFiniteTimestamp
 	}
-	return limit
+	candidate := now.Add(c.IngestMaxFutureSkew).UTC()
+	if candidate.Before(firstFiniteTimestamp) {
+		return firstFiniteTimestamp
+	}
+	if candidate.After(lastFiniteTimestamp) {
+		return lastFiniteTimestamp
+	}
+	return candidate
 }
 
 func (c Config) TelemetryDir() string {

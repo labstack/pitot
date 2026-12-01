@@ -23,6 +23,10 @@ func TestBuildEnvsUsesLatestNonfutureBucketForTotalsAndDeltas(t *testing.T) {
 		t.Fatalf("open duckdb: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec("SET TimeZone='UTC'"); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := db.Exec(`
 CREATE TABLE service_rollup (
@@ -37,7 +41,7 @@ INSERT INTO service_rollup VALUES
   ('', now(),                      'svc-a', 100, 100, 0.0, 10.0, 20.0, 5, 0),
   ('', now() - INTERVAL 1 MINUTE,  'svc-a', 100, 100, 0.0, 10.0, 20.0, 5, 0),
   ('', now() - INTERVAL 8 MINUTE,  'svc-a', 50, 50, 0.0, 10.0, 20.0, 5, 0),
-  ('', now() + INTERVAL 1 MINUTE,  'svc-a', 999, 0, 0.0, 0.0, 0.0, 0, 0),
+  ('', now() + INTERVAL 4 MINUTE,  'svc-a', 999, 0, 0.0, 0.0, 0.0, 0, 0),
   ('', now() + INTERVAL 10 YEAR,   'future-only', 1, 0, 0.0, 0.0, 0.0, 0, 0)`); err != nil {
 		t.Fatalf("seed service_rollup: %v", err)
 	}

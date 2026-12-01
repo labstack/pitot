@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -58,6 +59,33 @@ func TestLoadTreatsEmptyEnvironmentValuesAsAbsent(t *testing.T) {
 	}
 	if cfg.Addr != "127.0.0.1:7520" || !cfg.MCPEnabled || cfg.RetentionDays != 30 {
 		t.Fatal("empty values erased defaults")
+	}
+}
+
+func TestIngestTimeBoundsStayWithinFiniteNanoseconds(t *testing.T) {
+	cfg := Config{RetentionDays: 1, IngestMaxFutureSkew: 5 * time.Minute}
+	first, last := time.Unix(0, math.MinInt64+2), time.Unix(0, math.MaxInt64-1)
+	if got := cfg.LatestEventTime(time.Time{}); !got.Equal(first) {
+		t.Errorf("future bound from year 1 = %v, want %v", got, first)
+	}
+	if got := cfg.LatestEventTime(last); !got.Equal(last) {
+		t.Errorf("future bound from last finite timestamp = %v, want %v", got, last)
+	}
+	for _, tc := range []struct {
+		cutoff time.Time
+		want   int64
+		ok     bool
+	}{
+		{first.Add(-time.Nanosecond), 0, false},
+		{first, math.MinInt64 + 2, true},
+		{last, math.MaxInt64 - 1, true},
+		{last.Add(time.Nanosecond), 0, false},
+		{time.Date(2400, 1, 1, 0, 0, 0, 0, time.UTC), 0, false},
+	} {
+		got, ok := cfg.RetentionCutoff(tc.cutoff.Add(24 * time.Hour))
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("retention cutoff %v = (%d, %t), want (%d, %t)", tc.cutoff, got, ok, tc.want, tc.ok)
+		}
 	}
 }
 

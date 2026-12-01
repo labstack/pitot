@@ -25,17 +25,17 @@ func TestTracePagedSpansStillDescribeTheWholeTrace(t *testing.T) {
 		{
 			Namespace: "prod", TraceID: "wide-trace", SpanID: "root", ServiceName: "cart",
 			Name: "ResolveBoolean", Kind: "CLIENT",
-			StartUnixNanos: start.UnixNano(), DurationMS: 2, StatusCode: "OK",
+			StartUnixNanos: start.UnixNano(), EndUnixNanos: start.Add(2 * time.Millisecond).UnixNano(), DurationMS: 2, StatusCode: "OK",
 		},
 		{
 			Namespace: "prod", TraceID: "wide-trace", SpanID: "child", ParentSpanID: "root", ServiceName: "cart",
 			Name: "POST", Kind: "CLIENT",
-			StartUnixNanos: start.Add(time.Millisecond).UnixNano(), DurationMS: 1, StatusCode: "OK",
+			StartUnixNanos: start.Add(time.Millisecond).UnixNano(), EndUnixNanos: start.Add(2 * time.Millisecond).UnixNano(), DurationMS: 1, StatusCode: "OK",
 		},
 		{
 			Namespace: "prod", TraceID: "wide-trace", SpanID: "leaf", ParentSpanID: "child", ServiceName: "flagd",
 			Name: "resolveBoolean", Kind: "SERVER",
-			StartUnixNanos: start.Add(2 * time.Millisecond).UnixNano(), DurationMS: 1, StatusCode: "STATUS_CODE_ERROR",
+			StartUnixNanos: start.Add(2 * time.Millisecond).UnixNano(), EndUnixNanos: start.Add(3 * time.Millisecond).UnixNano(), DurationMS: 1, StatusCode: "STATUS_CODE_ERROR",
 			StatusMsg: "error evaluating flag with key failedReadinessProbe",
 		},
 	}}); err != nil {

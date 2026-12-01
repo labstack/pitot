@@ -274,6 +274,7 @@ func normalizeBatch(batch *Batch, ingestedAt int64) {
 			span.DurationMS = float64(span.EndUnixNanos-ingestedAt) / 1e6
 		} else if span.EndUnixNanos == 0 {
 			span.EndUnixNanos = span.StartUnixNanos
+			span.DurationMS = 0
 		}
 	}
 	for i := range batch.Logs {
