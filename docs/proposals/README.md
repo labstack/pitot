@@ -39,5 +39,6 @@ Earlier proposals predate the template and keep their original structure.
 | 0005 | [Dedicated attribute columns and batch format 5](0005-dedicated-attribute-columns.md) | Accepted |
 | 0006 | [Read performance under sustained ingest](0006-read-performance.md) | Draft |
 | 0012 | [Bounded trace ranking for drill-down](0012-bounded-trace-ranking.md) | Accepted |
+| 0014 | [Bounds for OTLP client timestamps](0014-ingest-timestamp-bounds.md) | Draft |
 
 Settled decisions that a proposal leads to are recorded in [../adr](../adr/README.md).

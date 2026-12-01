@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/url"
 	"path/filepath"
@@ -58,6 +59,9 @@ type Config struct {
 	// IngestBatchSize sets the group-commit row target; valid values are 1–50000.
 	// Individual requests remain atomic and can exceed this target.
 	IngestBatchSize int `group:"ingest" env:"PITOT_INGEST_BATCH_SIZE" default:"50000"`
+	// IngestMaxFutureSkew sets how far client timestamps may lead the server clock.
+	// Zero disables clock-skew checks. Timestamps must still fit in finite signed nanoseconds.
+	IngestMaxFutureSkew time.Duration `group:"ingest" env:"PITOT_INGEST_MAX_FUTURE_SKEW" default:"5m"`
 	// IngestMaxInFlightBytes caps decoded telemetry held across concurrent requests
 	// until durable publication. Zero is unbounded. A single request is admitted
 	// when no other request holds budget, even if it exceeds the limit.
@@ -262,6 +266,33 @@ func nameListed(raw string) bool {
 	return len(strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })) != 0
 }
 
+// RetentionCutoff returns the oldest retained Unix nanosecond, when the cutoff
+// falls within the finite timestamp range. Do the day arithmetic in seconds:
+// a valid retention period can exceed the range of a time.Duration.
+func (c Config) RetentionCutoff(now time.Time) (int64, bool) {
+	const secondsPerDay = 24 * 60 * 60
+	first := time.Unix(0, math.MinInt64+2)
+	days := int64(c.RetentionDays)
+	if days <= 0 || days > (now.Unix()-first.Unix())/secondsPerDay {
+		return 0, false
+	}
+	cutoff := time.Unix(now.Unix()-days*secondsPerDay, int64(now.Nanosecond()))
+	if cutoff.Before(first) {
+		return 0, false
+	}
+	return cutoff.UnixNano(), true
+}
+
+// LatestEventTime returns the inclusive upper bound used by ingest and rollup pruning.
+// DuckDB reserves MaxInt64 for infinity, even when the clock-skew check is disabled.
+func (c Config) LatestEventTime(now time.Time) time.Time {
+	limit := time.Unix(0, math.MaxInt64-1).UTC()
+	if skew := c.IngestMaxFutureSkew; skew > 0 && now.Add(skew).Before(limit) {
+		return now.Add(skew)
+	}
+	return limit
+}
+
 func (c Config) TelemetryDir() string {
 	return filepath.Join(c.DataDir, "telemetry")
 }
@@ -313,6 +344,9 @@ func (c Config) Validate() error {
 	}
 	if c.IngestBatchSize <= 0 || c.IngestBatchSize > maxIngestBatchSize {
 		return fmt.Errorf("PITOT_INGEST_BATCH_SIZE must be between 1 and %d, got %d", maxIngestBatchSize, c.IngestBatchSize)
+	}
+	if c.IngestMaxFutureSkew < 0 {
+		return fmt.Errorf("PITOT_INGEST_MAX_FUTURE_SKEW must be >= 0, got %s", c.IngestMaxFutureSkew)
 	}
 	if c.IngestToken != "" && !secret.ValidSecret(c.IngestToken, "foi_") {
 		return fmt.Errorf("PITOT_INGEST_TOKEN must be foi_ followed by 43 base64url characters")

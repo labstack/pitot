@@ -306,6 +306,24 @@ func TestRepositoryCleanupOwnsRetiredDirectories(t *testing.T) {
 	}
 }
 
+func TestMissingTimestampsNormalizeToConsistentEventTimes(t *testing.T) {
+	batch := Batch{
+		Spans: []telemetry.Span{{}, {StartUnixNanos: 32}, {EndUnixNanos: 16}, {EndUnixNanos: 1500000}},
+		Logs:  []telemetry.Log{{}}, Metrics: []telemetry.Metric{{}},
+	}
+	const receipt = 1000000
+	normalizeBatch(&batch, receipt)
+	for i, want := range [][2]int64{{receipt, receipt}, {32, 32}, {receipt, receipt}, {receipt, 1500000}} {
+		span := batch.Spans[i]
+		if span.StartUnixNanos != want[0] || span.EndUnixNanos != want[1] || span.DurationMS != float64(want[1]-want[0])/1e6 {
+			t.Errorf("span %d: start=%d end=%d duration=%v", i, span.StartUnixNanos, span.EndUnixNanos, span.DurationMS)
+		}
+	}
+	if batch.Logs[0].EventUnixNanos != receipt || batch.Metrics[0].EventUnixNanos != receipt {
+		t.Fatal("missing log and metric event times should use receipt time")
+	}
+}
+
 func TestRepositoryRetentionUsesIngestTimeNotEventTime(t *testing.T) {
 	repository, err := Open(t.TempDir())
 	if err != nil {

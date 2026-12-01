@@ -1036,8 +1036,8 @@ func (d *Duck) runRepositoryMaintenance(ctx context.Context) error {
 	compactStart := time.Now()
 	var parquetErr error
 	cleanupErr := d.repository.CleanupParquet()
-	if d.cfg.RetentionDays > 0 {
-		_, parquetErr = d.repository.PruneParquetPass(ctx, d, time.Now().Add(-time.Duration(d.cfg.RetentionDays)*24*time.Hour).UnixNano(), parquetMaintenanceBatchLimit, parquetMaintenancePhaseBudget)
+	if cutoff, ok := d.cfg.RetentionCutoff(time.Now()); ok {
+		_, parquetErr = d.repository.PruneParquetPass(ctx, d, cutoff, parquetMaintenanceBatchLimit, parquetMaintenancePhaseBudget)
 	}
 	compacted, compactErr := d.repository.CompactParquetPass(ctx, d, parquetMaintenanceBatchLimit, parquetMaintenancePhaseBudget)
 	compactResult := metrics.TelemetryNoop
@@ -1086,11 +1086,11 @@ func (d *Duck) runRepositoryMaintenance(ctx context.Context) error {
 	return err
 }
 
-// pruneRollupCache deletes retention-expired rows from the rollup-cache tables
+// pruneRollupCache deletes expired and implausibly future-dated rollup buckets
 // under both write gates and the background slot. It is a no-op taking no gate
-// when retention is disabled.
+// when both bounds are disabled.
 func (d *Duck) pruneRollupCache(ctx context.Context) error {
-	if d.cfg.RetentionDays <= 0 {
+	if d.cfg.RetentionDays <= 0 && d.cfg.IngestMaxFutureSkew <= 0 {
 		return nil
 	}
 	unlock, err := d.writeGate.LockContext(ctx, writegate.Maintenance)
@@ -1108,9 +1108,24 @@ func (d *Duck) pruneRollupCache(ctx context.Context) error {
 		return err
 	}
 	defer background()
+	var predicates []string
+	var args []any
+	now := time.Now()
+	if cutoff, ok := d.cfg.RetentionCutoff(now); ok {
+		predicates = append(predicates, "bucket < make_timestamp_ns(?)")
+		args = append(args, cutoff)
+	}
+	if d.cfg.IngestMaxFutureSkew > 0 {
+		predicates = append(predicates, "bucket > make_timestamp_ns(?)")
+		args = append(args, d.cfg.LatestEventTime(now).UnixNano())
+	}
+	if len(predicates) == 0 {
+		return nil
+	}
+	where := strings.Join(predicates, " OR ")
 	var errs []error
 	for _, table := range []string{"service_rollup", "span_rollup", "log_rollup", "endpoint_rollup", "receiver_rollup", "resource_rollup", "receiver_entity_rollup", "edge_rollup"} {
-		if _, err := d.writer().ExecContext(ctx, fmt.Sprintf("DELETE FROM %s WHERE bucket < (now() - INTERVAL %d DAY)::TIMESTAMP_NS", table, d.cfg.RetentionDays)); err != nil {
+		if _, err := d.writer().ExecContext(ctx, "DELETE FROM "+table+" WHERE "+where, args...); err != nil {
 			errs = append(errs, fmt.Errorf("prune %s: %w", table, err))
 		}
 	}

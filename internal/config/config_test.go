@@ -29,7 +29,7 @@ func TestLoadReturnsDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Addr != "127.0.0.1:7520" || cfg.DataDir != "./data" || cfg.IngestBatchSize != 50000 || cfg.RollupInterval != time.Minute || cfg.RetentionDays != 30 || cfg.DefaultNamespace != "default" || !cfg.MCPEnabled || !cfg.AlertEnabled || cfg.AIProvider != "" {
+	if cfg.Addr != "127.0.0.1:7520" || cfg.DataDir != "./data" || cfg.IngestBatchSize != 50000 || cfg.IngestMaxFutureSkew != 5*time.Minute || cfg.RollupInterval != time.Minute || cfg.RetentionDays != 30 || cfg.DefaultNamespace != "default" || !cfg.MCPEnabled || !cfg.AlertEnabled || cfg.AIProvider != "" {
 		t.Fatal("built-in defaults were not resolved")
 	}
 	if cfg.DuckDBThreads != runtime.GOMAXPROCS(0) || cfg.DuckDBMaxConns < minDuckDBConns || cfg.DuckDBMaxConns > maxAutoDuckDBConns {
@@ -40,13 +40,13 @@ func TestLoadReturnsDefaults(t *testing.T) {
 func TestLoadTypedEnvironmentValues(t *testing.T) {
 	cfg, err := Load(LoadOptions{Environ: append(validEnvironment(),
 		"PITOT_ADDR=:9000", "PITOT_MCP_ENABLED=false", "PITOT_METRICS_PUBLIC=true",
-		"PITOT_SESSION_IDLE_TTL=10h", "PITOT_SELF_SIGNUP=true", "PITOT_RETENTION_DAYS=0",
+		"PITOT_SESSION_IDLE_TTL=10h", "PITOT_SELF_SIGNUP=true", "PITOT_RETENTION_DAYS=0", "PITOT_INGEST_MAX_FUTURE_SKEW=0",
 		"PITOT_ROLLUP_INTERVAL=5m", "PITOT_MAINTENANCE_INTERVAL=2h", "PITOT_ALERTS_EVALUATION_INTERVAL=45s",
 	)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Addr != ":9000" || cfg.MCPEnabled || !cfg.MetricsPublic || cfg.SessionIdleTTL != 10*time.Hour || !cfg.SelfSignup || cfg.RetentionDays != 0 || cfg.RollupInterval != 5*time.Minute || cfg.MaintenanceInterval != 2*time.Hour || cfg.AlertEvaluationInterval != 45*time.Second {
+	if cfg.Addr != ":9000" || cfg.MCPEnabled || !cfg.MetricsPublic || cfg.SessionIdleTTL != 10*time.Hour || !cfg.SelfSignup || cfg.IngestMaxFutureSkew != 0 || cfg.RetentionDays != 0 || cfg.RollupInterval != 5*time.Minute || cfg.MaintenanceInterval != 2*time.Hour || cfg.AlertEvaluationInterval != 45*time.Second {
 		t.Fatal("environment values were not decoded")
 	}
 }
@@ -70,8 +70,8 @@ func TestConfigurationSchemaUsesUnitBearingDurations(t *testing.T) {
 		if strings.HasSuffix(spec.env, "_SECONDS") || strings.HasSuffix(spec.env, "_MS") {
 			t.Errorf("unit suffix in %s", spec.env)
 		}
-		if spec.typ == reflect.TypeOf(time.Duration(0)) && !strings.HasSuffix(spec.env, "_INTERVAL") && !strings.HasSuffix(spec.env, "_TTL") {
-			t.Errorf("duration name %s must end in _INTERVAL or _TTL", spec.env)
+		if spec.typ == reflect.TypeOf(time.Duration(0)) && !strings.HasSuffix(spec.env, "_INTERVAL") && !strings.HasSuffix(spec.env, "_TTL") && !strings.HasSuffix(spec.env, "_SKEW") {
+			t.Errorf("duration name %s must end in _INTERVAL, _TTL or _SKEW", spec.env)
 		}
 	}
 }
@@ -257,6 +257,7 @@ func TestValidate(t *testing.T) {
 		{"IngestBatchSize=50001", func(c *Config) { c.IngestBatchSize = 50001 }},
 		{"RollupInterval=0", func(c *Config) { c.RollupInterval = 0 }},
 		{"RollupInterval=999ms", func(c *Config) { c.RollupInterval = 999 * time.Millisecond }},
+		{"IngestMaxFutureSkew=-1", func(c *Config) { c.IngestMaxFutureSkew = -time.Nanosecond }},
 		{"RetentionDays=-1", func(c *Config) { c.RetentionDays = -1 }},
 		{"Addr empty", func(c *Config) { c.Addr = "" }},
 		{"DataDir empty", func(c *Config) { c.DataDir = "" }},

@@ -481,6 +481,47 @@ func TestCheckpointTracksConsecutiveFailures(t *testing.T) {
 	}
 }
 
+func TestRollupPruningHonorsPastAndFutureBoundsIndependently(t *testing.T) {
+	tables := []string{"service_rollup", "span_rollup", "log_rollup", "endpoint_rollup", "receiver_rollup", "resource_rollup", "receiver_entity_rollup", "edge_rollup"}
+	for _, tc := range []struct {
+		name string
+		days int
+		skew time.Duration
+		want string
+	}{
+		{"both", 1, 5 * time.Minute, "current,tolerated"},
+		{"future only", 0, 5 * time.Minute, "current,expired,tolerated"},
+		{"retention before the finite range", 150000, 5 * time.Minute, "current,expired,tolerated"},
+		{"past only", 1, 0, "current,future,tolerated"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := openTestDuck(t)
+			defer db.Close()
+			d := &Duck{DB: db, writeDB: db, cfg: config.Config{RetentionDays: tc.days, IngestMaxFutureSkew: tc.skew}}
+			for _, table := range tables {
+				if _, err := db.Exec("CREATE TABLE " + table + ` AS SELECT label, instant::TIMESTAMP_NS AS bucket FROM (VALUES
+					('expired', now() - INTERVAL 2 DAY), ('current', now()),
+					('tolerated', now() + INTERVAL 1 MINUTE), ('future', now() + INTERVAL 1 YEAR)
+				) AS t(label, instant)`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := d.pruneRollupCache(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			for _, table := range tables {
+				var got string
+				if err := db.QueryRow("SELECT string_agg(label, ',' ORDER BY label) FROM " + table).Scan(&got); err != nil {
+					t.Fatal(err)
+				}
+				if got != tc.want {
+					t.Errorf("%s retained %s, want %s", table, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
 // Retention DELETEs on the rollup cache are real maintenance work: a failure
 // there still degrades maintenance health and consecutive-failure tracking,
 // while leaving checkpoint health clean when the fold itself succeeds.

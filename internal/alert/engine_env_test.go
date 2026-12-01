@@ -17,7 +17,7 @@ import (
 // throughput/log_count read 0 while the DOUBLE fields (error_rate, p50, p95,
 // deltas) stay populated. Seen live 2026-07-03: Throughput=0 with ThroughputDelta=7.65
 // for a service pushing ~600 spans/min, making throughput rules unusable.
-func TestBuildEnvs_IntegerSumsSurviveHugeint(t *testing.T) {
+func TestBuildEnvsUsesLatestNonfutureBucketForTotalsAndDeltas(t *testing.T) {
 	db, err := sql.Open("duckdb", "")
 	if err != nil {
 		t.Fatalf("open duckdb: %v", err)
@@ -35,7 +35,10 @@ CREATE TABLE service_rollup (
 	if _, err := db.Exec(`
 INSERT INTO service_rollup VALUES
   ('', now(),                      'svc-a', 100, 100, 0.0, 10.0, 20.0, 5, 0),
-  ('', now() - INTERVAL 1 MINUTE,  'svc-a', 100, 100, 0.0, 10.0, 20.0, 5, 0)`); err != nil {
+  ('', now() - INTERVAL 1 MINUTE,  'svc-a', 100, 100, 0.0, 10.0, 20.0, 5, 0),
+  ('', now() - INTERVAL 8 MINUTE,  'svc-a', 50, 50, 0.0, 10.0, 20.0, 5, 0),
+  ('', now() + INTERVAL 1 MINUTE,  'svc-a', 999, 0, 0.0, 0.0, 0.0, 0, 0),
+  ('', now() + INTERVAL 10 YEAR,   'future-only', 1, 0, 0.0, 0.0, 0.0, 0, 0)`); err != nil {
 		t.Fatalf("seed service_rollup: %v", err)
 	}
 
@@ -46,6 +49,12 @@ INSERT INTO service_rollup VALUES
 		t.Fatalf("buildEnvs returned no env for svc-a: %#v", envs)
 	}
 
+	if _, ok := envs["future-only"]; ok {
+		t.Error("future-only service appeared in alert environment")
+	}
+	if env.ThroughputDelta != 300 {
+		t.Errorf("ThroughputDelta = %v, want 300%% (50 to 200 spans)", env.ThroughputDelta)
+	}
 	if env.Throughput != 200 {
 		t.Errorf("Throughput = %v, want 200 (sum(spans) is HUGEINT — lost in conversion?)", env.Throughput)
 	}
