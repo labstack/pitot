@@ -32,6 +32,7 @@ Vendor credentials and endpoints keep the vendor's documented names.
 | `PITOT_OIDC_EMAIL_VERIFICATION` | string | `required` |
 | `PITOT_OIDC_ISSUER_URL` | string | — |
 | `PITOT_OIDC_OPERATOR_GROUPS` | string | — |
+| `PITOT_OIDC_SCOPES` | string | — |
 | `PITOT_SCIM_TOKEN` or `PITOT_SCIM_TOKEN_FILE` | string · secret | — |
 | `PITOT_SELF_SIGNUP` | boolean | `false` |
 | `PITOT_SESSION_ABSOLUTE_TTL` | duration | `168h` |
@@ -90,6 +91,10 @@ Selects the identity provider issuer; required in OIDC mode. Pitot starts while 
 ### `PITOT_OIDC_OPERATOR_GROUPS`
 
 Lists identity-provider groups mapped to operator, separated by commas.
+
+### `PITOT_OIDC_SCOPES`
+
+Overrides the OAuth 2.0 scopes requested during OIDC sign-in, separated by commas; empty requests openid, profile, and email, plus groups when a group policy is configured.
 
 ### `PITOT_SCIM_TOKEN`
 
