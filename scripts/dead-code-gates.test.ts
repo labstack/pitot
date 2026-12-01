@@ -27,7 +27,15 @@ for(const area of ["host/src","panels",""]) {
   expect(out.exitCode).not.toBe(0);expect(out.stdout.toString()+out.stderr.toString()).toContain("unusedExportProbe");
  });
 }
-const goCache = process.env.GOCACHE || spawnSync("go", ["env", "GOCACHE"], { encoding: "utf8" }).stdout.trim() || join(source, ".cache/gocache");
+function resolveGoCache(): string {
+ if (process.env.GOCACHE) return process.env.GOCACHE;
+ const probe = spawnSync("go", ["env", "GOCACHE"], { encoding: "utf8" });
+ if (probe.status === 0 && typeof probe.stdout === "string" && probe.stdout.trim()) {
+  return probe.stdout.trim();
+ }
+ return join(source, ".cache/gocache");
+}
+const goCache = resolveGoCache();
 function goCopy(cache = join(source, ".cache")) {
  const root=mkdtempSync(join(tmpdir(),"pitot-deadcode-"));roots.push(root);
  for(const path of ["go.mod","go.sum","cmd","internal","scripts","ui/host/package.json"])
