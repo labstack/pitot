@@ -234,7 +234,8 @@ earlier measurements, A/B on chip x86_64 / Hetzner, never pico):
 - **Phase 0 — make admission global (pure plumbing, no policy, ship first;
   partially landed in #502 and #507).** Route every bypass reader
   (`observability.{overview,topology,dependencies,trace,health_trend}`,
-  annotations, `query.variables` options) through the existing `readAdmission`
+  annotations, `query.variables` options, and `Executor.Schema` discoveries in
+  `schema.go`) through the existing `readAdmission`
   interactive lane via `Executor.AdmitReader` (`queryrows.Queryer`/
   `ReadTransactioner`) and `Executor.AdmitTraceDetail` (`internal/query/
   admit_reader.go`), passed into `observability.New` (for direct/MCP callers) and
@@ -245,7 +246,8 @@ earlier measurements, A/B on chip x86_64 / Hetzner, never pico):
   admitted once by `CachedTraces`, and the panel-internal `rollupReader` stays raw
   so nested reads inside a panel slot cannot deadlock). `AdmitReader` holds the
   slot **across row iteration** (release once on `Rows.Close`) and bounds the
-  admission wait by `batchTimeout`. For `pool >= 4` (all auto-sized pools), this
+  admission wait by `batchTimeout`. Once `query.variables` and `Executor.Schema`
+  are also admitted, for `pool >= 4` (all auto-sized pools) this
   restores `admitted ≤ pool-2 < pool` so admitted work cannot starve `DB.Conn` for
   `/readyz` and nested `rollupReader` calls; when an operator pins `pool < 4`
   (e.g. a 2-connection pool where `QueryAdmission` sets `slots = pool`), Phase 0
@@ -253,9 +255,10 @@ earlier measurements, A/B on chip x86_64 / Hetzner, never pico):
   though admitted interactive reads can occupy every connection so direct `/readyz`
   or nested reads may still wait on `DB.Conn` until Phase 2/3. Still open in
   Phase 0: routing `query.variables` option queries (`variables.go:25,72,107`)
-  through admission and adding per-path queue depth, wait, admit/reject, DuckDB
-  thread saturation, and runnable-goroutines/CPU metrics. This yields the clean
-  baseline for the read-cost proposals (0012, 0013, and 0007).
+  and `Executor.Schema` discoveries (`schema.go`) through admission, and adding
+  per-path queue depth, wait, admit/reject, DuckDB thread saturation, and
+  runnable-goroutines/CPU metrics. This yields the clean baseline for the
+  read-cost proposals (0012, 0013, and 0007).
 - **Phase 1 — split the background choke.** `backgroundSlots` is one permit
   (`duck.go:35/680/692`) shared by rollups and the read-cache refresh even though
   they already write disjoint tables under disjoint gates (`writeGate` vs
@@ -277,7 +280,7 @@ Phase 2/3 and carries the checkpoint-refusal hazard (revision 7), so it is not i
 the Phase 0 slice.
 
 **Build readiness.** Phase 0's `observability`, `TraceDetail`, and `annotations`
-wrappers have landed (#502, #507); `query.variables` admission and the Phase-0
-metrics remain. Phases 2-3 are gated on Phase-0 production metrics and per-phase
-A/B. The 20 ops/s gate stays owned by 0012/0013 (and 0007 for rollup-scoped
-aggregates).
+wrappers have landed (#502, #507); `query.variables` and `Executor.Schema`
+admission plus the Phase-0 metrics remain. Phases 2-3 are gated on Phase-0
+production metrics and per-phase A/B. The 20 ops/s gate stays owned by 0012/0013
+(and 0007 for rollup-scoped aggregates).

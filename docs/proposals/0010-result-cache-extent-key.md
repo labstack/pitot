@@ -60,9 +60,12 @@ Non-goals:
   parameters sent to the engine; only step-aligned relative windows (Phase 3)
   change query inputs, by snapping bucketed relative `[start, end)` bounds to
   the resolved step grid (which shifts edge-bucket membership; see Risks).
-- No relaxation of freshness semantics; the extent split uses the existing
+- No new storage-level freshness horizon; the extent split uses the existing
   snapshot-consistent rollup horizon and invalidates closed extents when late
-  publications, compaction, or retention touch their event-time range.
+  publications, compaction, or retention touch their event-time range. Raising
+  the default live `QueryCacheTTL` (e.g. from `10s` to `60s`) intentionally
+  allows a scheduled 30s refresh to receive a cached result up to
+  `QueryCacheTTL` old while background stale-while-revalidate refreshes it.
 
 ## Design
 
@@ -91,7 +94,11 @@ split)`: the extent cache subscribes to batch publication (using each batch's
 `SpanTime`/`LogTime`/`MetricTime` footer bounds, treating unknown bounds as
 overlapping; for rollup-backed extents, firing when the batch's rollup/partial
 write commits) as well as compaction and retention retirement, immediately
-evicting any overlapping closed extent.
+evicting any overlapping closed extent. To close the check-then-insert race
+where an overlapping publication lands while an extent query is in flight, each
+extent read records a monotonic invalidation generation before pinning its read
+snapshot, and cache insertion under the extent mutex drops the result if an
+overlapping invalidation advanced the generation since the snapshot was pinned.
 
 **TTL and revalidation.** Set the live (tail) TTL at least as long as the
 refresh period and retain today's half-TTL background stale-while-revalidate on
