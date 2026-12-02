@@ -121,6 +121,14 @@ func main() {
 		return
 	}
 	cfg.LogStartup()
+	var certificate *server.CertificateReloader
+	if cfg.TLSEnabled() {
+		certificate, err = server.LoadCertificate(cfg.TLSCertFile, cfg.TLSKeyFile)
+		if err != nil {
+			slog.Error("invalid configuration", "err", err)
+			os.Exit(1)
+		}
+	}
 	var clientCAs *x509.CertPool
 	if cfg.ClientCertificatesRequired() {
 		// Load before opening any store so a bad bundle fails startup at once.
@@ -438,14 +446,17 @@ func main() {
 	e.GET("/*", spa)
 
 	httpSrv := server.New(cfg.Addr, e, ingest.NewHTTPHandler(ing, settingsStore), grpcSrv)
+	if certificate != nil {
+		httpSrv.TLSConfig.GetCertificate = certificate.GetCertificate
+	}
 	if clientCAs != nil {
 		server.RequireClientCertificates(httpSrv, clientCAs)
 	}
 	go func() {
 		slog.Info("HTTP and OTLP listening", "addr", cfg.Addr, "tls", cfg.TLSEnabled(), "client_certificates", clientCAs != nil)
 		var err error
-		if cfg.TLSEnabled() {
-			err = httpSrv.ListenAndServeTLS(cfg.TLSCertFile, cfg.TLSKeyFile)
+		if certificate != nil {
+			err = httpSrv.ListenAndServeTLS("", "")
 		} else {
 			err = httpSrv.ListenAndServe()
 		}
