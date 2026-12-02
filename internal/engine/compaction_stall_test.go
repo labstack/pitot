@@ -34,13 +34,15 @@ func TestCompactionPublishesDuringBackgroundReads(t *testing.T) {
 				}()
 				// Release the simulated reader before cleanup, even on a failed assertion.
 				func() {
+					lane := analyticalBackground
 					unlock := d.writeGate.Lock(writegate.RollupEdge)
 					if cacheReader {
 						unlock()
+						lane = cacheBackground
 						unlock = d.cacheGate.Lock(writegate.ReadCache)
 					}
 					defer unlock()
-					background, err := d.lockBackground(t.Context())
+					background, err := d.lockBackground(t.Context(), lane)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -56,8 +58,8 @@ func TestCompactionPublishesDuringBackgroundReads(t *testing.T) {
 						t.Fatalf("collected %d pinned inputs: %v", n, err)
 					}
 				}()
-				// Skipping transfers leaves outputs cold. The normal worker must rebuild
-				// them from Parquet and retire input contributions without counting twice.
+				// Drain deferred transfers and cold outputs, then check that each
+				// input contributed exactly once.
 				for {
 					_, pending, err := d.refreshReadCaches(t.Context())
 					if err != nil {

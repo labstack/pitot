@@ -84,6 +84,10 @@ func TestStartupMaintenanceCancellationDuringInitialGateWait(t *testing.T) {
 		active := repo.Parquet.BatchMetadata()
 		return len(active) == 2 && (active[0].Generation > 0 || active[1].Generation > 0), nil
 	})
+	startupMaintenanceAwait(t, "read caches warm while the initial rollup waits", func(ctx context.Context) (bool, error) {
+		markers, err := batchMarkers(ctx, d.DB)
+		return markers["newest"], err
+	})
 	// Cancellation happens while the analytical gate is held. Its existing
 	// non-contextual Lock still needs the owner to release it; after release,
 	// RunRollups must join both background loops before returning.

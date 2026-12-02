@@ -10,28 +10,38 @@ import (
 // A busy background lease must defer reuse of complete input contributions,
 // rather than make the refresh worker scan and aggregate the replacement again.
 func TestCompactionDefersWarmCacheTransfer(t *testing.T) {
-	for _, cacheReader := range []bool{false, true} {
-		t.Run(map[bool]string{false: "analytical", true: "cache"}[cacheReader], func(t *testing.T) {
+	for _, held := range []string{"cache gate", "cache lane"} {
+		t.Run(held, func(t *testing.T) {
 			d, repo := newBatchCacheTest(t)
 			commitCurrentBatches(t, repo, "input", 24, time.Now().UTC().Add(-2*time.Minute))
 			if _, err := d.RefreshReadCaches(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 			func() {
-				unlock := d.writeGate.Lock(writegate.RollupEdge)
-				if cacheReader {
-					unlock()
-					unlock = d.cacheGate.Lock(writegate.ReadCache)
+				// Hold just the lane to exercise transferBatchCache's try-lock
+				// after publication has successfully taken cacheGate.
+				if held == "cache lane" {
+					background, err := d.lockBackground(t.Context(), cacheBackground)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer background()
+				} else {
+					unlock := d.cacheGate.Lock(writegate.ReadCache)
+					defer unlock()
 				}
-				defer unlock()
-				background, err := d.lockBackground(t.Context())
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer background()
 				for range 3 {
 					if n, err := repo.CompactParquet(t.Context(), d, 8); err != nil || n != 8 {
 						t.Fatalf("compacted %d: %v", n, err)
+					}
+				}
+				markers, err := batchMarkers(t.Context(), d.DB)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, output := range repo.Parquet.BatchMetadata() {
+					if markers[output.ID] {
+						t.Fatalf("output %s already cached while holding %s", output.ID, held)
 					}
 				}
 			}()
@@ -62,7 +72,7 @@ func TestDeferredCacheTransferFollowsCompactionGenerations(t *testing.T) {
 	func() {
 		unlock := d.cacheGate.Lock(writegate.ReadCache)
 		defer unlock()
-		background, err := d.lockBackground(t.Context())
+		background, err := d.lockBackground(t.Context(), cacheBackground)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -183,7 +183,7 @@ func (d *Duck) refreshReadCaches(ctx context.Context) (rows int64, backlog bool,
 	}
 	defer unlock()
 	ctx = readpressure.WithSignal(ctx, &d.readPressure)
-	background, err := d.lockBackground(ctx)
+	background, err := d.lockBackground(ctx, cacheBackground)
 	if err != nil {
 		return 0, false, err
 	}
@@ -613,7 +613,7 @@ func (d *Duck) PublishParquetReplacement(ctx context.Context, output telemetry.B
 }
 
 func (d *Duck) transferBatchCache(ctx context.Context, output string, inputs []string) error {
-	background := d.tryLockBackground()
+	background := d.tryLockBackground(cacheBackground)
 	if background == nil {
 		return nil
 	}

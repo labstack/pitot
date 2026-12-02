@@ -41,7 +41,7 @@ type Duck struct {
 	cacheSuspects   [][]string
 	cacheRetried    bool // the last pass was a failed file's retry
 	backgroundOnce  sync.Once
-	backgroundSlots chan struct{}
+	backgroundSlots [2]chan struct{}
 	// fatal carries the first error after which DuckDB refuses all work until
 	// the process restarts. The query cache is rebuildable from Parquet.
 	fatal           chan error
@@ -218,7 +218,7 @@ func (d *Duck) recordCheckpointHealth(err error) {
 //
 // When nothing is pending it reads a flag and returns, taking no write gate, so
 // the 10s cycle adds no contention on an idle WAL. When a fold is pending it
-// holds both write gates and the background slot — the same critical section
+// holds both write gates and background lanes — the same critical section
 // the hourly pass used — which is idle-cheap relative to the 60s rollup tick.
 //
 // It returns a non-nil error only when the caller's context was cancelled or
@@ -243,7 +243,7 @@ func (d *Duck) runPendingCheckpoint(ctx context.Context) error {
 			return err
 		}
 		defer unlockCache()
-		background, err := d.lockBackground(ctx)
+		background, err := d.lockAllBackground(ctx)
 		if err != nil {
 			return err
 		}
@@ -685,28 +685,60 @@ func (d *Duck) closeHandles() error {
 // SetReadPressure connects foreground admission to bounded background yielding.
 func (d *Duck) SetReadPressure(pressure func() bool) { d.readPressure.Set(pressure) }
 
-// lockBackground is acquired under either write gate, before a connection.
-// It serializes background SQL without changing foreground pool admission.
-func (d *Duck) lockBackground(ctx context.Context) (func(), error) {
-	d.backgroundOnce.Do(func() { d.backgroundSlots = make(chan struct{}, 1) })
+type backgroundLane int
+
+const (
+	analyticalBackground backgroundLane = iota
+	cacheBackground
+)
+
+// Writers acquire the locks they need in this order: writeGate, cacheGate,
+// analyticalBackground, cacheBackground, then a writeDB connection.
+func (d *Duck) backgroundSlot(lane backgroundLane) chan struct{} {
+	d.backgroundOnce.Do(func() {
+		for i := range d.backgroundSlots {
+			d.backgroundSlots[i] = make(chan struct{}, 1)
+		}
+	})
+	return d.backgroundSlots[lane]
+}
+
+func (d *Duck) lockBackground(ctx context.Context, lane backgroundLane) (func(), error) {
+	slot := d.backgroundSlot(lane)
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
-	case d.backgroundSlots <- struct{}{}:
-		return func() { <-d.backgroundSlots }, nil
+	case slot <- struct{}{}:
+		return func() { <-slot }, nil
 	}
 }
 
 // tryLockBackground leaves optional publication-cache transfers to the normal
-// refresh workers when a scan is already using the background SQL budget.
-func (d *Duck) tryLockBackground() func() {
-	d.backgroundOnce.Do(func() { d.backgroundSlots = make(chan struct{}, 1) })
+// refresh workers when their lane is busy.
+func (d *Duck) tryLockBackground(lane backgroundLane) func() {
+	slot := d.backgroundSlot(lane)
 	select {
-	case d.backgroundSlots <- struct{}{}:
-		return func() { <-d.backgroundSlots }
+	case slot <- struct{}{}:
+		return func() { <-slot }
 	default:
 		return nil
 	}
+}
+
+func (d *Duck) lockAllBackground(ctx context.Context) (func(), error) {
+	releaseAnalytical, err := d.lockBackground(ctx, analyticalBackground)
+	if err != nil {
+		return nil, err
+	}
+	releaseCache, err := d.lockBackground(ctx, cacheBackground)
+	if err != nil {
+		releaseAnalytical()
+		return nil, err
+	}
+	return sync.OnceFunc(func() {
+		releaseCache()
+		releaseAnalytical()
+	}), nil
 }
 
 // writer returns the dedicated write handle initialized by NewDuck.
@@ -812,6 +844,13 @@ func (d *Duck) RunRollups(ctx context.Context) {
 	}()
 	defer func() { <-maintenanceDone }()
 
+	readCacheDone := make(chan struct{})
+	go func() {
+		defer close(readCacheDone)
+		d.runReadCacheLoop(ctx)
+	}()
+	defer func() { <-readCacheDone }()
+
 	// rollupOnce can return rows AND an error (one cache committed while another
 	// failed), so telemetry is recorded unconditionally — otherwise the rollup
 	// throughput metric flatlines on an instance whose service rollup is
@@ -826,12 +865,6 @@ func (d *Duck) RunRollups(ctx context.Context) {
 		slog.Info("startup rollup complete", "rows", rows, "duration", time.Since(start))
 	}
 	d.updateParquetStats(ctx)
-	readCacheDone := make(chan struct{})
-	go func() {
-		defer close(readCacheDone)
-		d.runReadCacheLoop(ctx)
-	}()
-	defer func() { <-readCacheDone }()
 
 	ticker := time.NewTicker(d.cfg.RollupInterval)
 	defer ticker.Stop()
@@ -1051,7 +1084,7 @@ func (d *Duck) runRepositoryMaintenance(ctx context.Context) error {
 	pruneErr := errors.Join(cleanupErr, parquetErr, compactErr)
 	// Retention DELETEs on the rollup-cache tables are maintenance work: they
 	// reclaim storage, so a failure here still degrades maintenance readiness.
-	// They hold both write gates and the background slot, as the checkpoint
+	// They hold both write gates and background lanes, as the checkpoint
 	// does, but are kept separate from it so the fold can be retried on its own.
 	retentionErr := d.pruneRollupCache(ctx)
 	err := errors.Join(pruneErr, retentionErr)
@@ -1088,7 +1121,7 @@ func (d *Duck) runRepositoryMaintenance(ctx context.Context) error {
 }
 
 // pruneRollupCache deletes expired and implausibly future-dated rollup buckets
-// under both write gates and the background slot. It is a no-op taking no gate
+// under both write gates and background lanes. It is a no-op taking no gate
 // when neither bound applies.
 func (d *Duck) pruneRollupCache(ctx context.Context) error {
 	cutoff, pruneExpired := d.cfg.RetentionCutoff(time.Now())
@@ -1105,7 +1138,7 @@ func (d *Duck) pruneRollupCache(ctx context.Context) error {
 		return err
 	}
 	defer unlockCache()
-	background, err := d.lockBackground(ctx)
+	background, err := d.lockAllBackground(ctx)
 	if err != nil {
 		return err
 	}
@@ -1257,7 +1290,7 @@ func (d *Duck) refreshServiceRollup(ctx context.Context) (affected int64, err er
 	unlock := d.writeGate.Lock(writegate.RollupService)
 	defer unlock()
 	ctx = readpressure.WithSignal(ctx, &d.readPressure)
-	background, err := d.lockBackground(ctx)
+	background, err := d.lockBackground(ctx, analyticalBackground)
 	if err != nil {
 		return 0, err
 	}
@@ -1402,7 +1435,7 @@ func (d *Duck) refreshEdgeRollupPass(ctx context.Context) (int64, bool, error) {
 	unlock := d.writeGate.Lock(writegate.RollupEdge)
 	defer unlock()
 	ctx = readpressure.WithSignal(ctx, &d.readPressure)
-	background, err := d.lockBackground(ctx)
+	background, err := d.lockBackground(ctx, analyticalBackground)
 	if err != nil {
 		return 0, false, err
 	}
