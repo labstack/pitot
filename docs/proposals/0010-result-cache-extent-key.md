@@ -1,8 +1,8 @@
 # Result-cache key normalization and an extent cache
 
-Status: Phases 1–2 in review. Phases 3–4 remain open on #477.
+Status: Accepted
 Date: 2026-11-15
-Pull request: #529 (Phases 1–2)
+Pull request: [#529](https://github.com/labstack/pitot/pull/529) (Phases 1–2); Phases 3–4 remain open on [#477](https://github.com/labstack/pitot/issues/477)
 
 ## Summary
 

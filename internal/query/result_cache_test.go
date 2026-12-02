@@ -169,12 +169,36 @@ func TestResultCacheClampsFutureStamps(t *testing.T) {
 	e, _, offset := cachedExecutor(t)
 	start := e.now()
 	future := start.Add(time.Hour)
-	_, _, err := loadCached(e, t.Context(), cacheKey{1}, future, func(context.Context) (int, int64, bool, error) {
-		offset.Add(int64(time.Second))
-		return 1, 8, true, nil
-	})
-	if err != nil {
-		t.Fatal(err)
+	key := cacheKey{1}
+	release := make(chan struct{})
+	releaseRun := sync.OnceFunc(func() { close(release) })
+	defer releaseRun()
+	old := make(chan error, 1)
+	go func() {
+		_, _, err := loadCached(e, t.Context(), key, future, func(context.Context) (int, int64, bool, error) {
+			<-release
+			return 1, 8, true, nil
+		})
+		old <- err
+	}()
+	waitForFlight(t, e, key)
+	offset.Store(int64(time.Second))
+	fresh := make(chan error, 1)
+	go func() {
+		v, outcome, err := loadCached(e, WithoutCachedResults(t.Context()), key, e.now(), func(context.Context) (int, int64, bool, error) {
+			return 2, 8, false, nil
+		})
+		if err == nil && (v != 2 || outcome != cacheMiss) {
+			err = fmt.Errorf("no-cache read got %d with outcome %q, want fresh value 2", v, outcome)
+		}
+		fresh <- err
+	}()
+	waitForWaiters(t, e, key, 2)
+	releaseRun()
+	for _, done := range []<-chan error{old, fresh} {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
 	}
 	e.cache.mu.Lock()
 	defer e.cache.mu.Unlock()
@@ -183,6 +207,58 @@ func TestResultCacheClampsFutureStamps(t *testing.T) {
 		if entry := e.cache.entries[k]; entry == nil || !entry.Value.(*cacheEntry).stamp.Equal(start) {
 			t.Errorf("key %x: expected original query time %s", k, start)
 		}
+	}
+}
+
+func TestResultCacheCoalescesIdenticalSiblingsWithFullQueue(t *testing.T) {
+	e, engine, _ := cachedExecutor(t)
+	e.SetCacheTTL(0)
+	e.admission = newReadAdmission(1, 0, 0)
+	engine.release = make(chan struct{})
+	release := sync.OnceFunc(func() { close(engine.release) })
+	defer release()
+
+	d := cacheDashboard()
+	d.Panels[0].ID = "panel_a"
+	sibling := d.Panels[0]
+	sibling.ID = "panel_b"
+	d.Panels = append(d.Panels, sibling)
+	key, err := e.buildPanelCacheKey(&d.Panels[0], nil, d.Time, e.now(), nil, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type answer struct {
+		results []Result
+		err     error
+	}
+	run := func() <-chan answer {
+		done := make(chan answer, 1)
+		go func() {
+			results, err := e.Run(t.Context(), RunRequest{Dashboard: d})
+			done <- answer{results, err}
+		}()
+		return done
+	}
+	first := run()
+	waitForWaiters(t, e, key, 2)
+	// The first refresh holds the only admission ticket. The second can
+	// succeed only by joining both sibling results through availablePanels.
+	second := run()
+	waitForWaiters(t, e, key, 4)
+	release()
+	for _, done := range []<-chan answer{first, second} {
+		a := <-done
+		if a.err != nil || len(a.results) != 2 {
+			t.Fatalf("results=%+v err=%v", a.results, a.err)
+		}
+		for i, id := range []string{"panel_a", "panel_b"} {
+			if r := a.results[i]; r.ID != id || r.Status != StatusOK || r.Cached {
+				t.Errorf("want live result for %s, got %+v", id, r)
+			}
+		}
+	}
+	if calls := engine.calls.Load(); calls != 1 {
+		t.Errorf("identical siblings ran %d engine reads, want 1", calls)
 	}
 }
 
@@ -801,10 +877,16 @@ func TestPanelCacheKeyCoversRequest(t *testing.T) {
 		{reflect.TypeFor[Dashboard](), "Time", "Version Name Description Annotations Variables Panels"},
 		{reflect.TypeFor[Panel](), "Viz Query SQL Unit XUnit Reduce Better Options Time", "ID Title Description Width Height Grid Thresholds Min Max Click Drill Content"},
 		{reflect.TypeFor[Spec](), "From Where Measures By Bucket Histogram Sort Limit", ""},
+		{reflect.TypeFor[Histogram](), "Field Buckets", ""},
 		{reflect.TypeFor[Options](), "Split Highlight Top Columns", "Style Scale Legend XScale YScale"},
 		{reflect.TypeFor[ColumnFormat](), "Field Format", "Unit Variable"},
 		{reflect.TypeFor[Time](), "Range From To Compare", "Refresh"},
 		{reflect.TypeFor[TimeOverride](), "Range Shift", ""},
+		{reflect.TypeFor[Value](), "All Values", ""},
+		{reflect.TypeFor[panelCacheKey](), "Viz Unit XUnit Reduce Better SQL Query Bucketed Split Highlight Top Sparklines Window Interval Compare Vars", ""},
+		{reflect.TypeFor[panelWindowKey](), "Fixed From To Span Shift", ""},
+		{reflect.TypeFor[panelSQLKey](), "Statement BucketTemplate WindowColumns", ""},
+		{reflect.TypeFor[panelCacheValue](), "All Values", ""},
 	} {
 		classified := append(strings.Fields(tc.keyed), strings.Fields(tc.unkeyed)...)
 		var fields []string
@@ -816,6 +898,48 @@ func TestPanelCacheKeyCoversRequest(t *testing.T) {
 		if !slices.Equal(fields, classified) {
 			t.Errorf("%s fields %v, classified %v", tc.typ.Name(), fields, classified)
 		}
+	}
+
+	var checkJSONFields func(reflect.Type)
+	seen := map[reflect.Type]bool{reflect.TypeFor[time.Time](): true} // Encoded by time.Time.MarshalJSON.
+	checkJSONFields = func(typ reflect.Type) {
+		if seen[typ] {
+			return
+		}
+		seen[typ] = true
+		switch typ.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+			checkJSONFields(typ.Elem())
+		case reflect.Struct:
+			for field := range typ.Fields() {
+				if !field.IsExported() || field.Tag.Get("json") == "-" {
+					t.Errorf("%s.%s is omitted from the cache key JSON", typ.Name(), field.Name)
+				}
+				checkJSONFields(field.Type)
+			}
+		}
+	}
+	checkJSONFields(reflect.TypeFor[panelCacheKey]())
+}
+
+func TestPanelCacheDistinguishesBucketPresenceWithoutCheckedSpec(t *testing.T) {
+	e := &Executor{maxWindow: time.Hour}
+	window := Time{Range: "1h"}
+	p := Panel{ID: "count", Viz: "stat", Reduce: "window", Query: &Spec{From: "spans", Measures: []string{"count()"}}}
+	key := func() cacheKey {
+		t.Helper()
+		k, err := e.buildPanelCacheKey(&p, nil, window, fixtureStart, nil, 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	unbucketed := key()
+	// Both forms resolve the same interval, but only the first permits
+	// zeroCount to treat an empty ungrouped count as a real zero.
+	p.Query.Bucket = "auto"
+	if key() == unbucketed {
+		t.Fatal("bucketed and unbucketed counts share a key")
 	}
 }
 

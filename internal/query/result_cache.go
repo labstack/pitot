@@ -213,8 +213,9 @@ retry:
 		flight = e.startFlight(ctx, key, stamp, false, fixedWindow, run)
 	}
 	// A bypass caller must wait for older work to finish before requesting
-	// a fresh run. Keep its place as a waiter without accepting that answer.
-	accept := e.joinable(flight, stamp, bypass, fixedWindow)
+	// a fresh run. It can always accept the flight it just started, even
+	// when that flight's window stamp needed clamping.
+	accept := outcome == cacheMiss || e.joinable(flight, stamp, bypass, fixedWindow)
 	flight.waiters++
 	// A caller that will read the stored result keeps the run going.
 	flight.detached = flight.detached || c.ttl > 0 && !bypass
@@ -336,7 +337,7 @@ func (e *Executor) availablePanels(ctx context.Context, lookups []panelCacheLook
 
 // joinable reports whether a caller may take flight's answer. Non-bypass
 // callers always share in-flight work; the TTL applies only to stored results.
-// A no-cache caller requires the original window stamp to reach its arrival.
+// A no-cache caller requires the clamped window stamp to reach its arrival.
 // For fixed windows, registration after arrival also proves freshness: the
 // window is identical and every read snapshot is acquired after registration.
 // c.mu is held.
@@ -360,17 +361,14 @@ func (e *Executor) startFlight(caller context.Context, key cacheKey, stamp time.
 	}
 	c := &e.cache
 	run, cancel := context.WithCancel(context.WithoutCancel(caller))
+	now := e.now()
+	// A future window end cannot prove freshness to a later caller.
+	if stamp.After(now) {
+		stamp = now
+	}
 	flight := &cacheFlight{done: make(chan struct{}), stamp: stamp, detached: background, background: background, cancel: cancel}
-	if fixedWindow || c.ttl > 0 {
-		now := e.now()
-		if fixedWindow {
-			flight.fixedWindow, flight.registeredAt = true, now
-		}
-		// Clamp the stored age at query start. The original flight stamp
-		// still identifies the window for callers requiring a fresh read.
-		if stamp.After(now) {
-			stamp = now
-		}
+	if fixedWindow {
+		flight.fixedWindow, flight.registeredAt = true, now
 	}
 	run = context.WithValue(run, flightContextKey{}, flight)
 	c.flights[key] = flight
@@ -460,7 +458,7 @@ func (c *resultCache) setBytes(n int64) {
 
 // A relative result slides with the clock until its entry expires. Fixed
 // windows retain their precise UTC bounds, including sub-millisecond edges.
-type panelCacheWindow struct {
+type panelWindowKey struct {
 	Fixed       bool
 	From, To    time.Time
 	Span, Shift time.Duration
@@ -469,15 +467,20 @@ type panelCacheWindow struct {
 // Value.MarshalJSON uses the same spelling for All and a literal "$__all".
 type panelCacheValue Value
 
+type panelSQLKey struct {
+	Statement, BucketTemplate string
+	WindowColumns             []string
+}
+
 type panelCacheKey struct {
 	Viz, Unit, XUnit, Reduce, Better string
-	SQL, BucketTemplate              string
-	WindowColumns                    []string
+	SQL                              panelSQLKey
 	Query                            *Spec
+	Bucketed                         bool
 	Split, Highlight                 string
 	Top                              int
 	Sparklines                       []string
-	Window                           panelCacheWindow
+	Window                           panelWindowKey
 	Interval                         time.Duration
 	Compare                          bool
 	Vars                             map[string]panelCacheValue
@@ -490,25 +493,30 @@ func (e *Executor) buildPanelCacheKey(p *Panel, checked *Checked, t Time, now ti
 	}
 	span := end.Sub(start)
 	key := panelCacheKey{
-		Viz: p.Viz, SQL: p.SQL, Unit: p.Unit, XUnit: p.XUnit, Reduce: p.Reduce, Better: p.Better,
+		Viz: p.Viz, SQL: panelSQLKey{Statement: p.SQL}, Unit: p.Unit, XUnit: p.XUnit, Reduce: p.Reduce, Better: p.Better,
 		Top: p.Top(), Interval: resolvePanelInterval(p, checked, span, width, vars),
 		Compare: compare && (p.Viz == "stat" || p.Viz == "timeseries"),
 		Vars:    referencedPanelValues(p.ID, checked, vars),
 	}
 	if t.From != nil && t.To != nil {
-		key.Window = panelCacheWindow{Fixed: true, From: start, To: end}
+		key.Window = panelWindowKey{Fixed: true, From: start, To: end}
 	} else {
-		key.Window = panelCacheWindow{Span: span, Shift: now.Sub(end)}
+		key.Window = panelWindowKey{Span: span, Shift: now.Sub(end)}
 	}
 	if p.Query != nil {
 		q := *p.Query
-		q.Bucket = "" // Interval already accounts for width, bucket and planner floors.
+		// Keep the presence check used by zeroCount. Interval holds the
+		// effective grain, including any width and planner adjustments.
+		key.Bucketed = q.Bucket != ""
+		q.Bucket = ""
 		key.Query = &q
 	}
-	if sql, ok := checked.SQL[p.ID]; ok {
-		key.SQL, key.WindowColumns = sql.Canonical, sql.WindowColumns
-		if key.Interval != time.Minute {
-			key.BucketTemplate = sql.BucketTemplate
+	if checked != nil {
+		if sql, ok := checked.SQL[p.ID]; ok {
+			key.SQL.Statement, key.SQL.WindowColumns = sql.Canonical, sql.WindowColumns
+			if key.Interval != time.Minute {
+				key.SQL.BucketTemplate = sql.BucketTemplate
+			}
 		}
 	}
 	if opts := p.Options; opts != nil {
@@ -528,6 +536,9 @@ func (e *Executor) buildPanelCacheKey(p *Panel, checked *Checked, t Time, now ti
 
 func referencedPanelValues(id string, checked *Checked, vars map[string]Value) map[string]panelCacheValue {
 	values := make(map[string]panelCacheValue)
+	if checked == nil {
+		return values
+	}
 	var visit func(string)
 	visit = func(name string) {
 		if _, seen := values[name]; seen {
