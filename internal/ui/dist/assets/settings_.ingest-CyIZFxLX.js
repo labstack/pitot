@@ -1,0 +1,1 @@
+import{t as e}from"./settings-zo-zIo6e.js";var t=e;export{t as component};

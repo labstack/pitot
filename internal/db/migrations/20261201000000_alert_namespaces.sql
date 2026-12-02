@@ -8,9 +8,7 @@ UPDATE alert_rules SET namespace = trim(coalesce(namespace, ''), char(
 ));
 UPDATE alert_rules SET namespace = '' WHERE namespace = '*';
 
-UPDATE alerts SET namespace = coalesce((SELECT namespace FROM alert_rules WHERE id = alerts.rule_id), '');
-
--- Unscoped legacy episodes combined multiple namespaces. End them before
+-- All legacy episodes used combined telemetry, even for scoped rules. End them before
 -- evaluation starts tracking concrete targets with independent holds.
 DELETE FROM alerts WHERE namespace = '' AND state = 'pending';
 UPDATE alerts SET state = 'resolved', resolved_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')

@@ -24,8 +24,8 @@ const pruneHistDays = 7
 // Engine drives the alert evaluation loop.
 type Engine struct {
 	store       *Store
-	duck        *engine.Duck           // may be nil in tests
-	detector    *intelligence.Detector // may be nil in tests
+	duck        *engine.Duck // may be nil in tests
+	getSnapshot func() *intelligence.Snapshot
 	mu          sync.RWMutex
 	programs    map[string]Program // rule ID → compiled program
 	interval    time.Duration
@@ -46,13 +46,17 @@ func NewEngine(
 	interval time.Duration,
 	histDays int,
 ) *Engine {
+	var getSnapshot func() *intelligence.Snapshot
+	if detector != nil {
+		getSnapshot = detector.LatestSnapshot
+	}
 	return &Engine{
-		store:    store,
-		duck:     duck,
-		detector: detector,
-		programs: make(map[string]Program),
-		interval: interval,
-		histDays: histDays,
+		store:       store,
+		duck:        duck,
+		getSnapshot: getSnapshot,
+		programs:    make(map[string]Program),
+		interval:    interval,
+		histDays:    histDays,
 	}
 }
 
@@ -147,20 +151,20 @@ func (e *Engine) evaluateOnce(ctx context.Context) {
 
 // evaluateRule runs one rule's transitions under the read lock, so a rule
 // disabled meanwhile is either skipped or cleaned up after them.
-func (e *Engine) evaluateRule(rule Rule, prog Program, envs map[serviceTarget]Env, now time.Time) {
+func (e *Engine) evaluateRule(rule Rule, prog Program, envs *evaluationEnvs, now time.Time) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	if prog == nil || e.programs[rule.ID] != prog {
 		// Stopped, or compilation already logged the error.
 		return
 	}
-	targets, err := e.resolveTargets(rule, envs)
+	targets, err := e.resolveTargets(rule, envs.services)
 	if err != nil {
 		slog.Error("alert: read open targets", "rule", rule.ID, "err", err)
 		return
 	}
 	for _, target := range targets {
-		env, _ := target.environment(envs)
+		env, _ := envs.environment(target)
 		triggered, evalErr := SafeEval(prog, env)
 		if evalErr != nil {
 			slog.Warn("alert: eval error", "rule", rule.ID, "service", target.service, "namespace", target.namespace, "err", evalErr)
@@ -195,8 +199,15 @@ func (e *Engine) tickRules() ([]Rule, map[string]Program, error) {
 
 type serviceTarget struct{ namespace, service string }
 
-func (t serviceTarget) environment(envs map[serviceTarget]Env) (Env, bool) {
-	env, seen := envs[t]
+// Every target in an evaluation shares one detector snapshot, including silent targets.
+type evaluationEnvs struct {
+	services    map[serviceTarget]Env
+	healthScore float64
+}
+
+func (envs *evaluationEnvs) environment(t serviceTarget) (Env, bool) {
+	env, seen := envs.services[t]
+	env.HealthScore = envs.healthScore
 	env.Namespace, env.Service = t.namespace, t.service
 	return env, seen
 }
@@ -451,13 +462,12 @@ func (e *Engine) Test(ctx context.Context, rule Rule) ([]TestResult, error) {
 		return nil, errCurrentData
 	}
 	results := []TestResult{}
-	targets, err := e.resolveTargets(rule, envs)
+	targets, err := e.resolveTargets(rule, envs.services)
 	if err != nil {
 		return nil, err
 	}
 	for _, target := range targets {
-		env, seen := target.environment(envs)
-		// A service without data is evaluated with zeros, as the engine does.
+		env, seen := envs.environment(target)
 		result := TestResult{Namespace: target.namespace, Service: target.service, NoData: !seen, Env: env}
 		result.Triggered, err = SafeEval(prog, env)
 		if err != nil {
@@ -530,14 +540,18 @@ var envSQL = `WITH latest AS (
    coalesce((c.throughput-p.spans)/nullif(p.spans,0)*100,0)
   FROM current c LEFT JOIN previous p USING(namespace,service)`
 
-// buildEnvs returns Env keyed by namespace and service. If envOverride is set it
-// is returned directly (for tests). Otherwise DuckDB is queried.
-func (e *Engine) buildEnvs(ctx context.Context) map[serviceTarget]Env {
-	if e.envOverride != nil {
-		return e.envOverride
+// buildEnvs captures instance health and the per-target rollups for one evaluation.
+func (e *Engine) buildEnvs(ctx context.Context) *evaluationEnvs {
+	var snapshot *intelligence.Snapshot
+	if e.getSnapshot != nil {
+		snapshot = e.getSnapshot()
 	}
-	if e.duck == nil {
-		return map[serviceTarget]Env{}
+	envs := &evaluationEnvs{services: e.envOverride}
+	if snapshot != nil {
+		envs.healthScore = snapshot.HealthScore
+	}
+	if e.envOverride != nil || e.duck == nil {
+		return envs
 	}
 
 	// A fixed statement over the rollup cache: the typed read path, not the
@@ -551,25 +565,20 @@ func (e *Engine) buildEnvs(ctx context.Context) map[serviceTarget]Env {
 	}
 	defer rows.Close()
 
-	// Collect health score and z-scores from the detector snapshot.
-	var healthScore float64
 	zScores := map[serviceTarget]float64{}
-	if e.detector != nil {
-		if snap := e.detector.LatestSnapshot(); snap != nil {
-			healthScore = snap.HealthScore
-			for _, a := range snap.Anomalies {
-				// Use the max absolute z-score across all anomalies per service.
-				target := serviceTarget{a.Namespace, a.ServiceName}
-				if existing, ok := zScores[target]; !ok || abs(a.ZScore) > abs(existing) {
-					zScores[target] = a.ZScore
-				}
+	if snapshot != nil {
+		for _, a := range snapshot.Anomalies {
+			// Use the max absolute z-score across all anomalies per service.
+			target := serviceTarget{a.Namespace, a.ServiceName}
+			if existing, ok := zScores[target]; !ok || abs(a.ZScore) > abs(existing) {
+				zScores[target] = a.ZScore
 			}
 		}
 	}
 
-	envs := map[serviceTarget]Env{}
+	envs.services = make(map[serviceTarget]Env)
 	for rows.Next() {
-		env := Env{HealthScore: healthScore}
+		var env Env
 		if err := rows.Scan(&env.Namespace, &env.Service, &env.ErrorRate, &env.P50, &env.P95, &env.Throughput, &env.LogCount,
 			&env.ErrorRateDelta, &env.P95Delta, &env.ThroughputDelta); err != nil {
 			slog.Error("alert: buildEnvs scan failed", "err", err)
@@ -577,7 +586,7 @@ func (e *Engine) buildEnvs(ctx context.Context) map[serviceTarget]Env {
 		}
 		target := serviceTarget{env.Namespace, env.Service}
 		env.ZScore = zScores[target]
-		envs[target] = env
+		envs.services[target] = env
 	}
 	if err := rows.Err(); err != nil {
 		slog.Error("alert: buildEnvs query failed", "err", err)

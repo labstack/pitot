@@ -18,7 +18,7 @@ const when = (value?: string) => value ? exactTimestamp(value) : "—";
 /** The rollup variables a rule reads, as the PitotQL source and measure that chart them. */
 const charts: Record<string, string> = { error_rate: "spans | error_rate()", p95: "spans | p95(duration)", throughput: "spans | count()", log_count: "logs | count()" };
 
-/** A PitotQL time series of what the rule watches, named by the first variable it reads. */
+/** A PitotQL query for what the rule watches, named by the first variable it reads. */
 function ruleQuery(rule: Pick<Rule, "namespace" | "service" | "expression">): string {
   const watched = variables(rule.expression).map(name => name.replace(/_delta$/, "")).find(name => name in charts) ?? "throughput";
   const [source, measure] = charts[watched].split(" | ");
@@ -28,7 +28,9 @@ function ruleQuery(rule: Pick<Rule, "namespace" | "service" | "expression">): st
     if (value && value !== "*") filters.push(`${field}:"${value.replaceAll('"', '""')}"`);
     else groups.push(field);
   }
-  return `${source}${filters.length ? " where " + filters.join(" ") : ""} | ${measure}${groups.length ? " by " + groups.join(", ") : ""} every auto`;
+  // Timeseries accept one grouping field. Keep both wildcard dimensions in an unbucketed query.
+  const bucket = groups.length > 1 ? "" : " every auto";
+  return `${source}${filters.length ? " where " + filters.join(" ") : ""} | ${measure}${groups.length ? " by " + groups.join(", ") : ""}${bucket}`;
 }
 
 /** Rules read per-service rollups with error_rate from 0 to 1; Explore reads raw telemetry and shows percent. */

@@ -126,10 +126,10 @@ first sample. For example, `throughput == 0` can fire when the target has never 
 evaluating open episodes when their telemetry stops. Narrowing a rule drops
 pending episodes and resolves firing episodes outside its new scope.
 
-On upgrade, episodes inherit the namespace of a specifically scoped rule.
-For wildcard rules, existing firing episodes move to history with an empty
-namespace, and existing pending episodes are dropped. New episodes identify
-the namespace that produced them.
+Before namespace scoping, every rule evaluated combined telemetry. On upgrade,
+pending episodes are dropped and firing episodes are resolved without sending
+notifications. All pre-upgrade history keeps an empty namespace. Each concrete
+target starts with a fresh hold timer and cooldown.
 
 Ingest assigns telemetry without a service namespace to `PITOT_DEFAULT_NAMESPACE`
 (default `default`). Choose that namespace to target those services. Filter

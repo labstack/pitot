@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/labstack/pitot/internal/intelligence"
 	appstore "github.com/labstack/pitot/internal/store"
 )
 
@@ -530,6 +531,37 @@ func TestExplicitSilentServiceFiresWithItsNamespaceAndName(t *testing.T) {
 	}
 }
 
+func TestSilentTargetsUseInstanceHealthDuringEvaluationAndDryRuns(t *testing.T) {
+	eng, store := newTestEngine(t)
+	rule, err := store.CreateRule(Rule{Name: "Instance health", Enabled: true, Namespace: "acme", Service: "api", Expression: "health_score < 50"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Without a snapshot the score defaults to zero, even before the first sample.
+	eng.evaluateOnce(t.Context())
+	a, err := store.GetAlert(rule.ID, "acme", "api")
+	if err != nil || a.State != "firing" {
+		t.Fatalf("initial episode=%+v err=%v", a, err)
+	}
+
+	eng.getSnapshot = func() *intelligence.Snapshot { return &intelligence.Snapshot{HealthScore: 90} }
+	// A wildcard must revisit this open episode even though its service is silent.
+	rule.Service = "*"
+	rule, err = eng.ReplaceRule(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results, err := eng.Test(t.Context(), rule)
+	if err != nil || len(results) != 1 || !results[0].NoData || results[0].Triggered || results[0].Env.HealthScore != 90 {
+		t.Fatalf("silent target dry run=%+v err=%v", results, err)
+	}
+	eng.evaluateOnce(t.Context())
+	a, err = store.GetAlert(rule.ID, "acme", "api")
+	if err != nil || a.State != "resolved" {
+		t.Fatalf("recovered episode=%+v err=%v", a, err)
+	}
+}
+
 func TestWildcardEpisodesHoldAndResolveIndependentlyWhenServicesGoSilent(t *testing.T) {
 	for _, scope := range []struct {
 		namespace, service string
@@ -552,7 +584,9 @@ func TestWildcardEpisodesHoldAndResolveIndependentlyWhenServicesGoSilent(t *test
 				t.Fatal(err)
 			}
 			at := time.Now()
-			tick := func(offset time.Duration) { eng.evaluateRule(rule, programs[rule.ID], envs, at.Add(offset)) }
+			tick := func(offset time.Duration) {
+				eng.evaluateRule(rule, programs[rule.ID], &evaluationEnvs{services: envs}, at.Add(offset))
+			}
 			check := func(state string, want int) {
 				t.Helper()
 				alerts, err := store.ListAlerts(state, "", "", rule.ID)

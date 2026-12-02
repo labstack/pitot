@@ -4,6 +4,7 @@ import { fireEvent, within } from "@testing-library/dom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import exploreCases from "../../../../internal/api/testdata/alert-explore.json";
 import type { Rule } from "./api";
 
 const viewer = vi.hoisted(() => ({ role: "operator" }));
@@ -65,16 +66,12 @@ describe("AlertsPage", () => {
   });
 
   it("opens what each rule watches in Explore", async () => {
-    rules = [rule, { ...rule, id: "r3", name: "Log flood", namespace: "*", service: "", expression: "service == \"error_rate\" && [1].exists(p95x, p95x > 0) && log_count_delta > 50" }, { ...rule, id: "r4", name: "Slow \"api\"", namespace: "", service: "a\"b", expression: "p95 > 500" }];
+    rules = exploreCases.map(({ namespace, service, expression }, i) => ({ ...rule, id: `r${i}`, namespace, service, expression }));
     const { ui, wait } = await render();
-    await wait(() => expect(ui.getAllByRole("button", { name: "Open in Explore" })).toHaveLength(3));
+    await wait(() => expect(ui.getAllByRole("button", { name: "Open in Explore" })).toHaveLength(exploreCases.length));
     expect(ui.getByText(/a rule's 0\.05 is 5 there/)).toBeTruthy();
     for (const button of ui.getAllByRole("button", { name: "Open in Explore" })) await act(async () => button.click());
-    expect(onExplore.mock.calls.map(([q]) => q)).toEqual([
-      'spans where namespace:"acme" service:"checkout" | error_rate() every auto',
-      "logs | count() by namespace, service every auto",
-      'spans where service:"a""b" | p95(duration) by namespace every auto',
-    ]);
+    expect(onExplore.mock.calls.map(([q]) => q)).toEqual(exploreCases.map(c => c.text));
   });
 
   it("lists rules with their firing alerts and the history", async () => {

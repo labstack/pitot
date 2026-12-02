@@ -108,7 +108,7 @@ func TestAlertEpisodesMigration(t *testing.T) {
 	}
 }
 
-func TestNamespaceMigrationBackfillsScopedEpisodesAndRetiresCombinedEpisodes(t *testing.T) {
+func TestNamespaceMigrationRetiresLegacyEpisodesRegardlessOfRuleScope(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -127,22 +127,32 @@ func TestNamespaceMigrationBackfillsScopedEpisodesAndRetiresCombinedEpisodes(t *
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`INSERT INTO alert_rules (id,name,expression,namespace) VALUES ('scoped','Scoped','true',' acme '),('all','All','true',char(9)||'*'||char(8195));
- INSERT INTO alerts (id,rule_id,service,state) VALUES
- ('known','scoped','api','firing'),('combined','all','api','firing'),('hold','all','worker','pending');`); err != nil {
+ INSERT INTO alerts (id,rule_id,service,state,resolved_at) VALUES
+ ('known','scoped','api','firing',NULL),('combined','all','api','firing',NULL),
+ ('scoped-hold','scoped','worker','pending',NULL),('hold','all','worker','pending',NULL),
+ ('history','scoped','api','resolved','2026-11-01T00:00:00Z');`); err != nil {
 		t.Fatal(err)
 	}
 	if err := Migrate(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	var namespace, state, resolved string
-	if err := db.QueryRow("SELECT namespace,state FROM alerts WHERE id='known'").Scan(&namespace, &state); err != nil || namespace != "acme" || state != "firing" {
-		t.Fatalf("scoped episode = %q %q, %v", namespace, state, err)
+	for id, want := range map[string]string{"scoped": "acme", "all": ""} {
+		var namespace string
+		if err := db.QueryRow("SELECT namespace FROM alert_rules WHERE id=?", id).Scan(&namespace); err != nil || namespace != want {
+			t.Fatalf("rule %s namespace = %q, want %q: %v", id, namespace, want, err)
+		}
 	}
-	if err := db.QueryRow("SELECT namespace,state,resolved_at FROM alerts WHERE id='combined'").Scan(&namespace, &state, &resolved); err != nil || namespace != "" || state != "resolved" || resolved == "" {
-		t.Fatalf("combined episode = %q %q %q, %v", namespace, state, resolved, err)
+	for _, id := range []string{"known", "combined", "history"} {
+		var namespace, state, resolved string
+		if err := db.QueryRow("SELECT namespace,state,resolved_at FROM alerts WHERE id=?", id).Scan(&namespace, &state, &resolved); err != nil || namespace != "" || state != "resolved" || resolved == "" {
+			t.Fatalf("episode %s = %q %q %q, %v", id, namespace, state, resolved, err)
+		}
+		if id == "history" && resolved != "2026-11-01T00:00:00Z" {
+			t.Fatalf("previously resolved episode changed timestamp to %q", resolved)
+		}
 	}
 	var count int
-	if err := db.QueryRow("SELECT count(*) FROM alerts WHERE id='hold'").Scan(&count); err != nil || count != 0 {
-		t.Fatalf("combined hold count=%d, %v", count, err)
+	if err := db.QueryRow("SELECT count(*) FROM alerts WHERE id IN ('scoped-hold', 'hold')").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("legacy pending episodes remaining=%d, %v", count, err)
 	}
 }

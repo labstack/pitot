@@ -327,7 +327,7 @@ func (s *Store) GetAlert(ruleID, namespace, service string) (Alert, error) {
 // ListAlerts returns episodes matching all supplied filters.
 func (s *Store) ListAlerts(state, namespace, service, ruleID string) ([]Alert, error) {
 	rows, err := s.q.ListAlerts(context.Background(), generated.ListAlertsParams{
-		StateFilter: state, NamespaceFilter: namespace, ServiceFilter: service, RuleFilter: ruleID,
+		StateFilter: state, NamespaceFilter: ruleNamespace(namespace), ServiceFilter: service, RuleFilter: ruleID,
 	})
 	return genAlertsToAlerts(rows), err
 }

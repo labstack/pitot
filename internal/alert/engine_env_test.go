@@ -52,7 +52,7 @@ func TestAlertRulesMeasureOnlyTheirNamespaceInTheCurrentWindow(t *testing.T) {
 
 	eng, store := newTestEngine(t)
 	eng.duck = &engine.Duck{DB: db}
-	envs := eng.buildEnvs(context.Background())
+	envs := eng.buildEnvs(context.Background()).services
 	env, ok := envs[serviceTarget{"acme", "api"}]
 	if !ok {
 		t.Fatalf("buildEnvs returned no env for api: %#v", envs)

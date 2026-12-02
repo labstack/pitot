@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -77,6 +78,30 @@ func pitotqlResponse(t *testing.T, rec *httptest.ResponseRecorder, status int, t
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), target); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// AlertsPage's Open in Explore buttons produce these same query texts in Vitest.
+func TestPitotQLParsesExploreQueriesForEveryAlertScope(t *testing.T) {
+	data, err := os.ReadFile("testdata/alert-explore.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct{ Text string }
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		t.Run(tc.Text, func(t *testing.T) {
+			body, err := json.Marshal(map[string]string{"text": tc.Text})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := servePitotQL(t, nil, &fakePanels{}, http.MethodPost, "/api/pitotql/parse", string(body))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("parse returned %d: %s", rec.Code, rec.Body)
+			}
+		})
 	}
 }
 
