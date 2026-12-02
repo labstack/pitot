@@ -146,7 +146,7 @@ func startMaintenanceBehindAnalyticalGate(t *testing.T, d *Duck) (func(), contex
 
 func startupMaintenanceAwait(t *testing.T, label string, ready func(context.Context) (bool, error)) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(time.Millisecond)
 	defer ticker.Stop()

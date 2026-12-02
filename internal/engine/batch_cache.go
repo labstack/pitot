@@ -576,7 +576,16 @@ func (d *Duck) PublishParquetReplacement(ctx context.Context, output telemetry.B
 	transfer := &batchCacheTransfer{output: output.ID, inputs: append([]string(nil), inputs...)}
 	d.cachePublishMu.Lock()
 	d.cacheTransfers = append(d.cacheTransfers, transfer)
+	if d.cachePublishing == nil {
+		d.cachePublishing = map[string]bool{}
+	}
+	d.cachePublishing[output.ID] = true
 	d.cachePublishMu.Unlock()
+	defer func() {
+		d.cachePublishMu.Lock()
+		delete(d.cachePublishing, output.ID)
+		d.cachePublishMu.Unlock()
+	}()
 	swap := func() error {
 		err := d.PublishParquet(ctx, publish)
 		d.cachePublishMu.Lock()
@@ -589,27 +598,26 @@ func (d *Duck) PublishParquetReplacement(ctx context.Context, output telemetry.B
 		return err
 	}
 	unlock := d.cacheGate.TryLock(writegate.ReadCache)
-	if unlock == nil {
-		return swap()
+	if unlock != nil {
+		if err := d.transferBatchCache(ctx, output.ID, inputs); err != nil {
+			d.cachePublishMu.Lock()
+			d.removeCacheTransfer(transfer)
+			d.cachePublishMu.Unlock()
+			slog.Warn("compaction cache transfer failed; output will be cached from Parquet", "err", err)
+		}
+		unlock()
+	} else if err := swap(); err != nil {
+		return err
 	}
-	d.cachePublishMu.Lock()
-	if d.cachePublishing == nil {
-		d.cachePublishing = map[string]bool{}
-	}
-	d.cachePublishing[output.ID] = true
-	d.cachePublishMu.Unlock()
-	defer func() { d.cachePublishMu.Lock(); delete(d.cachePublishing, output.ID); d.cachePublishMu.Unlock() }()
-	if err := d.transferBatchCache(ctx, output.ID, inputs); err != nil {
-		d.cachePublishMu.Lock()
-		d.removeCacheTransfer(transfer)
-		d.cachePublishMu.Unlock()
-		slog.Warn("compaction cache transfer failed; output will be cached from Parquet", "err", err)
-	}
-	unlock()
+	// With a busy cache gate the catalog has already advanced. The version
+	// marker can still transfer independently under the analytical gate.
 	if err := d.transferVersionMarker(ctx, output, inputs); err != nil {
 		slog.Warn("compaction version marker transfer failed; output will be read", "err", err)
 	}
-	return swap()
+	if unlock != nil {
+		return swap()
+	}
+	return nil
 }
 
 func (d *Duck) transferBatchCache(ctx context.Context, output string, inputs []string) error {

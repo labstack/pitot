@@ -54,6 +54,14 @@ func TestCompactionPublishesDuringBackgroundReads(t *testing.T) {
 							t.Fatalf("pass %d stopped publishing behind a background reader: compacted=%d err=%v", pass, n, err)
 						}
 					}
+					// Check before the version worker gets a chance to scan the outputs.
+					for _, output := range repo.Parquet.BatchMetadata() {
+						var marked bool
+						err := d.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM version_rollup_batches WHERE batch_id=? AND max_ingested=?)`, output.ID, output.MaxIngestedNanos).Scan(&marked)
+						if want := warm && cacheReader; err != nil || marked != want {
+							t.Fatalf("version marker for %s = %t, want %t: %v", output.ID, marked, want, err)
+						}
+					}
 					if n, err := repo.CollectRetiredParquet(); err != nil || n != 0 {
 						t.Fatalf("collected %d pinned inputs: %v", n, err)
 					}
