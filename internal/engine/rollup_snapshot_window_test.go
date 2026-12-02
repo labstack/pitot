@@ -115,7 +115,7 @@ func TestRollupSnapshotWindowReusesCapturedFilesAcrossRetirement(t *testing.T) {
 	commitCurrentBatches(t, repo, "captured", 8, at)
 	unlock := d.writeGate.Lock(writegate.RollupService)
 	defer unlock()
-	background, err := d.lockBackground(t.Context())
+	background, err := d.lockBackground(t.Context(), analyticalBackground)
 	if err != nil {
 		t.Fatal(err)
 	}

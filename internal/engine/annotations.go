@@ -109,7 +109,7 @@ func (d *Duck) refreshVersionRollup(ctx context.Context, waitBudget time.Duratio
 		return 0, false, fmt.Errorf("version_rollup/write_gate: %w", err)
 	}
 	defer unlock()
-	background, err := d.lockBackground(waitCtx)
+	background, err := d.lockBackground(waitCtx, analyticalBackground)
 	if err != nil {
 		return 0, false, err
 	}
@@ -398,7 +398,7 @@ func (d *Duck) RecordAnomalies(ctx context.Context, findings []annotations.Anoma
 		return fmt.Errorf("anomaly_log/write_gate: %w", err)
 	}
 	defer unlock()
-	background, err := d.lockBackground(ctx)
+	background, err := d.lockBackground(ctx, analyticalBackground)
 	if err != nil {
 		return err
 	}
@@ -513,7 +513,7 @@ func (d *Duck) transferVersionMarker(ctx context.Context, output telemetry.Batch
 		return nil
 	}
 	defer unlock()
-	background := d.tryLockBackground()
+	background := d.tryLockBackground(analyticalBackground)
 	if background == nil {
 		return nil
 	}

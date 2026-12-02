@@ -3,11 +3,14 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
+	"testing"
+	"testing/synctest"
+	"time"
+
 	"github.com/labstack/pitot/internal/readpressure"
 	"github.com/labstack/pitot/internal/telemetry"
 	telemetrystore "github.com/labstack/pitot/internal/telemetry/store"
-	"testing"
-	"time"
 )
 
 func TestReadCacheYieldsBetweenCompleteBatches(t *testing.T) {
@@ -55,27 +58,173 @@ func TestAffectedKeysYieldsEveryChunk(t *testing.T) {
 		t.Fatalf("checks=%d runs=%d err=%v", checks, runs, err)
 	}
 }
-func TestBackgroundSlotSharedAndCancellable(t *testing.T) {
-	d, _ := newBatchCacheTest(t)
-	release, err := d.lockBackground(t.Context())
-	if err != nil {
+
+func TestBackgroundLanesAdmitIndependentWriters(t *testing.T) {
+	d, repo := newBatchCacheTest(t)
+	commitCurrentBatches(t, repo, "input", 1, time.Now().Add(-time.Minute))
+	checkBlocked := func(t *testing.T, refresh func(context.Context) (int64, error)) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		defer cancel()
+		if _, err := refresh(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("refresh with its lane occupied returned %v", err)
+		}
+	}
+	checkProgress := func(t *testing.T, refresh func(context.Context) (int64, error)) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if n, err := refresh(ctx); err != nil || n == 0 {
+			t.Fatalf("refresh with its lane free wrote %d rows: %v", n, err)
+		}
+	}
+	t.Run("analytical lane held", func(t *testing.T) {
+		release, err := d.lockBackground(t.Context(), analyticalBackground)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		checkBlocked(t, d.refreshServiceRollup)
+		checkProgress(t, d.RefreshReadCaches)
+	})
+	t.Run("cache lane held", func(t *testing.T) {
+		release, err := d.lockBackground(t.Context(), cacheBackground)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		checkBlocked(t, d.RefreshReadCaches)
+		checkProgress(t, d.refreshServiceRollup)
+	})
+	t.Run("maintenance holds both lanes", func(t *testing.T) {
+		release, err := d.lockAllBackground(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		checkBlocked(t, d.refreshServiceRollup)
+		checkBlocked(t, d.RefreshReadCaches)
+	})
+}
+
+func TestCancelledMaintenanceReturnsAnalyticalLane(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := &Duck{}
+		releaseCache := d.tryLockBackground(cacheBackground)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			_, err := d.lockAllBackground(ctx)
+			done <- err
+		}()
+		synctest.Wait()
+		if d.tryLockBackground(analyticalBackground) != nil {
+			t.Fatal("maintenance waited for the cache lane before acquiring the analytical lane")
+		}
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatalf("maintenance waiting for cache lane returned %v", err)
+		}
+		releaseCache()
+		release, err := d.lockAllBackground(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		release()
+		release()
+	})
+}
+
+func TestCacheTransferCommitsDuringServiceRollup(t *testing.T) {
+	d, repo := newBatchCacheTest(t)
+	at := time.Now().UTC().Truncate(time.Hour).UnixNano()
+	const inputs = 8
+	// Force a second affected-key chunk so the service pass yields with its
+	// first chunk written and the transaction still open on the first connection.
+	logs := make([]telemetry.Log, affectedKeyChunkSize+1)
+	for i := range logs {
+		logs[i] = telemetry.Log{ServiceName: fmt.Sprintf("service-%d", i), TimeUnixNanos: at, IngestedAt: at}
+	}
+	// All inputs belong to the same compaction hour.
+	for i := range inputs {
+		id := fmt.Sprintf("input-%d", i)
+		batch := telemetrystore.Batch{ID: id, Spans: []telemetry.Span{{
+			TraceID: id, SpanID: id, ServiceName: "api", StartUnixNanos: at, EndUnixNanos: at + 1, IngestedAt: at,
+		}}}
+		if i == 0 {
+			batch.Logs = logs
+		}
+		if err := commitRestoredFixture(repo, t.Context(), batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.publicationBounds = restoredPublicationBounds(repo)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	paused, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	d.SetReadPressure(func() bool {
+		d.SetReadPressure(nil)
+		close(paused)
+		select {
+		case <-resume:
+		case <-ctx.Done():
+		}
+		return false
+	})
+	var rollupErr error
+	go func() {
+		defer close(done)
+		_, rollupErr = d.refreshServiceRollup(ctx)
+	}()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-paused:
+	case <-done:
+		t.Fatalf("rollup finished before writing a chunk: %v", rollupErr)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+
+	if _, err := d.RefreshReadCaches(ctx); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
-	defer cancel()
-	if _, err := d.RefreshReadCaches(ctx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("cache bypassed shared slot: %v", err)
+	if n, err := repo.CompactParquet(ctx, d, inputs); err != nil || n != inputs {
+		t.Fatalf("compacted %d inputs: %v", n, err)
 	}
-	ctx2, cancel2 := context.WithTimeout(t.Context(), 20*time.Millisecond)
-	defer cancel2()
-	if _, err := d.refreshServiceRollup(ctx2); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("rollup bypassed shared slot: %v", err)
+	active := repo.Parquet.BatchMetadata()
+	if len(active) != 1 {
+		t.Fatalf("expected one replacement, got %d active batches", len(active))
 	}
-	release()
-	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
+	// Check before the refresh worker can replay a deferred transfer.
+	markers, err := batchMarkers(ctx, d.DB)
+	if err != nil || !markers[active[0].ID] {
+		t.Fatalf("missing committed replacement marker during rollup: %v", err)
+	}
+	close(resume)
+	<-done
+	if rollupErr != nil {
+		t.Fatal(rollupErr)
+	}
+	if n, err := d.RefreshReadCaches(ctx); err != nil || n != 0 {
+		t.Fatalf("retiring input contributions rebuilt %d rows: %v", n, err)
+	}
+	d.markCheckpointPending()
+	if err := d.runPendingCheckpoint(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if ok, _, failures, err := d.CheckpointHealth(); ok.IsZero() || failures != 0 || err != nil {
+		t.Fatalf("checkpoint last success=%v failures=%d: %v", ok, failures, err)
+	}
+	var spans, logCount, exemplars, owners, cached int
+	if err := d.DB.QueryRowContext(ctx, `SELECT sum(spans),sum(log_count) FROM service_rollup`).Scan(&spans, &logCount); err != nil || spans != inputs || logCount != len(logs) {
+		t.Fatalf("committed rollup spans=%d logs=%d: %v", spans, logCount, err)
+	}
+	if err := d.DB.QueryRowContext(ctx, exemplarOwnersQuery).Scan(&exemplars, &owners, &cached); err != nil || exemplars != inputs || owners != 1 || cached != 1 {
+		t.Fatalf("committed cache exemplars=%d owners=%d markers=%d: %v", exemplars, owners, cached, err)
 	}
 }
+
 func TestVersionRollupRunsInRollupTick(t *testing.T) {
 	d, repo := newBatchCacheTest(t)
 	if err := repo.Commit(t.Context(), resourceBatch("version", []int64{time.Now().UnixNano()}, map[string]any{"service.version": "v1"})); err != nil {

@@ -86,6 +86,14 @@ func TestMaintenanceCheckpointWaitsForOldReaderToDrain(t *testing.T) {
 		release()
 		t.Fatal("checkpoint retry released the completed-batch write gate")
 	}
+	if release := d.tryLockBackground(analyticalBackground); release != nil {
+		release()
+		t.Fatal("checkpoint retry released the analytical background lane")
+	}
+	if release := d.tryLockBackground(cacheBackground); release != nil {
+		release()
+		t.Fatal("checkpoint retry released the completed-batch background lane")
+	}
 	if err := rows.Close(); err != nil {
 		t.Fatal(err)
 	}
