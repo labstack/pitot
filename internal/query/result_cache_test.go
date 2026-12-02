@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/labstack/pitot/internal/config"
+	"github.com/labstack/pitot/internal/metrics"
 	"github.com/labstack/pitot/internal/observability"
 	"github.com/labstack/pitot/internal/queryrows"
 	"github.com/labstack/pitot/internal/telemetry"
@@ -570,12 +571,12 @@ func TestResultCacheNeverStoresErrors(t *testing.T) {
 func TestResultCacheNeverStoresBusyResults(t *testing.T) {
 	e, _, _ := cachedExecutor(t)
 	e.admission = newReadAdmission(1, 0, 0)
-	if err := e.admission.acquire(t.Context(), panelClass); err != nil {
+	if err := e.admission.acquire(t.Context(), metrics.ReadPanel); err != nil {
 		t.Fatal(err)
 	}
 	e.batchTimeout = 30 * time.Millisecond
 	results, err := e.Run(t.Context(), RunRequest{Dashboard: cacheDashboard()})
-	e.admission.release(panelClass)
+	e.admission.release(metrics.ReadPanel)
 	if !errors.Is(err, ErrBusy) || len(results) != 0 || len(e.cache.entries) != 0 {
 		t.Fatalf("results=%+v err=%v entries=%d", results, err, len(e.cache.entries))
 	}

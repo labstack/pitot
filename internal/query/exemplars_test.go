@@ -8,6 +8,27 @@ import (
 	"time"
 )
 
+func TestExemplarsResolveQueryVariablesWithOneSlot(t *testing.T) {
+	duck, repo := newTestEngineWithPool(t, 1)
+	commit(t, repo, shopSpans(), nil)
+	e := NewExecutor(duck, 30)
+	t.Cleanup(e.Close)
+	e.now = func() time.Time { return fixtureStart.Add(time.Hour) }
+	e.batchTimeout = 100 * time.Millisecond
+	d := shopDashboard()
+	d.Variables[0].Default = ""
+	req := ExemplarRequest{Dashboard: d, PanelID: "by_route", From: fixtureStart, To: e.now()}
+	options := map[string]string{"path": "variables", "status": "admitted"}
+	before := readAdmissionMetric(t, "requests_total", options)
+	got, err := e.Exemplars(t.Context(), req)
+	if got := readAdmissionMetric(t, "requests_total", options) - before; got != 0 {
+		t.Errorf("nested variable admissions = %v, want 0", got)
+	}
+	if err != nil || len(got.Traces) == 0 {
+		t.Fatalf("exemplars with a resolved service: %v, %d traces", err, len(got.Traces))
+	}
+}
+
 func TestExemplarsCheckedScope(t *testing.T) {
 	e := newFixtureExecutor(t)
 	req := ExemplarRequest{Dashboard: shopDashboard(), PanelID: "by_route", From: fixtureStart.Add(30 * time.Minute), To: fixtureStart.Add(31 * time.Minute), Dimensions: map[string]string{"attributes['http.route']": "/cart"}}

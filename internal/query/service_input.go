@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/labstack/pitot/internal/metrics"
 	"github.com/labstack/pitot/internal/queryrows"
 )
 
@@ -38,7 +39,7 @@ func (e *Executor) ServiceGuidance(ctx context.Context, start, end time.Time, na
 	}
 
 	ctx = queryrows.WithWindow(ctx, queryrows.Window{Start: start, End: end, Namespace: namespace})
-	rows, err := e.engine.QueryContext(ctx, serviceGuidanceSQL, start, end, namespace, service)
+	rows, err := e.AdmitReader(e.engine, metrics.ReadObservability).QueryContext(ctx, serviceGuidanceSQL, start, end, namespace, service)
 	if err != nil {
 		return "", fmt.Errorf("service guidance: %w", err)
 	}
@@ -83,7 +84,7 @@ func (e *Executor) ServiceGuidance(ctx context.Context, start, end time.Time, na
 }
 
 func (e *Executor) observedService(ctx context.Context, sql string, args ...any) (bool, error) {
-	rows, err := e.engine.QueryContext(ctx, sql, args...)
+	rows, err := e.AdmitReader(e.engine, metrics.ReadObservability).QueryContext(ctx, sql, args...)
 	if err != nil {
 		return false, fmt.Errorf("observe service: %w", err)
 	}
@@ -222,7 +223,7 @@ func (e *Executor) EmptyGuidance(ctx context.Context, req RunRequest) (string, s
 			return "unknown_service", message, nil
 		}
 		ctx := queryrows.WithWindow(ctx, queryrows.Window{Start: start, End: end, Namespace: namespace, Service: service})
-		rows, err := e.engine.QueryContext(ctx, `
+		rows, err := e.AdmitReader(e.engine, metrics.ReadObservability).QueryContext(ctx, `
 SELECT
  (SELECT count(*) FROM spans WHERE start_time >= $1::TIMESTAMP_NS::TIMESTAMPTZ_NS AND start_time < $2::TIMESTAMP_NS::TIMESTAMPTZ_NS AND ($3='' OR namespace=$3) AND service=$4),
  (SELECT count(*) FROM logs WHERE time >= $1::TIMESTAMP_NS::TIMESTAMPTZ_NS AND time < $2::TIMESTAMP_NS::TIMESTAMPTZ_NS AND ($3='' OR namespace=$3) AND service=$4),

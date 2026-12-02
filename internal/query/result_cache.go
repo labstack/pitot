@@ -665,13 +665,11 @@ func (c cachedTraces) Trace(ctx context.Context, scope observability.Scope, trac
 		Service string              `json:"service"`
 		Limit   int                 `json:"limit"`
 	}{"trace", scope, traceID, service, limit})
-	if err != nil {
-		return c.reader.Trace(ctx, scope, traceID, service, limit)
-	}
+
 	// A trace read has no relative window: its data is as of the run's start.
-	out, _, err := loadCached(c.executor, ctx, key, c.executor.now(), func(run context.Context) (observability.Result[observability.TraceDetail], int64, bool, error) {
+	read := func(run context.Context) (observability.Result[observability.TraceDetail], int64, bool, error) {
 		var out observability.Result[observability.TraceDetail]
-		release, err := c.executor.admit(run)
+		release, err := c.executor.admitInteractive(run, metrics.ReadTraceDetail)
 		if err != nil {
 			return out, 0, false, err
 		}
@@ -684,6 +682,11 @@ func (c cachedTraces) Trace(ctx context.Context, scope observability.Scope, trac
 		}
 		raw, err := json.Marshal(out)
 		return out, int64(len(raw)), err == nil, nil
-	})
+	}
+	if err != nil {
+		out, _, _, err := read(ctx)
+		return out, err
+	}
+	out, _, err := loadCached(c.executor, ctx, key, c.executor.now(), read)
 	return out, err
 }

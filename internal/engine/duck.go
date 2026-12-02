@@ -83,10 +83,11 @@ type Duck struct {
 	closeErr  error
 	// releasePoolGauges stops the pool gauges reading this Duck's pool, and
 	// only if they are still reading it.
-	releasePoolGauges   func()
-	releaseMemoryGauges func()
-	stopMemorySampler   context.CancelFunc
-	memorySamplerDone   chan struct{}
+	releasePoolGauges       func()
+	releaseMemoryGauges     func()
+	releaseSaturationGauges func()
+	stopMemorySampler       context.CancelFunc
+	memorySamplerDone       chan struct{}
 	// memoryDB has one borrowed connection so a blocked memory query cannot
 	// occupy a request or write slot. The read pool owns the shared instance.
 	memoryDB *sql.DB
@@ -459,6 +460,16 @@ func NewDuck(ctx context.Context, cfg config.Config, repository *telemetrystore.
 			slog.Info("rollup skip-to-latest: existing data marked already-rolled-up")
 		}
 	}
+	threads := cfg.DuckDBThreads
+	if threads <= 0 {
+		if err := db.QueryRowContext(ctx, "SELECT current_setting('threads')::BIGINT").Scan(&threads); err != nil {
+			_ = d.Close()
+			return nil, fmt.Errorf("read DuckDB worker thread count: %w", err)
+		}
+	}
+	d.releaseSaturationGauges = metrics.SetDuckDBSaturationSource(func() metrics.DuckDBSaturation {
+		return metrics.DuckDBSaturation{Threads: threads, ReadStatements: d.inFlight(), WriteInUse: writeDB.Stats().InUse}
+	})
 	d.startMemorySampler(duckDBMemorySampleInterval, d.sampleMemory)
 	return d, nil
 }
@@ -634,6 +645,9 @@ func (d *Duck) Close() error {
 	d.closeOnce.Do(func() {
 		if d.stopMemorySampler != nil {
 			d.stopMemorySampler()
+		}
+		if d.releaseSaturationGauges != nil {
+			d.releaseSaturationGauges()
 		}
 		if d.releasePoolGauges != nil {
 			d.releasePoolGauges()

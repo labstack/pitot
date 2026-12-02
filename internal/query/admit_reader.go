@@ -4,36 +4,27 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
+	"github.com/labstack/pitot/internal/metrics"
 	"github.com/labstack/pitot/internal/queryrows"
 	"github.com/labstack/pitot/internal/telemetry"
 )
 
-// AdmitReader wraps a read surface so every read it issues passes through the
-// interactive admission lane. The observability readers, annotations, and
-// variable-option queries otherwise call the engine directly and compete for
-// the read pool without being admitted, so a saturating dashboard oversubscribes
-// the pool, starves admitted panels, and defeats the deadline shedding the pool
-// size is meant to enforce. Routing those reads through admission restores the
-// invariant that no more reads run concurrently than the pool can serve, and
-// turns excess load into a bounded ErrBusy shed rather than unbounded queueing
-// inside the engine.
-//
-// The admission slot is held for the lifetime of the returned rows and released
-// when they close, mirroring how the engine holds a pool connection until its
-// rows close. Callers already close every result set before issuing the next
-// read, so one interactive slot is never held across acquiring another.
-func (e *Executor) AdmitReader(inner queryrows.Queryer) queryrows.Queryer {
-	return &admittingQueryer{inner: inner, exec: e}
+// AdmitReader routes reads through the interactive lane. Each result holds its
+// slot until the caller closes its rows.
+func (e *Executor) AdmitReader(inner queryrows.Queryer, path metrics.ReadAdmissionPath) queryrows.Queryer {
+	return &admittingQueryer{inner: inner, exec: e, path: path}
 }
 
 type admittingQueryer struct {
+	path  metrics.ReadAdmissionPath
 	inner queryrows.Queryer
 	exec  *Executor
 }
 
 func (a *admittingQueryer) QueryContext(ctx context.Context, query string, args ...any) (queryrows.Rows, error) {
-	release, err := a.exec.admitInteractive(ctx)
+	release, err := a.exec.admitInteractive(ctx, a.path)
 	if err != nil {
 		return nil, err
 	}
@@ -56,12 +47,12 @@ func (a *admittingQueryer) WithReadTransaction(ctx context.Context, read func(qu
 	if !ok {
 		return read(a)
 	}
-	release, err := a.exec.admitInteractive(ctx)
+	release, err := a.exec.admitInteractive(ctx, a.path)
 	if err != nil {
 		return err
 	}
 	defer release()
-	return rt.WithReadTransaction(ctx, read)
+	return rt.WithReadTransaction(a.exec.withInteractiveSlot(ctx), read)
 }
 
 // DefaultNamespace forwards to the wrapped surface when it exposes one, matching
@@ -94,12 +85,19 @@ type admittingTraces struct {
 }
 
 func (a admittingTraces) TraceDetail(ctx context.Context, query telemetry.TraceQuery) (telemetry.TraceDetail, error) {
-	release, err := a.exec.admitInteractive(ctx)
+	release, err := a.exec.admitInteractive(ctx, metrics.ReadTraceDetail)
 	if err != nil {
 		return telemetry.TraceDetail{}, err
 	}
 	defer release()
 	return a.inner.TraceDetail(ctx, query)
+}
+
+type interactiveSlotKey struct{}
+
+// Only sequential work within the owning executor may inherit its slot.
+func (e *Executor) withInteractiveSlot(ctx context.Context) context.Context {
+	return context.WithValue(ctx, interactiveSlotKey{}, e)
 }
 
 // admitInteractive takes one interactive slot, bounding the wait by the batch
@@ -111,16 +109,22 @@ func (a admittingTraces) TraceDetail(ctx context.Context, query telemetry.TraceQ
 // routed observability or annotation reads also feeds ingest backpressure —
 // intended, since interactive read starvation is exactly when ingest should
 // yield.
-func (e *Executor) admitInteractive(ctx context.Context) (func(), error) {
+func (e *Executor) admitInteractive(ctx context.Context, path metrics.ReadAdmissionPath) (func(), error) {
+	if ctx.Value(interactiveSlotKey{}) == e {
+		return func() {}, nil
+	}
+	started := time.Now()
 	wait, cancel := context.WithTimeout(ctx, e.batchTimeout)
 	defer cancel()
-	err := e.acquireClass(wait, interactiveClass)
+	err := e.admission.acquire(wait, path)
+	metrics.RecordReadAdmission(path, admissionOutcome(err), time.Since(started).Seconds())
 	if errors.Is(err, errQueueFull) || errors.Is(err, context.DeadlineExceeded) {
 		e.interactiveRefusals.Add(1)
 	}
 	switch {
 	case err == nil:
-		return func() { e.admission.release(interactiveClass) }, nil
+		markStarted(ctx)
+		return func() { e.admission.release(path) }, nil
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
 	default:

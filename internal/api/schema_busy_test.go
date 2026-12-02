@@ -11,14 +11,19 @@ import (
 
 type busySchema struct{ fakePanels }
 
-func (*busySchema) Schema(context.Context, query.SchemaRequest) (*query.Schema, error) {
-	return nil, query.ErrSchemaBusy
+func (s *busySchema) Schema(context.Context, query.SchemaRequest) (*query.Schema, error) {
+	return nil, s.err
 }
 
 func TestTelemetrySchemaBusyIs503WithRetryAfter(t *testing.T) {
-	rec := servePanels(t, &busySchema{}, http.MethodGet, "/api/telemetry/schema?window=6h", "")
-	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "5" || !strings.Contains(rec.Body.String(), `"code":"schema_busy"`) || strings.Contains(rec.Body.String(), "Panels") {
-		t.Fatalf("busy schema: %d %v %s", rec.Code, rec.Header(), rec.Body)
+	for _, tc := range []struct {
+		err         error
+		code, retry string
+	}{{query.ErrSchemaBusy, "schema_busy", "5"}, {query.ErrBusy, "busy", "2"}} {
+		rec := servePanels(t, &busySchema{fakePanels{err: tc.err}}, http.MethodGet, "/api/telemetry/schema?window=6h", "")
+		if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != tc.retry || !strings.Contains(rec.Body.String(), `"code":"`+tc.code+`"`) || strings.Contains(rec.Body.String(), "Panels") {
+			t.Fatalf("%v: %d %v %s", tc.err, rec.Code, rec.Header(), rec.Body)
+		}
 	}
 }
 

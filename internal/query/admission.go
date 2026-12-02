@@ -2,7 +2,10 @@ package query
 
 import (
 	"context"
+	"errors"
 	"sync"
+
+	"github.com/labstack/pitot/internal/metrics"
 )
 
 type readClass int
@@ -13,6 +16,7 @@ const (
 )
 
 type readWaiter struct {
+	path    metrics.ReadAdmissionPath
 	ready   chan struct{}
 	granted bool
 	weight  int
@@ -30,10 +34,15 @@ type readAdmission struct {
 	bounds          [2]int
 	batches         int
 	batchActive     int
+	stats           metrics.ReadAdmissionStats
 }
 
 func newReadAdmission(slots, reserved, panelQueue int) *readAdmission {
-	return &readAdmission{slots: slots, reserved: reserved, bounds: [2]int{panelQueue, 2 * slots}}
+	return &readAdmission{
+		slots: slots, reserved: reserved,
+		bounds: [2]int{panelQueue, 2 * slots},
+		stats:  metrics.ReadAdmissionStats{Shared: slots - reserved, Reserved: reserved},
+	}
 }
 func (a *readAdmission) availableN(class readClass, n int) bool {
 	if a.active[0]+a.active[1]+n > a.slots {
@@ -49,13 +58,37 @@ func (a *readAdmission) availableN(class readClass, n int) bool {
 	panels := min(1, demand, a.slots-a.reserved, a.slots-1)
 	return a.active[interactiveClass]+n <= a.slots-panels
 }
-func (a *readAdmission) acquire(ctx context.Context, class readClass) error {
-	return a.acquireN(ctx, class, 1)
+func (a *readAdmission) snapshot() metrics.ReadAdmissionStats {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.stats
 }
-func (a *readAdmission) acquireN(ctx context.Context, class readClass, n int) error {
-	return a.acquireWeighted(ctx, class, n, true)
+
+func admissionOutcome(err error) metrics.ReadAdmissionOutcome {
+	switch {
+	case err == nil:
+		return metrics.ReadAdmitted
+	case errors.Is(err, errQueueFull):
+		return metrics.ReadRejected
+	case errors.Is(err, context.Canceled):
+		return metrics.ReadCanceled
+	default:
+		return metrics.ReadTimeout
+	}
 }
-func (a *readAdmission) acquireWeighted(ctx context.Context, class readClass, n int, bounded bool) error {
+
+func readClassFor(path metrics.ReadAdmissionPath) readClass {
+	if path == metrics.ReadPanel {
+		return panelClass
+	}
+	return interactiveClass
+}
+
+func (a *readAdmission) acquire(ctx context.Context, path metrics.ReadAdmissionPath) error {
+	return a.acquireWeighted(ctx, path, 1, true)
+}
+func (a *readAdmission) acquireWeighted(ctx context.Context, path metrics.ReadAdmissionPath, n int, bounded bool) error {
+	class := readClassFor(path)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -63,6 +96,7 @@ func (a *readAdmission) acquireWeighted(ctx context.Context, class readClass, n 
 	a.mu.Lock()
 	if len(a.queues[class]) == 0 && a.availableN(class, n) && (class == interactiveClass || len(a.queues[interactiveClass]) == 0) {
 		a.active[class] += n
+		a.stats.InUse[path] += n
 		if owned {
 			a.batchActive += n
 		}
@@ -73,8 +107,9 @@ func (a *readAdmission) acquireWeighted(ctx context.Context, class readClass, n 
 		a.mu.Unlock()
 		return errQueueFull
 	}
-	w := &readWaiter{ready: make(chan struct{}), weight: n, owned: owned}
+	w := &readWaiter{path: path, ready: make(chan struct{}), weight: n, owned: owned}
 	a.queues[class] = append(a.queues[class], w)
+	a.stats.Queued[path]++
 	a.mu.Unlock()
 	select {
 	case <-w.ready:
@@ -83,10 +118,12 @@ func (a *readAdmission) acquireWeighted(ctx context.Context, class readClass, n 
 		a.mu.Lock()
 		if w.granted {
 			a.active[class] -= w.weight
+			a.stats.InUse[path] -= w.weight
 			if w.owned {
 				a.batchActive -= w.weight
 			}
 		} else {
+			a.stats.Queued[path]--
 			for i, other := range a.queues[class] {
 				if other == w {
 					a.queues[class] = append(a.queues[class][:i], a.queues[class][i+1:]...)
@@ -105,6 +142,8 @@ func (a *readAdmission) wake() {
 			w := a.queues[class][0]
 			a.queues[class] = a.queues[class][1:]
 			a.active[class] += w.weight
+			a.stats.Queued[w.path]--
+			a.stats.InUse[w.path] += w.weight
 			if w.owned {
 				a.batchActive += w.weight
 			}
@@ -113,17 +152,19 @@ func (a *readAdmission) wake() {
 		}
 	}
 }
-func (a *readAdmission) release(class readClass) { a.releaseN(class, 1) }
-func (a *readAdmission) releaseN(class readClass, n int) {
+func (a *readAdmission) release(path metrics.ReadAdmissionPath) { a.releaseN(path, 1) }
+func (a *readAdmission) releaseN(path metrics.ReadAdmissionPath, n int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.active[class] -= n
+	a.active[readClassFor(path)] -= n
+	a.stats.InUse[path] -= n
 	a.wake()
 }
 func (a *readAdmission) releaseOwnedPanel() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.active[panelClass]--
+	a.stats.InUse[metrics.ReadPanel]--
 	a.batchActive--
 	a.wake()
 }
@@ -209,12 +250,12 @@ func (b *panelBatchAdmission) acquire(ctx context.Context) (func(), error) {
 	b.mu.Lock()
 	if b.closed && ctx.Value(panelBatchKey{}) != b {
 		b.mu.Unlock()
-		if err := b.admission.acquire(ctx, panelClass); err != nil {
+		if err := b.admission.acquire(ctx, metrics.ReadPanel); err != nil {
 			<-b.limit
 			return nil, err
 		}
 		markStarted(ctx)
-		return func() { b.admission.release(panelClass); <-b.limit }, nil
+		return func() { b.admission.release(metrics.ReadPanel); <-b.limit }, nil
 	}
 	if !b.ticket {
 		if err := b.admission.reserveBatch(); err != nil {
@@ -226,7 +267,7 @@ func (b *panelBatchAdmission) acquire(ctx context.Context) (func(), error) {
 	}
 	b.refs++
 	b.mu.Unlock()
-	if err := b.admission.acquireWeighted(ctx, panelClass, 1, false); err != nil {
+	if err := b.admission.acquireWeighted(ctx, metrics.ReadPanel, 1, false); err != nil {
 		b.mu.Lock()
 		b.refs--
 		b.releaseTicket()

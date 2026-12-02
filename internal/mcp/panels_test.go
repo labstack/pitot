@@ -217,20 +217,26 @@ func TestConfidenceGuide(t *testing.T) {
 	}
 }
 
-type busySchema struct{ panelExecutor }
+type busySchema struct {
+	panelExecutor
+	err error
+}
 
-func (busySchema) Schema(context.Context, query.SchemaRequest) (*query.Schema, error) {
-	return nil, query.ErrSchemaBusy
+func (s busySchema) Schema(context.Context, query.SchemaRequest) (*query.Schema, error) {
+	return nil, s.err
 }
 
 // Busy discovery is retryable, like HTTP's 503, not a generic read failure.
 func TestTelemetrySchemaReportsBusy(t *testing.T) {
 	s := newPanelServer(t)
-	s.panels = busySchema{s.panels}
-	_, _, err := s.telemetrySchema(t.Context(), nil, SchemaInput{})
-	var failure toolerror.Result
-	if err == nil || json.Unmarshal([]byte(err.Error()), &failure) != nil || failure.Error == nil || failure.Error.Code != "schema_busy" || !strings.Contains(failure.Error.Message, "Try again") {
-		t.Fatalf("err=%v", err)
+	panels := s.panels
+	for cause, code := range map[error]string{query.ErrSchemaBusy: "schema_busy", query.ErrBusy: "busy"} {
+		s.panels = busySchema{panels, cause}
+		_, _, err := s.telemetrySchema(t.Context(), nil, SchemaInput{})
+		var failure toolerror.Result
+		if err == nil || json.Unmarshal([]byte(err.Error()), &failure) != nil || failure.Error == nil || failure.Error.Code != code || !strings.Contains(failure.Error.Message, "Try again") {
+			t.Fatalf("%v: err=%v", cause, err)
+		}
 	}
 }
 

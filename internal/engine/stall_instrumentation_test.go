@@ -159,6 +159,26 @@ func TestClosingADisplacedDuckLeavesTheGaugeSourceAlone(t *testing.T) {
 	if got := int(metricFamily(t, "pitot_duckdb_pool_max_open").Metric[0].GetGauge().GetValue()); got != 3 {
 		t.Fatalf("pool gauges read MaxOpenConnections = %d after a displaced Duck closed, want the live pool's 3", got)
 	}
+	var threads int
+	if err := second.DB.QueryRowContext(ctx, "SELECT current_setting('threads')::BIGINT").Scan(&threads); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := second.writeDB.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	done := second.begin(ctx, "SELECT 1")
+	defer done(nil)
+	for name, want := range map[string]int{
+		"pitot_duckdb_threads":                   threads,
+		"pitot_duckdb_read_statements_in_flight": 1,
+		"pitot_duckdb_write_pool_in_use":         1,
+	} {
+		if got := metricFamily(t, name).Metric[0].GetGauge().GetValue(); got != float64(want) {
+			t.Errorf("%s = %v, want %v", name, got, want)
+		}
+	}
 }
 
 // The statement histogram exists to separate execution from queueing, so the

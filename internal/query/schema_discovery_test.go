@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/labstack/pitot/internal/metrics"
 	"github.com/labstack/pitot/internal/queryrows"
 	"github.com/labstack/pitot/internal/telemetry"
 )
@@ -383,5 +384,100 @@ func TestSchemaCachedLookupNeverWaits(t *testing.T) {
 	}
 	if got, err := e.Schema(t.Context(), SchemaRequest{Window: "5m", Cached: true}); err != nil || got != want {
 		t.Fatalf("warm cached lookup err=%v", err)
+	}
+}
+
+// Both the namespace lookup and a cold discovery can be shed. Neither leaves a
+// cached result or a detached flight after returning ErrBusy.
+func TestColdSchemaShedsAtReadAdmission(t *testing.T) {
+	e := newAdmissionFixture(t, 1, 0, 4)
+	if err := e.admission.acquire(t.Context(), metrics.ReadPanel); err != nil {
+		t.Fatal(err)
+	}
+	defer e.admission.release(metrics.ReadPanel)
+	e.batchTimeout = 10 * time.Millisecond
+	for _, ns := range []string{"shop", ""} {
+		_, err := e.Schema(t.Context(), SchemaRequest{Namespace: ns})
+		if err != ErrBusy || len(e.schemas) != 0 {
+			t.Fatalf("namespace %q: err=%v, entries=%d", ns, err, len(e.schemas))
+		}
+	}
+	// If admission outlives the discovery budget, preserve the run deadline.
+	e.batchTimeout, e.discoverRun = time.Second, 10*time.Millisecond
+	if _, err := e.Schema(t.Context(), SchemaRequest{}); err != context.DeadlineExceeded {
+		t.Fatalf("discovery deadline while queued: %v", err)
+	}
+}
+
+func TestShedSchemaRefreshServesStaleAndRetries(t *testing.T) {
+	e := newFixtureExecutor(t)
+	t.Cleanup(e.Close)
+	now := e.now()
+	e.now = func() time.Time { return now }
+	e.admission = newReadAdmission(1, 0, 0)
+	e.batchTimeout = 10 * time.Millisecond
+	if err := e.admission.acquire(t.Context(), metrics.ReadPanel); err != nil {
+		t.Fatal(err)
+	}
+	stale := &Schema{Window: "1h"}
+	e.schemas["1h|"] = schemaEntry{schema: stale, expires: now, stale: now.Add(time.Minute)}
+	lookup := func() *Schema {
+		t.Helper()
+		got, err := e.Schema(t.Context(), SchemaRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if lookup() != stale {
+		t.Fatal("refresh did not serve the cached schema")
+	}
+	e.running.Wait()
+	e.admission.release(metrics.ReadPanel)
+	if e.InteractiveRefusals() != 1 || lookup() != stale || e.schemas["1h|"].flight != nil {
+		t.Fatal("shed refresh did not retain the stale schema for its retry interval")
+	}
+	now = now.Add(11 * time.Second)
+	if lookup() != stale {
+		t.Fatal("retry did not serve the cached schema")
+	}
+	e.running.Wait()
+	if got := lookup(); got == stale || len(got.Signals) == 0 {
+		t.Fatal("retry did not warm the schema cache")
+	}
+}
+
+func TestSchemaYieldsItsSlotBetweenDiscoveryStatements(t *testing.T) {
+	fixture := newFixtureExecutor(t)
+	engine := &countingEngine{Engine: fixture.engine}
+	e := NewExecutor(pooledEngine{Engine: engine, pool: 1}, 30)
+	t.Cleanup(e.Close)
+	e.now = fixture.now
+	ctx := t.Context()
+	// Queue the discovery first and an interactive click second.
+	if err := e.admission.acquire(ctx, metrics.ReadPanel); err != nil {
+		t.Fatal(err)
+	}
+	discovered := make(chan error, 1)
+	go func() { _, err := e.Schema(ctx, SchemaRequest{}); discovered <- err }()
+	waitForReadWaiters(t, e.admission, 1)
+	click := make(chan error, 1)
+	go func() {
+		release, err := e.admitInteractive(ctx, metrics.ReadObservability)
+		if err == nil {
+			defer release()
+			if engine.queries != 1 {
+				err = fmt.Errorf("click admitted after %d discovery statements, want 1", engine.queries)
+			}
+		}
+		click <- err
+	}()
+	waitForReadWaiters(t, e.admission, 2)
+	e.admission.release(metrics.ReadPanel)
+	if err := <-click; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-discovered; err != nil {
+		t.Fatal(err)
 	}
 }

@@ -77,6 +77,9 @@ func (s *Server) telemetrySchema(ctx context.Context, _ *mcp.CallToolRequest, in
 	if errors.Is(err, query.ErrSchemaBusy) {
 		return nil, nil, guidanceError("schema_busy", "Schema discovery is busy. Try again in a few seconds.")
 	}
+	if errors.Is(err, query.ErrBusy) {
+		return nil, nil, guidanceError("busy", query.BusyMessage)
+	}
 	if err != nil {
 		return nil, nil, safePanelToolError(err)
 	}

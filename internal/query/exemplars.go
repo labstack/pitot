@@ -100,14 +100,11 @@ func (e *Executor) Exemplars(ctx context.Context, req ExemplarRequest) (Exemplar
 		Kind    string          `json:"kind"`
 		Request ExemplarRequest `json:"request"`
 	}{"exemplars", req})
-	if err != nil {
-		return e.exemplars(ctx, req, now)
-	}
-	out, _, err := loadCached(e, ctx, key, now, func(run context.Context) (ExemplarResponse, int64, bool, error) {
+	read := func(run context.Context) (ExemplarResponse, int64, bool, error) {
 		// Leave room for execution and the response inside the 15s client bound.
 		started := time.Now()
 		wait, cancel := context.WithTimeout(run, 2*time.Second)
-		release, err := e.admit(wait)
+		release, err := e.admitInteractive(wait, metrics.ReadExemplars)
 		cancel()
 		stages := &drilldownStages{admission: time.Since(started)}
 		metrics.RecordDrilldownStage("admission", stages.admission.Seconds())
@@ -132,10 +129,15 @@ func (e *Executor) Exemplars(ctx context.Context, req ExemplarRequest) (Exemplar
 			return ExemplarResponse{Traces: []Exemplar{}}, 0, false, err
 		}
 		defer release()
-		out, err = e.exemplars(context.WithValue(run, drilldownStagesKey{}, stages), req, now)
+		out, err = e.exemplars(context.WithValue(e.withInteractiveSlot(run), drilldownStagesKey{}, stages), req, now)
 		size := int64(256+len(out.Traces)*256) + out.Logs.size()
 		return out, size, err == nil, err
-	})
+	}
+	if err != nil {
+		out, _, _, err := read(ctx)
+		return out, err
+	}
+	out, _, err := loadCached(e, ctx, key, now, read)
 	if err != nil {
 		return ExemplarResponse{Traces: []Exemplar{}}, err
 	}

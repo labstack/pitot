@@ -407,7 +407,7 @@ func (duckDBMemoryCollector) Collect(ch chan<- prometheus.Metric) {
 }
 
 func init() {
-	prometheus.DefaultRegisterer.MustRegister(duckDBMemoryCollector{})
+	prometheus.DefaultRegisterer.MustRegister(duckDBMemoryCollector{}, readSaturationCollector{})
 }
 
 // SetDuckDBPoolSource reads database/sql bookkeeping on each scrape without

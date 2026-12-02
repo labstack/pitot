@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/labstack/pitot/internal/metrics"
 	"github.com/labstack/pitot/internal/queryrows"
 	"github.com/labstack/pitot/internal/telemetry"
 	"github.com/labstack/pitot/internal/telemetry/semconv"
@@ -193,7 +194,7 @@ func (e *Executor) checkNamespace(ctx context.Context, namespace string) error {
 			parts = append(parts, "SELECT DISTINCT namespace FROM "+name+" WHERE "+where)
 			args = append(args, a...)
 		}
-		rows, err := e.engine.QueryContext(ctx, "SELECT DISTINCT namespace FROM ("+strings.Join(parts, " UNION ALL ")+") WHERE namespace <> '' ORDER BY 1 LIMIT 1000", args...)
+		rows, err := e.AdmitReader(e.engine, metrics.ReadSchema).QueryContext(ctx, "SELECT DISTINCT namespace FROM ("+strings.Join(parts, " UNION ALL ")+") WHERE namespace <> '' ORDER BY 1 LIMIT 1000", args...)
 		if err != nil {
 			return err
 		}
@@ -400,7 +401,7 @@ func (e *Executor) lowCardinality(ctx context.Context, sig *signal, start, end t
 	}
 	query := "SELECT c, v, count(*) AS n FROM (UNPIVOT (SELECT " + strings.Join(projection, ", ") + " FROM " + sig.name + " WHERE " + where +
 		") ON COLUMNS(*) INTO NAME c VALUE v) WHERE v <> '' GROUP BY c, v"
-	rows, err := e.engine.QueryContext(ctx, query, args...)
+	rows, err := e.AdmitReader(e.engine, metrics.ReadSchema).QueryContext(ctx, query, args...)
 	if err != nil {
 		if isOperational(err) {
 			return nil, err
@@ -454,7 +455,7 @@ func (e *Executor) attributes(ctx context.Context, sig *signal, start, end time.
 )
 SELECT keys.scope, keys.k, keys.t, keys.n, keys.services, keys.ts, top.vals
 FROM keys LEFT JOIN top USING (scope, k) ORDER BY keys.n DESC, keys.k`
-	rows, err := e.engine.QueryContext(ctx, query, args...)
+	rows, err := e.AdmitReader(e.engine, metrics.ReadSchema).QueryContext(ctx, query, args...)
 	if err != nil {
 		if isOperational(err) {
 			return nil, err
@@ -556,7 +557,7 @@ func attributeType(jsonType string) string {
 
 func (e *Executor) metricNames(ctx context.Context, start, end time.Time, namespace string) ([]MetricSchema, error) {
 	where, args := windowWhere(signals["metrics"], start, end, namespace)
-	rows, err := e.engine.QueryContext(ctx, "SELECT name,coalesce(unit,''),type,coalesce(temporality,''),count(*) FROM metrics WHERE "+where+" GROUP BY name,unit,type,temporality ORDER BY 5 DESC,1,3,4 LIMIT 300", args...)
+	rows, err := e.AdmitReader(e.engine, metrics.ReadSchema).QueryContext(ctx, "SELECT name,coalesce(unit,''),type,coalesce(temporality,''),count(*) FROM metrics WHERE "+where+" GROUP BY name,unit,type,temporality ORDER BY 5 DESC,1,3,4 LIMIT 300", args...)
 	if err != nil {
 		if isOperational(err) {
 			return nil, err

@@ -140,6 +140,8 @@ func TestRecordTelemetryOperationOutcomes(t *testing.T) {
 
 func TestBoundedMetricLabelsRejectUnknownValues(t *testing.T) {
 	for name, call := range map[string]func(){
+		"read path":           func() { RecordReadAdmission(ReadPathCount, ReadAdmitted, 0) },
+		"read outcome":        func() { RecordReadAdmission(ReadPanel, "unknown", 0) },
 		"rollup component":    func() { RecordRollupComponent(RollupComponent("tenant"), RollupSuccess, 0, 0) },
 		"rollup result":       func() { RecordRollupComponent(RollupService, RollupResult("unknown"), 0, 0) },
 		"telemetry operation": func() { RecordTelemetryOperation(TelemetryOperation("query"), TelemetrySuccess, 0) },

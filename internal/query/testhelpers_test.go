@@ -25,7 +25,12 @@ var fixtureStart = time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 
 func newTestEngine(t *testing.T) (*engine.Duck, *telemetrystore.Repository) {
 	t.Helper()
-	cfg := config.Config{DataDir: t.TempDir(), DuckDBMemory: "256MB", DuckDBThreads: 2, DuckDBMaxConns: 4, RollupInterval: time.Hour}
+	return newTestEngineWithPool(t, 4)
+}
+
+func newTestEngineWithPool(t *testing.T, conns int) (*engine.Duck, *telemetrystore.Repository) {
+	t.Helper()
+	cfg := config.Config{DataDir: t.TempDir(), DuckDBMemory: "256MB", DuckDBThreads: 2, DuckDBMaxConns: conns, RollupInterval: time.Hour}
 	repo, err := telemetrystore.Open(cfg.TelemetryDir())
 	if err != nil {
 		t.Fatal(err)

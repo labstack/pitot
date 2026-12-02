@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/labstack/pitot/internal/metrics"
 	"github.com/labstack/pitot/internal/queryrows"
 )
 
@@ -81,12 +82,12 @@ func TestDiagnosisPressureDecisionSurvivesQueueDraining(t *testing.T) {
 	e.admission = newReadAdmission(1, 0, 8)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	if err := e.admission.acquire(ctx, panelClass); err != nil {
+	if err := e.admission.acquire(ctx, metrics.ReadPanel); err != nil {
 		t.Fatal(err)
 	}
 	// Work from another request is already queued when this batch arrives.
 	other := make(chan error, 1)
-	go func() { other <- e.admission.acquire(ctx, panelClass) }()
+	go func() { other <- e.admission.acquire(ctx, metrics.ReadPanel) }()
 	waitForReadWaiters(t, e.admission, 1)
 	done := make(chan []Result, 1)
 	go func() {
@@ -97,11 +98,11 @@ func TestDiagnosisPressureDecisionSurvivesQueueDraining(t *testing.T) {
 		done <- results
 	}()
 	waitForReadWaiters(t, e.admission, 2)
-	e.admission.release(panelClass)
+	e.admission.release(metrics.ReadPanel)
 	if err := <-other; err != nil {
 		t.Fatal(err)
 	}
-	e.admission.release(panelClass)
+	e.admission.release(metrics.ReadPanel)
 	results := <-done
 	if len(results) != 1 {
 		t.Fatalf("results=%+v", results)
