@@ -66,6 +66,9 @@ func TestSchemaDiscoversColumnsAttributesAndValues(t *testing.T) {
 	}
 	var kinds []string
 	for _, c := range spans.Columns {
+		if c.Name == "namespace" && !slices.ContainsFunc(c.Values, func(o Option) bool { return o.Value == "shop" }) {
+			t.Fatalf("namespace values = %+v", c.Values)
+		}
 		if c.Name == "kind" {
 			for _, v := range c.Values {
 				kinds = append(kinds, v.Value)

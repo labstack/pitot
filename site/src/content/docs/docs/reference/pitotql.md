@@ -71,7 +71,7 @@ Canonical text brackets single-segment attribute keys, so new columns cannot rei
 
 | Name | Type | Unit | Low cardinality | Description |
 |---|---|---|---|---|
-| `namespace` | `string` | `none` |  | OpenTelemetry service namespace |
+| `namespace` | `string` | `none` | yes | OpenTelemetry service namespace |
 | `service` | `string` | `none` | yes | Service name |
 | `operation` | `string` | `none` |  | Span name |
 | `kind` | `string` | `none` | yes | SPAN_KIND_CLIENT, SPAN_KIND_CONSUMER, SPAN_KIND_INTERNAL, SPAN_KIND_PRODUCER, SPAN_KIND_SERVER, SPAN_KIND_UNSPECIFIED |
@@ -97,7 +97,7 @@ Canonical text brackets single-segment attribute keys, so new columns cannot rei
 
 | Name | Type | Unit | Low cardinality | Description |
 |---|---|---|---|---|
-| `namespace` | `string` | `none` |  | OpenTelemetry service namespace |
+| `namespace` | `string` | `none` | yes | OpenTelemetry service namespace |
 | `service` | `string` | `none` | yes | Service name |
 | `time` | `time` | `none` |  | Log time |
 | `severity` | `string` | `none` | yes | Severity text, e.g. ERROR, WARN, INFO |
@@ -114,7 +114,7 @@ Canonical text brackets single-segment attribute keys, so new columns cannot rei
 
 | Name | Type | Unit | Low cardinality | Description |
 |---|---|---|---|---|
-| `namespace` | `string` | `none` |  | OpenTelemetry service namespace |
+| `namespace` | `string` | `none` | yes | OpenTelemetry service namespace |
 | `service` | `string` | `none` | yes | Service name |
 | `time` | `time` | `none` |  | Data point time |
 | `name` | `string` | `none` |  | Metric name |

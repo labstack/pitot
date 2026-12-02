@@ -1,0 +1,26 @@
+[
+  {
+    "namespace": "acme",
+    "service": "checkout",
+    "expression": "error_rate > 0.05",
+    "text": "spans where namespace:\"acme\" service:\"checkout\" | error_rate() every auto"
+  },
+  {
+    "namespace": "*",
+    "service": "",
+    "expression": "service == \"error_rate\" && [1].exists(p95x, p95x > 0) && log_count_delta > 50",
+    "text": "logs | count() by namespace, service"
+  },
+  {
+    "namespace": "",
+    "service": "a\"b",
+    "expression": "p95 > 500",
+    "text": "spans where service:\"a\"\"b\" | p95(duration) by namespace every auto"
+  },
+  {
+    "namespace": "acme",
+    "service": "*",
+    "expression": "throughput == 0",
+    "text": "spans where namespace:\"acme\" | count() by service every auto"
+  }
+]

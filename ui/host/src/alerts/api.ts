@@ -1,3 +1,4 @@
+import type { TelemetrySchema } from "../sql-editor/schema";
 import { request } from "../dashboards/api";
 
 /** internal/alert/types.go Rule; a replace sends the complete rule, as omitted fields become zero values. */
@@ -14,11 +15,11 @@ export type RuleDraft = Omit<Rule, "id" | "created_at" | "updated_at" | "email_s
 /** internal/alert/email.go EmailOptions. */
 export type EmailOptions = { available: boolean; message?: string; default_destination: boolean; max_recipients: number; hourly_limit?: number };
 export type Alert = {
-  id: string; rule_id: string; service: string; state: "pending" | "firing" | "resolved" | string; value?: number;
+  id: string; rule_id: string; namespace: string; service: string; state: "pending" | "firing" | "resolved" | string; value?: number;
   fired_at?: string; resolved_at?: string; last_evaluated_at?: string; last_delivery_status?: string; last_delivery_at?: string; created_at: string;
 };
 /** One service's dry run; `env` holds the measured values by variable name, and `no_data` marks a service without recent telemetry. */
-export type RuleTest = { results: { service: string; triggered: boolean; error?: string; no_data?: boolean; env?: Record<string, number | string> }[] | null };
+export type RuleTest = { results: { namespace: string; service: string; triggered: boolean; error?: string; no_data?: boolean; env?: Record<string, number | string> }[] | null };
 
 export const rulesKey = ["alerting", "rules"] as const;
 export const alertsKey = ["alerting", "alerts"] as const;
@@ -31,8 +32,20 @@ export const getEmailOptions = (signal?: AbortSignal) => request<EmailOptions>("
 export const createRule = (rule: RuleDraft) => request<Rule>("/api/alerting/rules", { method: "POST", json: rule });
 export const replaceRule = (id: string, rule: RuleDraft) => request<Rule>(rulePath(id), { method: "PUT", json: rule });
 export const deleteRule = (id: string) => request<unknown>(rulePath(id), { method: "DELETE" });
-/** Services with telemetry in the last hour. */
-const listServices = (signal?: AbortSignal) => request<{ services?: { value: string }[] }>("/api/telemetry/schema?window=1h", { signal }).then(r => (r.services ?? []).map(s => s.value));
-/** Key and fetch for listServices; each caller keeps its own caching options. */
-export const servicesQuery = { queryKey: ["services", "1h"] as const, queryFn: ({ signal }: { signal?: AbortSignal }) => listServices(signal) };
+export function schemaQuery(namespace = "") {
+  const params = new URLSearchParams({ window: "1h" });
+  if (namespace) params.set("namespace", namespace);
+  return {
+    queryKey: ["alert-schema", "1h", namespace],
+    queryFn: async ({ signal }: { signal?: AbortSignal }) => {
+      const schema = await request<TelemetrySchema>(`/api/telemetry/schema?${params}`, { signal });
+      const columns = Object.values(schema.signals ?? {}).flatMap(s => s.columns ?? []);
+      const options = (field: string) => columns.filter(c => c.name === field).flatMap(c => (c.values ?? []).map(v => v.value));
+      return {
+        namespaces: [...new Set(options("namespace"))].sort(),
+        services: [...new Set([...(schema.services ?? []).map(s => s.value), ...options("service")])].sort(),
+      };
+    },
+  };
+}
 export const testRule = (id: string) => request<RuleTest>(`${rulePath(id)}/test`, { method: "POST" });

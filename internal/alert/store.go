@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/labstack/pitot/internal/db/generated"
 	appid "github.com/labstack/pitot/internal/id"
@@ -41,7 +43,7 @@ func ruleToCreateParams(r Rule) generated.CreateRuleParams {
 		Description:     nullString(r.Description),
 		Enabled:         boolToInt64(r.Enabled),
 		Service:         nullString(r.Service),
-		Namespace:       nullString(r.Namespace),
+		Namespace:       sql.NullString{String: ruleNamespace(r.Namespace), Valid: true},
 		Expression:      r.Expression,
 		ForSeconds:      int64(r.ForSeconds),
 		CooldownS:       int64(r.CooldownS),
@@ -62,7 +64,7 @@ func ruleToReplaceParams(r Rule) generated.ReplaceRuleParams {
 		Description:     nullString(r.Description),
 		Enabled:         boolToInt64(r.Enabled),
 		Service:         nullString(r.Service),
-		Namespace:       nullString(r.Namespace),
+		Namespace:       sql.NullString{String: ruleNamespace(r.Namespace), Valid: true},
 		Expression:      r.Expression,
 		ForSeconds:      int64(r.ForSeconds),
 		CooldownS:       int64(r.CooldownS),
@@ -83,7 +85,7 @@ func alertRuleToRule(ar generated.AlertRule) Rule {
 		Description:       ar.Description.String,
 		Enabled:           ar.Enabled != 0,
 		Service:           ar.Service.String,
-		Namespace:         ar.Namespace.String,
+		Namespace:         ruleNamespace(ar.Namespace.String),
 		Expression:        ar.Expression,
 		ForSeconds:        int(ar.ForSeconds),
 		CooldownS:         int(ar.CooldownS),
@@ -106,6 +108,7 @@ func genAlertToAlert(ga generated.Alert) Alert {
 	return Alert{
 		ID:                 ga.ID,
 		RuleID:             ga.RuleID,
+		Namespace:          ga.Namespace,
 		Service:            ga.Service,
 		State:              ga.State,
 		Value:              ga.Value.Float64,
@@ -122,10 +125,11 @@ func genAlertToAlert(ga generated.Alert) Alert {
 // alertToUpsertParams converts a domain Alert to generated UpsertAlertParams.
 func alertToUpsertParams(a Alert) generated.UpsertAlertParams {
 	return generated.UpsertAlertParams{
-		ID:      a.ID,
-		RuleID:  a.RuleID,
-		Service: a.Service,
-		State:   a.State,
+		ID:        a.ID,
+		RuleID:    a.RuleID,
+		Namespace: a.Namespace,
+		Service:   a.Service,
+		State:     a.State,
 		Value: sql.NullFloat64{
 			Float64: a.Value,
 			Valid:   true,
@@ -194,14 +198,62 @@ func (s *Store) ListEnabledRules() ([]Rule, error) {
 
 // ReplaceRule replaces a rule by ID and returns the persisted record.
 func (s *Store) ReplaceRule(r Rule) (Rule, error) {
-	ar, err := s.q.ReplaceRule(context.Background(), ruleToReplaceParams(r))
+	updated, _, err := s.replaceRule(r, nil, time.Now())
+	return updated, err
+}
+
+func (s *Store) replaceRule(r Rule, recipients []string, now time.Time) (Rule, []Alert, error) {
+	ctx := context.Background()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Rule{}, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := s.q.WithTx(tx)
+	ar, err := q.ReplaceRule(ctx, ruleToReplaceParams(r))
 	if errors.Is(err, sql.ErrNoRows) {
-		return Rule{}, fmt.Errorf("store: rule %q %w", r.ID, ErrNotFound)
+		return Rule{}, nil, ErrNotFound
 	}
 	if err != nil {
-		return Rule{}, fmt.Errorf("store: update rule: %w", err)
+		return Rule{}, nil, err
 	}
-	return alertRuleToRule(ar), nil
+	rule := alertRuleToRule(ar)
+	open, err := q.ListOpenRuleAlerts(ctx, rule.ID)
+	if err != nil {
+		return Rule{}, nil, err
+	}
+	var notify []Alert
+	for _, row := range open {
+		if rule.Enabled && rule.matches(serviceTarget{row.Namespace, row.Service}) {
+			continue
+		}
+		if row.State == "pending" {
+			if err := q.DeleteAlert(ctx, row.ID); err != nil {
+				return Rule{}, nil, err
+			}
+			continue
+		}
+		a := genAlertToAlert(row)
+		a.State = "resolved"
+		a.ResolvedAt = now.Format(time.RFC3339)
+		a.LastEvaluatedAt = a.ResolvedAt
+		saved, err := upsertAlert(q, a)
+		if err != nil {
+			return Rule{}, nil, err
+		}
+		if rule.NotifyOnResolve {
+			notify = append(notify, saved)
+			if len(recipients) > 0 {
+				if err := queueAlertEmail(ctx, q, saved, recipients, newEmailContent(rule, saved, "resolved", now), now); err != nil {
+					return Rule{}, nil, err
+				}
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return Rule{}, nil, err
+	}
+	return rule, notify, nil
 }
 
 // DeleteRule deletes a rule by ID (cascades to alerts).
@@ -217,7 +269,7 @@ func (s *Store) DeleteRule(id string) error {
 }
 
 // UpsertAlert inserts an alert episode, or updates the one with a.ID. Each
-// episode is its own row; at most one per (rule_id, service) is open.
+// episode is its own row; at most one per (rule_id, namespace, service) is open.
 func (s *Store) UpsertAlert(a Alert) (Alert, error) {
 	return upsertAlert(s.q, a)
 }
@@ -255,12 +307,13 @@ func upsertAlert(q *generated.Queries, a Alert) (Alert, error) {
 	return genAlertToAlert(ga), nil
 }
 
-// GetAlert retrieves the latest episode of (rule_id, service): the open one
+// GetAlert retrieves the latest episode of (rule_id, namespace, service): the open one
 // when there is one, else the most recent resolved one.
-func (s *Store) GetAlert(ruleID, service string) (Alert, error) {
+func (s *Store) GetAlert(ruleID, namespace, service string) (Alert, error) {
 	ga, err := s.q.GetAlert(context.Background(), generated.GetAlertParams{
-		RuleID:  ruleID,
-		Service: service,
+		RuleID:    ruleID,
+		Namespace: namespace,
+		Service:   service,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return Alert{}, fmt.Errorf("store: alert (%q, %q): %w", ruleID, service, ErrNotFound)
@@ -271,60 +324,20 @@ func (s *Store) GetAlert(ruleID, service string) (Alert, error) {
 	return genAlertToAlert(ga), nil
 }
 
-// ListAlerts returns alerts with optional filters for state, service, and ruleID.
-// For a single filter, a dedicated generated query is used. For combined filters
-// or no filter, all alerts are fetched and filtered in Go (dataset is small).
-func (s *Store) ListAlerts(state, service, ruleID string) ([]Alert, error) {
-	ctx := context.Background()
+// ListAlerts returns episodes matching all supplied filters.
+func (s *Store) ListAlerts(state, namespace, service, ruleID string) ([]Alert, error) {
+	rows, err := s.q.ListAlerts(context.Background(), generated.ListAlertsParams{
+		StateFilter: state, NamespaceFilter: ruleNamespace(namespace), ServiceFilter: service, RuleFilter: ruleID,
+	})
+	return genAlertsToAlerts(rows), err
+}
 
-	// Fast paths: single-filter generated queries.
-	switch {
-	case state != "" && service == "" && ruleID == "":
-		rows, err := s.q.ListAlertsByState(ctx, state)
-		if err != nil {
-			return nil, fmt.Errorf("store: list alerts by state: %w", err)
-		}
-		return genAlertsToAlerts(rows), nil
-
-	case service != "" && state == "" && ruleID == "":
-		rows, err := s.q.ListAlertsByService(ctx, service)
-		if err != nil {
-			return nil, fmt.Errorf("store: list alerts by service: %w", err)
-		}
-		return genAlertsToAlerts(rows), nil
-
-	case ruleID != "" && state == "" && service == "":
-		rows, err := s.q.ListAlertsByRuleID(ctx, ruleID)
-		if err != nil {
-			return nil, fmt.Errorf("store: list alerts by rule id: %w", err)
-		}
-		return genAlertsToAlerts(rows), nil
-
-	default:
-		// No filter or combined filters: fetch all and filter in Go.
-		rows, err := s.q.ListAlerts(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("store: list alerts: %w", err)
-		}
-		all := genAlertsToAlerts(rows)
-		if state == "" && service == "" && ruleID == "" {
-			return all, nil
-		}
-		var filtered []Alert
-		for _, a := range all {
-			if state != "" && a.State != state {
-				continue
-			}
-			if service != "" && a.Service != service {
-				continue
-			}
-			if ruleID != "" && a.RuleID != ruleID {
-				continue
-			}
-			filtered = append(filtered, a)
-		}
-		return filtered, nil
+func ruleNamespace(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "*" {
+		return ""
 	}
+	return value
 }
 
 // genAlertsToAlerts converts a slice of generated.Alert to domain []Alert.

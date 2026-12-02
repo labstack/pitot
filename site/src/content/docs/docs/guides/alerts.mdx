@@ -47,7 +47,7 @@ deleting require an operator or administrator session; see
 
 ## What a rule contains
 
-An expression, an optional service to scope it to, timing, and delivery:
+A rule specifies an expression, its scope, timing and delivery.
 
 | Field | Means |
 |---|---|
@@ -55,7 +55,8 @@ An expression, an optional service to scope it to, timing, and delivery:
 | `description` | Optional text explaining the rule |
 | `enabled` | Whether to evaluate the rule |
 | `expression` | The condition, in [CEL](https://cel.dev) |
-| `service` | Evaluate only for this service; omit for all |
+| `namespace` | Evaluate services in this namespace. Omit, leave empty or use `*` for all namespaces. |
+| `service` | Evaluate this service. Omit, leave empty or use `*` for all services in scope. |
 | `for_seconds` | How long the condition must hold before firing |
 | `cooldown_s` | Minimum quiet period after resolving before firing again |
 | `repeat_interval_s` | How often to re-deliver while still firing |
@@ -117,11 +118,23 @@ Setting `repeat_interval_s` to zero disables repeat delivery. Disabling a rule
 removes pending alerts and resolves firing alerts, sending a resolve
 notification when `notify_on_resolve` is set.
 
-:::caution[The namespace field on a rule is not applied]
-A rule stores `namespace`, but evaluation combines service rollups across
-namespaces. Scope with `service`; services with the same name in different
-namespaces are evaluated together.
-:::
+### Namespace and service scope
+
+Each namespace and service pair has its own metrics, hold timer, cooldown and
+episode history. A rule for `acme/api` evaluates that target even before its
+first sample. For example, `throughput == 0` can fire when the target has never sent spans or its last bucket leaves the evaluation window. A wildcard discovers matching pairs from recent rollups and continues
+evaluating open episodes when their telemetry stops. Narrowing a rule drops
+pending episodes and resolves firing episodes outside its new scope.
+
+Before namespace scoping, every rule evaluated combined telemetry. On upgrade,
+pending episodes are dropped and firing episodes are resolved without sending
+notifications. All pre-upgrade history keeps an empty namespace. Each concrete
+target starts with a fresh hold timer and cooldown.
+
+Ingest assigns telemetry without a service namespace to `PITOT_DEFAULT_NAMESPACE`
+(default `default`). Choose that namespace to target those services. Filter
+history with `GET /api/alerting/alerts?namespace=acme`. Dry runs and deliveries
+identify the namespace of each evaluated service.
 
 ## Email delivery
 
@@ -204,7 +217,7 @@ does not increase the rollups' time resolution.
 Leave `webhook_template` empty to send this body:
 
 ```text
-{"rule":"{{.Rule.Name}}","service":"{{.Alert.Service}}","state":"{{.Alert.State}}","event":"{{.Event}}","value":{{.Alert.Value}}}
+{"rule":{{json .Rule.Name}},"namespace":{{json .Alert.Namespace}},"service":{{json .Alert.Service}},"state":{{json .Alert.State}},"event":{{json .Event}},"value":{{json .Alert.Value}}}
 ```
 
 Templates use Go `text/template` and exported field names, with this context:
@@ -212,9 +225,9 @@ Templates use Go `text/template` and exported field names, with this context:
 | Value | Fields |
 |---|---|
 | `.Rule` | `ID`, `Name`, `Description`, `Enabled`, `Service`, `Namespace`, `Expression`, `ForSeconds`, `CooldownS`, `RepeatIntervalS`, `WebhookURL`, `WebhookHeaders`, `WebhookTemplate`, `NotifyOnResolve`, `CreatedAt`, `UpdatedAt` |
-| `.Alert` | `ID`, `RuleID`, `Service`, `State`, `Value`, `FiredAt`, `ResolvedAt`, `RepeatedAt`, `LastEvaluatedAt`, `LastDeliveryStatus`, `LastDeliveryAt`, `CreatedAt` |
+| `.Alert` | `ID`, `RuleID`, `Namespace`, `Service`, `State`, `Value`, `FiredAt`, `ResolvedAt`, `RepeatedAt`, `LastEvaluatedAt`, `LastDeliveryStatus`, `LastDeliveryAt`, `CreatedAt` |
 | `.Event` | `firing`, `reminder` or `resolved` |
-| `.Env` | `ErrorRate`, `P50`, `P95`, `Throughput`, `LogCount`, `ZScore`, `HealthScore`, `ErrorRateDelta`, `P95Delta`, `ThroughputDelta`, `Service` |
+| `.Env` | `ErrorRate`, `P50`, `P95`, `Throughput`, `LogCount`, `ZScore`, `HealthScore`, `ErrorRateDelta`, `P95Delta`, `ThroughputDelta`, `Namespace`, `Service` |
 | `.Time` | Delivery context time as a Go `time.Time` |
 
 `.Alert.Value` is the first variable the expression reads, at the last
@@ -223,12 +236,11 @@ evaluation. Timestamp fields on `.Rule` and `.Alert` are strings.
 For a Slack incoming webhook, set its URL and use this template:
 
 ```text
-{"text":{{printf "%q" (printf "%s: %s on %s (value %g)" .Event .Rule.Name .Alert.Service .Alert.Value)}}}
+{"text":{{json (printf "%s: %s on %s/%s (value %g)" .Event .Rule.Name .Alert.Namespace .Alert.Service .Alert.Value)}}}
 ```
 
-This uses the built-in `printf` function; no JSON template helper is registered.
-`text/template` does not automatically escape values for JSON. With this example,
-use names without control characters other than tabs and line breaks.
+Use the `json` template function to encode a value, including its JSON quotes
+and escaping, when inserting it into a JSON body.
 
 Pitot sends a POST with `Content-Type: application/json` unless custom headers
 override it. Each attempt has a 10-second total timeout and a 5-second response

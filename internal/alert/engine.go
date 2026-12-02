@@ -1,12 +1,15 @@
 package alert
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"regexp"
 	"runtime/debug"
-	"sort"
+	"slices"
+
 	"strings"
 	"sync"
 	"time"
@@ -20,18 +23,15 @@ const pruneHistDays = 7
 
 // Engine drives the alert evaluation loop.
 type Engine struct {
-	store    *Store
-	duck     *engine.Duck           // may be nil in tests
-	detector *intelligence.Detector // may be nil in tests
-	mu       sync.RWMutex
-	programs map[string]Program // rule ID → compiled program
-	// stopped holds rules disabled or deleted since a tick last listed them
-	// as enabled, so a tick that listed one before it stopped skips it.
-	stopped     map[string]bool
+	store       *Store
+	duck        *engine.Duck // may be nil in tests
+	getSnapshot func() *intelligence.Snapshot
+	mu          sync.RWMutex
+	programs    map[string]Program // rule ID → compiled program
 	interval    time.Duration
 	histDays    int
 	lastPrune   time.Time
-	envOverride map[string]Env          // for testing — bypasses DuckDB query
+	envOverride map[serviceTarget]Env   // for testing — bypasses DuckDB query
 	afterList   func()                  // for testing — runs once a tick has listed its rules
 	emailHeld   map[string]emailOutcome // outcomes the database refused; worker-owned
 	email       *EmailConfig            // nil without SMTP
@@ -46,65 +46,41 @@ func NewEngine(
 	interval time.Duration,
 	histDays int,
 ) *Engine {
+	var getSnapshot func() *intelligence.Snapshot
+	if detector != nil {
+		getSnapshot = detector.LatestSnapshot
+	}
 	return &Engine{
-		store:    store,
-		duck:     duck,
-		detector: detector,
-		programs: make(map[string]Program),
-		stopped:  make(map[string]bool),
-		interval: interval,
-		histDays: histDays,
+		store:       store,
+		duck:        duck,
+		getSnapshot: getSnapshot,
+		programs:    make(map[string]Program),
+		interval:    interval,
+		histDays:    histDays,
 	}
 }
 
-// DisableRule stops evaluating a rule. Its firing alerts resolve, staying in
-// history and notifying as a cleared condition would; pending ones never
-// fired and are dropped. Holding the lock waits out a tick's transitions for
-// the rule, and the tick skips it from then on.
-func (e *Engine) DisableRule(rule Rule) {
+// ReplaceRule serializes edits with evaluation. Webhooks run only after the
+// new rule, retired episodes, and queued resolve emails commit together.
+func (e *Engine) ReplaceRule(rule Rule) (Rule, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.stop(rule.ID)
-	alerts, err := e.store.ListAlerts("", "", rule.ID)
+	updated, resolved, err := e.store.replaceRule(rule, e.emailRecipients(rule), e.clock())
 	if err != nil {
-		slog.Error("alert: list alerts of disabled rule", "rule", rule.ID, "err", err)
-		return
+		return Rule{}, err
 	}
-	now := time.Now().Format(time.RFC3339)
-	for _, a := range alerts {
-		switch a.State {
-		case "pending":
-			if err := e.store.DeleteAlert(a.ID); err != nil {
-				slog.Error("alert: drop pending of disabled rule", "rule", rule.ID, "service", a.Service, "err", err)
-			}
-		case "firing":
-			a.State = "resolved"
-			a.ResolvedAt = now
-			a.LastEvaluatedAt = now
-			saved, err := e.saveAlert(rule, a, resolveEvent(rule))
-			if err != nil {
-				slog.Error("alert: resolve alert of disabled rule", "rule", rule.ID, "service", a.Service, "err", err)
-				continue
-			}
-			if rule.NotifyOnResolve {
-				e.fireWebhookAsync(rule, saved, Env{Service: a.Service}, "resolved")
-			}
-		}
+	delete(e.programs, rule.ID)
+	for _, a := range resolved {
+		e.fireWebhookAsync(updated, a, Env{Namespace: a.Namespace, Service: a.Service}, "resolved")
 	}
+	return updated, nil
 }
 
-// RemoveRule removes a compiled program so it is not evaluated on future ticks.
-func (e *Engine) RemoveRule(ruleID string) {
+// RemoveRule invalidates a program captured by a tick before deletion.
+func (e *Engine) RemoveRule(id string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.stop(ruleID)
-}
-
-// stop drops a rule's program and keeps a tick from compiling it again until
-// the rule is recompiled. The caller holds e.mu.
-func (e *Engine) stop(ruleID string) {
-	delete(e.programs, ruleID)
-	e.stopped[ruleID] = true
+	delete(e.programs, id)
 }
 
 // Run starts the evaluation ticker. It blocks until ctx is cancelled.
@@ -148,7 +124,7 @@ func (e *Engine) safeEvaluateOnce(ctx context.Context) {
 }
 
 func (e *Engine) evaluateOnce(ctx context.Context) {
-	rules, err := e.store.ListEnabledRules()
+	rules, programs, err := e.tickRules()
 	if err != nil {
 		slog.Error("alert: list enabled rules", "err", err)
 		return
@@ -160,8 +136,6 @@ func (e *Engine) evaluateOnce(ctx context.Context) {
 		return
 	}
 
-	e.compileRules(rules)
-
 	// Every transition of a tick happens at the tick's start, so holds are
 	// measured between ticks however long reading the data takes.
 	now := time.Now()
@@ -171,48 +145,46 @@ func (e *Engine) evaluateOnce(ctx context.Context) {
 	}
 
 	for _, rule := range rules {
-		e.evaluateRule(rule, envs, now)
+		e.evaluateRule(rule, programs[rule.ID], envs, now)
 	}
 }
 
 // evaluateRule runs one rule's transitions under the read lock, so a rule
 // disabled meanwhile is either skipped or cleaned up after them.
-func (e *Engine) evaluateRule(rule Rule, envs map[string]Env, now time.Time) {
+func (e *Engine) evaluateRule(rule Rule, prog Program, envs *evaluationEnvs, now time.Time) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	prog, ok := e.programs[rule.ID]
-	if !ok {
+	if prog == nil || e.programs[rule.ID] != prog {
 		// Stopped, or compilation already logged the error.
 		return
 	}
-	for _, svc := range e.resolveServices(rule, envs) {
-		env := envs[svc]
+	targets, err := e.resolveTargets(rule, envs.services)
+	if err != nil {
+		slog.Error("alert: read open targets", "rule", rule.ID, "err", err)
+		return
+	}
+	for _, target := range targets {
+		env, _ := envs.environment(target)
 		triggered, evalErr := SafeEval(prog, env)
 		if evalErr != nil {
-			slog.Warn("alert: eval error", "rule", rule.ID, "service", svc, "err", evalErr)
+			slog.Warn("alert: eval error", "rule", rule.ID, "service", target.service, "namespace", target.namespace, "err", evalErr)
 			triggered = false
 		}
-		e.transition(rule, svc, triggered, env, now)
+		e.transition(rule, triggered, env, now)
 	}
 }
 
-// compileRules compiles any listed rules that have not yet been compiled and
-// were not stopped since. A stopped rule this tick no longer lists is
-// forgotten: later ticks never see it.
-func (e *Engine) compileRules(rules []Rule) {
+// Capture each rule and its program together. Edits invalidate the captured
+// program while DuckDB is reading the environments for this tick.
+func (e *Engine) tickRules() ([]Rule, map[string]Program, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	listed := make(map[string]bool, len(rules))
-	for _, r := range rules {
-		listed[r.ID] = true
-	}
-	for id := range e.stopped {
-		if !listed[id] {
-			delete(e.stopped, id)
-		}
+	rules, err := e.store.ListEnabledRules()
+	if err != nil {
+		return nil, nil, err
 	}
 	for _, r := range rules {
-		if _, ok := e.programs[r.ID]; ok || e.stopped[r.ID] {
+		if _, ok := e.programs[r.ID]; ok {
 			continue
 		}
 		prog, err := CompileExpression(r.Expression)
@@ -222,39 +194,74 @@ func (e *Engine) compileRules(rules []Rule) {
 		}
 		e.programs[r.ID] = prog
 	}
+	return rules, maps.Clone(e.programs), nil
 }
 
-// resolveServices returns the sorted list of services to evaluate for a rule.
-// '*' matches all services present in envs; a specific name targets just that one.
-func (e *Engine) resolveServices(rule Rule, envs map[string]Env) []string {
-	if rule.Service == "" || rule.Service == "*" {
-		svcs := make([]string, 0, len(envs))
-		for svc := range envs {
-			svcs = append(svcs, svc)
+type serviceTarget struct{ namespace, service string }
+
+// Every target in an evaluation shares one detector snapshot, including silent targets.
+type evaluationEnvs struct {
+	services    map[serviceTarget]Env
+	healthScore float64
+}
+
+func (envs *evaluationEnvs) environment(t serviceTarget) (Env, bool) {
+	env, seen := envs.services[t]
+	env.HealthScore = envs.healthScore
+	env.Namespace, env.Service = t.namespace, t.service
+	return env, seen
+}
+
+func (r Rule) matches(t serviceTarget) bool {
+	return (r.Namespace == "" || r.Namespace == t.namespace) &&
+		(r.Service == "" || r.Service == "*" || r.Service == t.service)
+}
+
+// Explicit targets exist even before the first sample. Wildcards discover
+// targets from current telemetry and retain them while an episode is open.
+func (e *Engine) resolveTargets(rule Rule, envs map[serviceTarget]Env) ([]serviceTarget, error) {
+	rule.Namespace = ruleNamespace(rule.Namespace)
+	if rule.Namespace != "" && rule.Service != "" && rule.Service != "*" {
+		return []serviceTarget{{rule.Namespace, rule.Service}}, nil
+	}
+	targets := make(map[serviceTarget]struct{})
+	for target := range envs {
+		if rule.matches(target) {
+			targets[target] = struct{}{}
 		}
-		sort.Strings(svcs)
-		return svcs
 	}
-	if _, ok := envs[rule.Service]; ok {
-		return []string{rule.Service}
+	if rule.ID != "" && e.store != nil {
+		open, err := e.store.q.ListOpenRuleAlerts(context.Background(), rule.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range open {
+			target := serviceTarget{a.Namespace, a.Service}
+			if rule.matches(target) {
+				targets[target] = struct{}{}
+			}
+		}
 	}
-	// Service not present in current envs; still evaluate with a zero env so
-	// the rule can fire if a static threshold is crossed (e.g. throughput == 0).
-	return []string{rule.Service}
+	result := slices.Collect(maps.Keys(targets))
+	slices.SortFunc(result, func(a, b serviceTarget) int {
+		return cmp.Or(cmp.Compare(a.namespace, b.namespace), cmp.Compare(a.service, b.service))
+	})
+	return result, nil
 }
 
 // holdSlack absorbs ticker delivery jitter, so a hold that ends on a tick
 // fires on that tick.
 const holdSlack = time.Second
 
-// transition implements the alert state machine for a (rule, service) pair at
+// transition implements the alert state machine for one rule, namespace and service at
 // the evaluation time now. created_at marks when the current pending or firing
 // episode began.
-func (e *Engine) transition(rule Rule, svc string, triggered bool, env Env, now time.Time) {
+func (e *Engine) transition(rule Rule, triggered bool, env Env, now time.Time) {
+	svc := env.Service
 	nowStr := now.Format(time.RFC3339)
 	began := formatStoredTime(now)
 
-	existing, err := e.store.GetAlert(rule.ID, svc)
+	existing, err := e.store.GetAlert(rule.ID, env.Namespace, svc)
 	noAlert := errors.Is(err, ErrNotFound)
 	if err != nil && !noAlert {
 		slog.Error("alert: get alert", "rule", rule.ID, "service", svc, "err", err)
@@ -266,6 +273,7 @@ func (e *Engine) transition(rule Rule, svc string, triggered bool, env Env, now 
 		// Immediately firing.
 		a := Alert{
 			RuleID:          rule.ID,
+			Namespace:       env.Namespace,
 			Service:         svc,
 			State:           "firing",
 			Value:           primaryValue(rule, env),
@@ -284,6 +292,7 @@ func (e *Engine) transition(rule Rule, svc string, triggered bool, env Env, now 
 		// Enter pending state; wait for the for-duration to elapse.
 		a := Alert{
 			RuleID:          rule.ID,
+			Namespace:       env.Namespace,
 			Service:         svc,
 			State:           "pending",
 			Value:           primaryValue(rule, env),
@@ -390,6 +399,7 @@ func (e *Engine) transition(rule Rule, svc string, triggered bool, env Env, now 
 		// A new episode gets its own row; the resolved one stays in history.
 		a := Alert{
 			RuleID:          rule.ID,
+			Namespace:       env.Namespace,
 			Service:         svc,
 			Value:           primaryValue(rule, env),
 			LastEvaluatedAt: nowStr,
@@ -429,6 +439,7 @@ func primaryValue(rule Rule, env Env) float64 {
 
 // TestResult is one service's dry run of a rule.
 type TestResult struct {
+	Namespace string `json:"namespace"`
 	Service   string `json:"service"`
 	Triggered bool   `json:"triggered"`
 	Error     string `json:"error,omitempty"`
@@ -451,10 +462,13 @@ func (e *Engine) Test(ctx context.Context, rule Rule) ([]TestResult, error) {
 		return nil, errCurrentData
 	}
 	results := []TestResult{}
-	for _, svc := range e.resolveServices(rule, envs) {
-		env, seen := envs[svc]
-		// A service without data is evaluated with zeros, as the engine does.
-		result := TestResult{Service: svc, NoData: !seen, Env: env}
+	targets, err := e.resolveTargets(rule, envs.services)
+	if err != nil {
+		return nil, err
+	}
+	for _, target := range targets {
+		env, seen := envs.environment(target)
+		result := TestResult{Namespace: target.namespace, Service: target.service, NoData: !seen, Env: env}
 		result.Triggered, err = SafeEval(prog, env)
 		if err != nil {
 			result.Error = err.Error()
@@ -508,28 +522,36 @@ const currentAlertWindow = `bucket >= (SELECT bucket FROM latest) - INTERVAL '5 
 const previousAlertWindow = `bucket >= (SELECT bucket FROM latest) - INTERVAL '10 minutes' AND bucket < (SELECT bucket FROM latest) - INTERVAL '5 minutes'`
 
 var envSQL = `WITH latest AS (
-   SELECT max(bucket) AS bucket FROM service_rollup WHERE service<>'' AND bucket<=now()::TIMESTAMP_NS
-  ), current_spans AS (` + rollupsql.ServiceWindow(currentAlertWindow, "") + `),
-  current_services AS (SELECT service,coalesce(sum(log_count),0)::DOUBLE AS log_count FROM service_rollup
-   WHERE service<>'' AND ` + currentAlertWindow + ` GROUP BY service),
-  current AS (SELECT service,coalesce(error_rate,0) AS error_rate,coalesce(p50,0) AS p50,
+   -- Prefer the current minute when it has data. Otherwise use the last
+   -- complete minute, including when every namespace has gone silent.
+   SELECT greatest(max(bucket), date_trunc('minute',now()::TIMESTAMP_NS) - INTERVAL '1 minute') AS bucket
+   FROM service_rollup WHERE service <> '' AND bucket >= date_trunc('minute',now()::TIMESTAMP_NS)
+     AND bucket <= now()::TIMESTAMP_NS
+  ), current_spans AS (` + rollupsql.NamespaceServiceWindow(currentAlertWindow, "") + `),
+  current_services AS (SELECT namespace,service,coalesce(sum(log_count),0)::DOUBLE AS log_count FROM service_rollup
+   WHERE service<>'' AND ` + currentAlertWindow + ` GROUP BY namespace,service),
+  current AS (SELECT namespace,service,coalesce(error_rate,0) AS error_rate,coalesce(p50,0) AS p50,
    coalesce(p95,0) AS p95,coalesce(spans,0)::DOUBLE AS throughput,log_count
-   FROM current_services LEFT JOIN current_spans USING(service)),
-  previous AS (` + rollupsql.ServiceWindow(previousAlertWindow, "") + `)
-  SELECT c.service,c.error_rate,c.p50,c.p95,c.throughput,c.log_count,
+   FROM current_services LEFT JOIN current_spans USING(namespace,service)),
+  previous AS (` + rollupsql.NamespaceServiceWindow(previousAlertWindow, "") + `)
+  SELECT c.namespace,c.service,c.error_rate,c.p50,c.p95,c.throughput,c.log_count,
    coalesce((c.error_rate-p.error_rate)/nullif(p.error_rate,0)*100,0),
    coalesce((c.p95-p.p95)/nullif(p.p95,0)*100,0),
    coalesce((c.throughput-p.spans)/nullif(p.spans,0)*100,0)
-  FROM current c LEFT JOIN previous p USING(service)`
+  FROM current c LEFT JOIN previous p USING(namespace,service)`
 
-// buildEnvs returns Env keyed by service name. If envOverride is set it
-// is returned directly (for tests). Otherwise DuckDB is queried.
-func (e *Engine) buildEnvs(ctx context.Context) map[string]Env {
-	if e.envOverride != nil {
-		return e.envOverride
+// buildEnvs captures instance health and the per-target rollups for one evaluation.
+func (e *Engine) buildEnvs(ctx context.Context) *evaluationEnvs {
+	var snapshot *intelligence.Snapshot
+	if e.getSnapshot != nil {
+		snapshot = e.getSnapshot()
 	}
-	if e.duck == nil {
-		return map[string]Env{}
+	envs := &evaluationEnvs{services: e.envOverride}
+	if snapshot != nil {
+		envs.healthScore = snapshot.HealthScore
+	}
+	if e.envOverride != nil || e.duck == nil {
+		return envs
 	}
 
 	// A fixed statement over the rollup cache: the typed read path, not the
@@ -543,31 +565,28 @@ func (e *Engine) buildEnvs(ctx context.Context) map[string]Env {
 	}
 	defer rows.Close()
 
-	// Collect health score and z-scores from the detector snapshot.
-	var healthScore float64
-	zScores := map[string]float64{}
-	if e.detector != nil {
-		if snap := e.detector.LatestSnapshot(); snap != nil {
-			healthScore = snap.HealthScore
-			for _, a := range snap.Anomalies {
-				// Use the max absolute z-score across all anomalies per service.
-				if existing, ok := zScores[a.ServiceName]; !ok || abs(a.ZScore) > abs(existing) {
-					zScores[a.ServiceName] = a.ZScore
-				}
+	zScores := map[serviceTarget]float64{}
+	if snapshot != nil {
+		for _, a := range snapshot.Anomalies {
+			// Use the max absolute z-score across all anomalies per service.
+			target := serviceTarget{a.Namespace, a.ServiceName}
+			if existing, ok := zScores[target]; !ok || abs(a.ZScore) > abs(existing) {
+				zScores[target] = a.ZScore
 			}
 		}
 	}
 
-	envs := map[string]Env{}
+	envs.services = make(map[serviceTarget]Env)
 	for rows.Next() {
-		env := Env{HealthScore: healthScore}
-		if err := rows.Scan(&env.Service, &env.ErrorRate, &env.P50, &env.P95, &env.Throughput, &env.LogCount,
+		var env Env
+		if err := rows.Scan(&env.Namespace, &env.Service, &env.ErrorRate, &env.P50, &env.P95, &env.Throughput, &env.LogCount,
 			&env.ErrorRateDelta, &env.P95Delta, &env.ThroughputDelta); err != nil {
 			slog.Error("alert: buildEnvs scan failed", "err", err)
 			return nil
 		}
-		env.ZScore = zScores[env.Service]
-		envs[env.Service] = env
+		target := serviceTarget{env.Namespace, env.Service}
+		env.ZScore = zScores[target]
+		envs.services[target] = env
 	}
 	if err := rows.Err(); err != nil {
 		slog.Error("alert: buildEnvs query failed", "err", err)
@@ -607,19 +626,6 @@ func abs(f float64) float64 {
 		return -f
 	}
 	return f
-}
-
-// RecompileRule compiles an expression and replaces the rule used on future evaluation ticks.
-func (e *Engine) RecompileRule(ruleID, expression string) error {
-	prog, err := CompileExpression(expression)
-	if err != nil {
-		return err
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.programs[ruleID] = prog
-	delete(e.stopped, ruleID)
-	return nil
 }
 
 // storedTimeLayout is RFC 3339 in UTC with all nine fraction digits, so

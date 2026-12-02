@@ -152,7 +152,7 @@ func TestAlertRuleDisableResolvesFiringAlerts(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("disable = %d %s", rec.Code, rec.Body)
 	}
-	a, err := store.GetAlert(rule.ID, "checkout")
+	a, err := store.GetAlert(rule.ID, "", "checkout")
 	if err != nil {
 		t.Fatalf("firing alert was deleted: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestAlertRuleDisableResolvesFiringAlerts(t *testing.T) {
 	}
 }
 
-func TestAlertCollectionsPreserveItemsAndFilters(t *testing.T) {
+func TestAlertCollectionsFilterEpisodesByNamespaceServiceRuleAndState(t *testing.T) {
 	s := newTestAuthServer(t)
 	store := alert.NewStore(s.db.DB)
 	RegisterAlertRoutes(s.e, store, nil)
@@ -195,11 +195,18 @@ func TestAlertCollectionsPreserveItemsAndFilters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item, err := store.UpsertAlert(alert.Alert{RuleID: rule.ID, Service: "checkout", State: "firing", CreatedAt: "2026-10-01T12:00:00Z"})
+	item, err := store.UpsertAlert(alert.Alert{RuleID: rule.ID, Namespace: "acme", Service: "checkout", State: "firing", CreatedAt: "2026-10-01T12:00:00Z"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	read("/api/alerting/rules", "rules", []alert.Rule{rule})
 	read("/api/alerting/alerts?state=firing&service=checkout&rule_id="+rule.ID, "alerts", []alert.Alert{item})
+	other, err := store.UpsertAlert(alert.Alert{RuleID: rule.ID, Namespace: "globex", Service: "checkout", State: "firing", CreatedAt: "2026-10-01T12:01:00Z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read("/api/alerting/alerts?namespace=*", "alerts", []alert.Alert{other, item})
+	read("/api/alerting/alerts?namespace=%20acme%20", "alerts", []alert.Alert{item})
+	read("/api/alerting/alerts?namespace=acme&service=checkout&rule_id="+rule.ID+"&state=firing", "alerts", []alert.Alert{item})
 	read("/api/alerting/alerts?service=missing", "alerts", []alert.Alert{})
 }

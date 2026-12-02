@@ -215,7 +215,7 @@ func TestDetectorKeepsUnpublishedFindingsWhenWatermarkAdvances(t *testing.T) {
 	if d.evaluation == nil || len(d.evaluation.findings) != 3 {
 		t.Fatalf("missing successful anomaly evaluation: %+v", d.evaluation)
 	}
-	want := detectorAnnotations(Snapshot{Anomalies: d.evaluation.findings}, d.duck.DefaultNamespace())
+	want := detectorAnnotations(Snapshot{Anomalies: d.evaluation.findings})
 
 	// Replace the failed-publication evaluation with a healthy, later window
 	// while patterns still fail, then recover at that new watermark.

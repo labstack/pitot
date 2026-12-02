@@ -3,7 +3,7 @@ import { Box,  Autocomplete, Button, Group, Menu, Modal, NumberInput, Stack, Swi
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useDiscard } from "../dashboards/discard";
-import { emailOptionsKey, getEmailOptions, servicesQuery, type Rule, type RuleDraft } from "./api";
+import { emailOptionsKey, getEmailOptions, schemaQuery, type Rule, type RuleDraft } from "./api";
 import { percentMistake } from "./values";
 
 /** Starters for the documented variables (site docs: reference/alert-expressions). */
@@ -67,10 +67,11 @@ export function RuleForm({ rule, onClose, onSave }: { rule?: Rule; onClose(): vo
   // Like the server, check recipients only when they change, so a rule stays editable after SMTP is removed.
   const recipients = recipientsChanged ? recipientsProblem(draft.email_recipients ?? [], email.data?.max_recipients ?? 10) : undefined;
   const ready = draft.name.trim() !== "" && draft.expression.trim() !== "" && !headers && !recipients;
-  // A misspelled service saves, but would never fire; say so without blocking.
-  const services = useQuery({ ...servicesQuery, staleTime: 60_000, retry: false });
+  const namespace = draft.namespace?.trim() || "";
+  const catalog = useQuery({ ...schemaQuery(), staleTime: 60_000, retry: false });
+  const services = useQuery({ ...schemaQuery(namespace === "*" ? "" : namespace), staleTime: 60_000, retry: false });
   const service = draft.service?.trim() ?? "";
-  const unseen = service !== "" && services.data !== undefined && !services.data.includes(service);
+  const unseen = service !== "" && service !== "*" && services.data !== undefined && !services.data.services.includes(service);
   const mistake = percentMistake(draft.expression);
   const seconds = (label: string, key: "for_seconds" | "cooldown_s" | "repeat_interval_s", description: string) =>
     <NumberInput label={label} description={description} min={0} step={30} value={draft[key]} onChange={value => set({ [key]: typeof value === "number" ? value : 0 })} />;
@@ -87,7 +88,8 @@ export function RuleForm({ rule, onClose, onSave }: { rule?: Rule; onClose(): vo
     <Stack gap="sm">
       <TextInput label="Name" required value={draft.name} onChange={event => set({ name: event.currentTarget.value })} data-autofocus />
       <TextInput label="Description" value={draft.description ?? ""} onChange={event => set({ description: event.currentTarget.value })} />
-      <Autocomplete label="Service" description="Leave empty to evaluate every service." data={services.data ?? []} value={draft.service ?? ""} onChange={value => set({ service: value })} />
+      <Autocomplete label="Namespace" placeholder="All namespaces (*)" data={catalog.data?.namespaces ?? []} value={draft.namespace ?? ""} onChange={namespace => set({ namespace })} />
+      <Autocomplete label="Service" description="Leave empty to evaluate every service." data={services.data?.services ?? []} value={draft.service ?? ""} onChange={value => set({ service: value })} />
       {unseen && <Text size="xs" c="warn" mt={-8} role="status">No telemetry from {service} in the last hour. Check the name; the rule still saves.</Text>}
       <Stack gap={4}>
         <Group justify="space-between" align="flex-end">

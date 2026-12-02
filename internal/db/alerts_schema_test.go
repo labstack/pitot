@@ -107,3 +107,52 @@ func TestAlertEpisodesMigration(t *testing.T) {
 		t.Fatal("stored a second open alert")
 	}
 }
+
+func TestNamespaceMigrationRetiresLegacyEpisodesRegardlessOfRuleScope(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	migrations, err := fs.Sub(migrationsFS, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations, goose.WithDisableGlobalRegistry(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 20261109120000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO alert_rules (id,name,expression,namespace) VALUES ('scoped','Scoped','true',' acme '),('all','All','true',char(9)||'*'||char(8195));
+ INSERT INTO alerts (id,rule_id,service,state,resolved_at) VALUES
+ ('known','scoped','api','firing',NULL),('combined','all','api','firing',NULL),
+ ('scoped-hold','scoped','worker','pending',NULL),('hold','all','worker','pending',NULL),
+ ('history','scoped','api','resolved','2026-11-01T00:00:00Z');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"scoped": "acme", "all": ""} {
+		var namespace string
+		if err := db.QueryRow("SELECT namespace FROM alert_rules WHERE id=?", id).Scan(&namespace); err != nil || namespace != want {
+			t.Fatalf("rule %s namespace = %q, want %q: %v", id, namespace, want, err)
+		}
+	}
+	for _, id := range []string{"known", "combined", "history"} {
+		var namespace, state, resolved string
+		if err := db.QueryRow("SELECT namespace,state,resolved_at FROM alerts WHERE id=?", id).Scan(&namespace, &state, &resolved); err != nil || namespace != "" || state != "resolved" || resolved == "" {
+			t.Fatalf("episode %s = %q %q %q, %v", id, namespace, state, resolved, err)
+		}
+		if id == "history" && resolved != "2026-11-01T00:00:00Z" {
+			t.Fatalf("previously resolved episode changed timestamp to %q", resolved)
+		}
+	}
+	var count int
+	if err := db.QueryRow("SELECT count(*) FROM alerts WHERE id IN ('scoped-hold', 'hold')").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("legacy pending episodes remaining=%d, %v", count, err)
+	}
+}

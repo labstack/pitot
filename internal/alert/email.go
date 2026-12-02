@@ -124,14 +124,14 @@ func (e *Engine) saveAlert(rule Rule, a Alert, event string) (Alert, error) {
 		return e.store.UpsertAlert(a)
 	}
 	now := e.clock()
-	return e.store.UpsertAlertWithEmail(a, recipients, emailContent{
-		Rule:        rule.Name,
-		Description: rule.Description,
-		Service:     a.Service,
-		Event:       event,
-		Value:       a.Value,
-		Time:        now,
-	}, now)
+	return e.store.upsertAlertWithEmail(a, recipients, newEmailContent(rule, a, event, now), now)
+}
+
+func newEmailContent(rule Rule, a Alert, event string, now time.Time) emailContent {
+	return emailContent{
+		Rule: rule.Name, Description: rule.Description, Namespace: a.Namespace, Service: a.Service,
+		Event: event, Value: a.Value, Time: now,
+	}
 }
 
 func (e *Engine) clock() time.Time {
@@ -145,24 +145,17 @@ func (e *Engine) clock() time.Time {
 type emailContent struct {
 	Rule        string    `json:"rule"`
 	Description string    `json:"description,omitempty"`
+	Namespace   string    `json:"namespace,omitempty"`
 	Service     string    `json:"service"`
 	Event       string    `json:"event"`
 	Value       float64   `json:"value"`
 	Time        time.Time `json:"time"`
 }
 
-// UpsertAlertWithEmail saves an alert and queues one delivery per recipient,
+// upsertAlertWithEmail saves an alert and queues one delivery per recipient,
 // atomically.
-func (s *Store) UpsertAlertWithEmail(a Alert, recipients []string, content emailContent, now time.Time) (Alert, error) {
+func (s *Store) upsertAlertWithEmail(a Alert, recipients []string, content emailContent, now time.Time) (Alert, error) {
 	ctx := context.Background()
-	payload, err := json.Marshal(content)
-	if err != nil {
-		return Alert{}, fmt.Errorf("store: encode email: %w", err)
-	}
-	notificationID, err := newID()
-	if err != nil {
-		return Alert{}, err
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Alert{}, fmt.Errorf("store: begin: %w", err)
@@ -173,11 +166,29 @@ func (s *Store) UpsertAlertWithEmail(a Alert, recipients []string, content email
 	if err != nil {
 		return Alert{}, err
 	}
+	if err := queueAlertEmail(ctx, q, saved, recipients, content, now); err != nil {
+		return Alert{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Alert{}, fmt.Errorf("store: commit: %w", err)
+	}
+	return saved, nil
+}
+
+func queueAlertEmail(ctx context.Context, q *generated.Queries, saved Alert, recipients []string, content emailContent, now time.Time) error {
+	payload, err := json.Marshal(content)
+	if err != nil {
+		return fmt.Errorf("store: encode email: %w", err)
+	}
+	notificationID, err := newID()
+	if err != nil {
+		return err
+	}
 	at := formatStoredTime(now)
 	for _, recipient := range recipients {
 		id, err := newID()
 		if err != nil {
-			return Alert{}, err
+			return err
 		}
 		if err := q.InsertAlertEmailDelivery(ctx, generated.InsertAlertEmailDeliveryParams{
 			ID:             id,
@@ -189,13 +200,10 @@ func (s *Store) UpsertAlertWithEmail(a Alert, recipients []string, content email
 			NextAttemptAt:  at,
 			CreatedAt:      at,
 		}); err != nil {
-			return Alert{}, fmt.Errorf("store: queue email: %w", err)
+			return fmt.Errorf("store: queue email: %w", err)
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return Alert{}, fmt.Errorf("store: commit: %w", err)
-	}
-	return saved, nil
+	return nil
 }
 
 func encodeRecipients(recipients []string) sql.NullString {
@@ -418,6 +426,7 @@ func (e *Engine) deliverEmail(ctx context.Context, row generated.AlertEmailDeliv
 		To:          row.Recipient,
 		Rule:        content.Rule,
 		Description: content.Description,
+		Namespace:   content.Namespace,
 		Service:     content.Service,
 		Event:       content.Event,
 		Value:       content.Value,

@@ -43,7 +43,7 @@ func (h *alertHandler) ListAlerts(c *echo.Context) error {
 	service := c.QueryParam("service")
 	ruleID := c.QueryParam("rule_id")
 
-	alerts, err := h.store.ListAlerts(state, service, ruleID)
+	alerts, err := h.store.ListAlerts(state, c.QueryParam("namespace"), service, ruleID)
 	if err != nil {
 		slog.Error("list alerts failed", "err", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list alerts")
@@ -148,13 +148,6 @@ func (h *alertHandler) CreateRule(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create rule")
 	}
 
-	// Compile in the engine so it starts evaluating immediately
-	if h.engine != nil {
-		if err := h.engine.RecompileRule(created.ID, created.Expression); err != nil {
-			slog.Error("alert rule created but failed to compile in engine", "rule", created.ID, "err", err)
-		}
-	}
-
 	return c.JSON(201, h.engine.WithEmailState(created))
 }
 
@@ -185,23 +178,17 @@ func (h *alertHandler) ReplaceRule(c *echo.Context) error {
 		}
 	}
 
-	updated, err := h.store.ReplaceRule(req)
+	replace := h.store.ReplaceRule
+	if h.engine != nil {
+		replace = h.engine.ReplaceRule
+	}
+	updated, err := replace(req)
 	if err != nil {
 		if errors.Is(err, alert.ErrNotFound) {
 			return echo.NewHTTPError(http.StatusNotFound, "rule not found")
 		}
 		slog.Error("update rule failed", "id", id, "err", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update rule")
-	}
-
-	if h.engine != nil {
-		if updated.Enabled {
-			if err := h.engine.RecompileRule(updated.ID, updated.Expression); err != nil {
-				slog.Error("alert rule updated but failed to compile in engine", "rule", updated.ID, "err", err)
-			}
-		} else {
-			h.engine.DisableRule(updated)
-		}
 	}
 
 	return c.JSON(200, h.engine.WithEmailState(updated))

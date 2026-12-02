@@ -25,6 +25,7 @@ type AlertMail struct {
 	To          string
 	Rule        string
 	Description string
+	Namespace   string
 	Service     string
 	Event       string
 	Value       float64
@@ -118,6 +119,7 @@ type alertMailData struct {
 	Label       string
 	Rule        string
 	Description string
+	Namespace   string
 	Service     string
 	Value       string
 	Time        string
@@ -142,16 +144,24 @@ func renderAlertMail(alert AlertMail) (subject, text, html string, err error) {
 		Label:       alertEventLabel(alert.Event),
 		Rule:        singleLine(alert.Rule, maxAlertNameLength),
 		Description: singleLine(alert.Description, maxAlertDescriptionLength),
+		Namespace:   singleLine(alert.Namespace, maxAlertNameLength),
 		Service:     singleLine(alert.Service, maxAlertNameLength),
 		Value:       strconv.FormatFloat(alert.Value, 'g', 6, 64),
 		Time:        alert.Time.UTC().Format(time.RFC1123),
 		LimitNotice: singleLine(alert.LimitNotice, maxAlertDescriptionLength),
 	}
-	subject = fmt.Sprintf("[Pitot] %s: %s on %s", data.Label, data.Rule, data.Service)
+	target := data.Service
+	if data.Namespace != "" {
+		target = data.Namespace + "/" + data.Service
+	}
+	subject = fmt.Sprintf("[Pitot] %s: %s on %s", data.Label, data.Rule, target)
 	data.Preheader = subject
 
 	var body strings.Builder
 	fmt.Fprintf(&body, "%s\n\nRule: %s\nService: %s\nValue: %s\nTime: %s\n", data.Label, data.Rule, data.Service, data.Value, data.Time)
+	if data.Namespace != "" {
+		fmt.Fprintf(&body, "Namespace: %s\n", data.Namespace)
+	}
 	if data.Description != "" {
 		fmt.Fprintf(&body, "Description: %s\n", data.Description)
 	}
@@ -169,7 +179,7 @@ func renderAlertMail(alert AlertMail) (subject, text, html string, err error) {
 var alertMailTemplate = template.Must(template.New("alert-email").Parse(mailShellStart + `
 <p style="margin:0 0 8px;color:#087f5b;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase">{{.Label}}</p>
 <h1 style="margin:0;color:#1f2923;font-size:26px;font-weight:650;line-height:1.2;letter-spacing:-.02em">{{.Rule}}</h1>
-<p style="margin:16px 0 0;color:#66736c;font-size:16px;line-height:1.6">Service: {{.Service}}<br>Value: {{.Value}}<br>Time: {{.Time}}</p>
+<p style="margin:16px 0 0;color:#66736c;font-size:16px;line-height:1.6">{{if .Namespace}}Namespace: {{.Namespace}}<br>{{end}}Service: {{.Service}}<br>Value: {{.Value}}<br>Time: {{.Time}}</p>
 {{if .Description}}<p style="margin:16px 0 0;color:#66736c;font-size:16px;line-height:1.6">{{.Description}}</p>{{end}}
 {{if .LimitNotice}}<p style="margin:16px 0 0;color:#66736c;font-size:14px;line-height:1.6">{{.LimitNotice}}</p>{{end}}
 ` + mailShellEnd))

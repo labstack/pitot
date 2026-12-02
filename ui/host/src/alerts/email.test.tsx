@@ -60,7 +60,7 @@ describe("alert rule email", () => {
     const { ui, wait, input, openNew } = await render();
     await openNew();
     await wait(() => expect(field(ui).disabled).toBe(false));
-    await input(/^Name/, "Errors");
+    await input(/^Name\b/, "Errors");
     await input(/^Expression/, "error_rate > 0.05");
     await input(/^Email recipients/, "a@example.com, b@example.com");
     await act(async () => { fireEvent.click(ui.getByRole("button", { name: "Create rule" })); });
@@ -77,7 +77,7 @@ describe("alert rule email", () => {
     const { ui, wait, input, openNew } = await render();
     await openNew();
     await wait(() => expect(field(ui).disabled).toBe(false));
-    await input(/^Name/, "Errors");
+    await input(/^Name\b/, "Errors");
     await input(/^Expression/, "true");
     await input(/^Email recipients/, value);
     await wait(() => ui.getByText(message));

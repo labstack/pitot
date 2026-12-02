@@ -446,7 +446,7 @@ func (e *Executor) lowCardinality(ctx context.Context, sig *signal, start, end t
 	for column, opts := range out {
 		sortOptions(opts)
 		limit := 12
-		if column == "service" {
+		if column == "service" || column == "namespace" {
 			limit = 200
 		}
 		out[column] = opts[:min(len(opts), limit)]

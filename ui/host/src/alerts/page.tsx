@@ -18,11 +18,19 @@ const when = (value?: string) => value ? exactTimestamp(value) : "—";
 /** The rollup variables a rule reads, as the PitotQL source and measure that chart them. */
 const charts: Record<string, string> = { error_rate: "spans | error_rate()", p95: "spans | p95(duration)", throughput: "spans | count()", log_count: "logs | count()" };
 
-/** A PitotQL time series of what the rule watches, named by the first variable it reads. */
-function ruleQuery(rule: Pick<Rule, "service" | "expression">): string {
+/** A PitotQL query for what the rule watches, named by the first variable it reads. */
+function ruleQuery(rule: Pick<Rule, "namespace" | "service" | "expression">): string {
   const watched = variables(rule.expression).map(name => name.replace(/_delta$/, "")).find(name => name in charts) ?? "throughput";
   const [source, measure] = charts[watched].split(" | ");
-  return rule.service ? `${source} where service:"${rule.service.replaceAll("\"", "\"\"")}" | ${measure} every auto` : `${source} | ${measure} by service every auto`;
+  const filters: string[] = [], groups: string[] = [];
+  for (const field of ["namespace", "service"] as const) {
+    const value = rule[field];
+    if (value && value !== "*") filters.push(`${field}:"${value.replaceAll('"', '""')}"`);
+    else groups.push(field);
+  }
+  // Timeseries accept one grouping field. Keep both wildcard dimensions in an unbucketed query.
+  const bucket = groups.length > 1 ? "" : " every auto";
+  return `${source}${filters.length ? " where " + filters.join(" ") : ""} | ${measure}${groups.length ? " by " + groups.join(", ") : ""}${bucket}`;
 }
 
 /** Rules read per-service rollups with error_rate from 0 to 1; Explore reads raw telemetry and shows percent. */
@@ -81,20 +89,21 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
     <Stack gap="xs">
       <Title order={2} fz={18}>Rules</Title>
       {rules.data && rules.data.length > 0 && <Text size="xs" c="dimmed">{exploreNote}</Text>}
-      {rules.isLoading ? <DataState state="loading" loadingLabel="Loading alert rules" skeleton={<LoadingSkeleton shape="table" columns={7} rows={4} />} /> : rules.error ? <DataState state="error" error={{ message: `Rules could not be loaded: ${rules.error.message}`, onRetry: () => void rules.refetch() }} />
+      {rules.isLoading ? <DataState state="loading" loadingLabel="Loading alert rules" skeleton={<LoadingSkeleton shape="table" columns={8} rows={4} />} /> : rules.error ? <DataState state="error" error={{ message: `Rules could not be loaded: ${rules.error.message}`, onRetry: () => void rules.refetch() }} />
         : rules.data?.length === 0 ? <DataState state="empty" empty={{title: "No rules yet", description: canManage ? "Create a rule to get notified when a service misbehaves." : "An operator or admin can create rules.", action: canManage && <Button onClick={event => { opener.remember(event.currentTarget); setEditing({}); }}>New rule</Button>}} />
         : <Table.ScrollContainer minWidth={760}><Table verticalSpacing="sm">
-          <Table.Thead><Table.Tr><Table.Th>Rule</Table.Th><Table.Th>Service</Table.Th><Table.Th>Expression</Table.Th><Table.Th>State</Table.Th><Table.Th>Last fired</Table.Th><Table.Th>Enabled</Table.Th><Table.Th w={48}><Text size="xs" c="dimmed">Actions</Text></Table.Th></Table.Tr></Table.Thead>
+          <Table.Thead><Table.Tr><Table.Th>Rule</Table.Th><Table.Th>Namespace</Table.Th><Table.Th>Service</Table.Th><Table.Th>Expression</Table.Th><Table.Th>State</Table.Th><Table.Th>Last fired</Table.Th><Table.Th>Enabled</Table.Th><Table.Th w={48}><Text size="xs" c="dimmed">Actions</Text></Table.Th></Table.Tr></Table.Thead>
           <Table.Tbody>{rules.data?.map(rule => {
             const now = active(rule);
             return <Table.Tr key={rule.id}>
               <Table.Td><Text size="sm" fw={500}>{rule.name}</Text>{rule.description && <Text size="xs" c="dimmed">{rule.description}</Text>}
                 {rule.email_status && emailIssues[rule.email_status] && <Group gap={6} mt={4} role="status"><StatusBadge tone={emailIssues[rule.email_status].tone}>{emailIssues[rule.email_status].label}</StatusBadge>{rule.email_status_detail && <Text size="xs" c="dimmed">{rule.email_status_detail}</Text>}</Group>}</Table.Td>
-              <Table.Td><Text size="sm">{rule.service || "All services"}</Text></Table.Td>
+              <Table.Td><Text size="sm">{rule.namespace || "All namespaces"}</Text></Table.Td>
+              <Table.Td><Text size="sm">{rule.service && rule.service !== "*" ? rule.service : "All services"}</Text></Table.Td>
               <Table.Td><Text size="xs" ff="monospace">{rule.expression}</Text>
                 <Button size="compact-xs" variant="subtle" px={0} onClick={() => onExplore(ruleQuery(rule))}>Open in Explore</Button></Table.Td>
               <Table.Td>{!rule.enabled ? <StatusBadge tone="neutral">Disabled</StatusBadge> : !alerts.isSuccess ? <StatusBadge tone="neutral">Unknown</StatusBadge>
-                : now.length > 0 ? <Group gap={4}>{now.map(a => <StatusBadge key={a.id} tone={stateTone[a.state] ?? "neutral"}>{a.state.charAt(0).toUpperCase() + a.state.slice(1)} · {a.service}</StatusBadge>)}</Group> : <StatusBadge tone="success">Ok</StatusBadge>}</Table.Td>
+                : now.length > 0 ? <Group gap={4}>{now.map(a => <StatusBadge key={a.id} tone={stateTone[a.state] ?? "neutral"}>{a.state.charAt(0).toUpperCase() + a.state.slice(1)} · {a.namespace && `${a.namespace}/`}{a.service}</StatusBadge>)}</Group> : <StatusBadge tone="success">Ok</StatusBadge>}</Table.Td>
               <Table.Td><Text size="sm" ff="monospace">{alerts.isSuccess ? when(lastFired(rule)) : "—"}</Text></Table.Td>
               <Table.Td><Switch aria-label={`Enable ${rule.name}`} checked={rule.enabled} disabled={!canManage || toggle.isPending} onChange={() => toggle.mutate(rule)} /></Table.Td>
               <Table.Td>{canManage && <Menu position="bottom-end"><Menu.Target><ActionIcon ref={node => { if (node) menus.current.set(rule.id, node); else menus.current.delete(rule.id); }} variant="subtle" color="gray" aria-label={`${rule.name} actions`}><DotsThree size={18} /></ActionIcon></Menu.Target>
@@ -111,13 +120,14 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
 
     <Stack gap="xs">
       <Title order={2} fz={18}>History</Title>
-      {alerts.isLoading ? <DataState state="loading" loadingLabel="Loading alert history" skeleton={<LoadingSkeleton shape="table" columns={7} rows={4} />} /> : alerts.error ? <Notice tone="danger">Alert history could not be loaded: {alerts.error.message}</Notice>
+      {alerts.isLoading ? <DataState state="loading" loadingLabel="Loading alert history" skeleton={<LoadingSkeleton shape="table" columns={8} rows={4} />} /> : alerts.error ? <Notice tone="danger">Alert history could not be loaded: {alerts.error.message}</Notice>
         : history.length === 0 ? <DataState state="empty" empty={{title: "Nothing has fired yet", description: "Alerts appear here when a rule fires."}} />
         : <Table.ScrollContainer minWidth={760} scrollAreaProps={{ viewportProps: { tabIndex: 0, role: "region", "aria-label": "Alert history" } }}><Table verticalSpacing="xs">
-          <Table.Thead><Table.Tr><Table.Th>State</Table.Th><Table.Th>Rule</Table.Th><Table.Th>Service</Table.Th><Table.Th ta="right">Value</Table.Th><Table.Th>Fired</Table.Th><Table.Th>Resolved</Table.Th><Table.Th>Delivery</Table.Th></Table.Tr></Table.Thead>
+          <Table.Thead><Table.Tr><Table.Th>State</Table.Th><Table.Th>Rule</Table.Th><Table.Th>Namespace</Table.Th><Table.Th>Service</Table.Th><Table.Th ta="right">Value</Table.Th><Table.Th>Fired</Table.Th><Table.Th>Resolved</Table.Th><Table.Th>Delivery</Table.Th></Table.Tr></Table.Thead>
           <Table.Tbody>{history.map(a => <Table.Tr key={a.id}>
             <Table.Td><StatusBadge tone={stateTone[a.state] ?? "neutral"}>{a.state.charAt(0).toUpperCase() + a.state.slice(1)}</StatusBadge></Table.Td>
             <Table.Td><Text size="sm">{byId.get(a.rule_id)?.name ?? a.rule_id}</Text></Table.Td>
+            <Table.Td><Text size="sm">{a.namespace || "—"}</Text></Table.Td>
             <Table.Td><Text size="sm">{a.service}</Text></Table.Td>
             <Table.Td ta="right"><Text size="sm" ff="monospace">{a.value === undefined ? "—" : formatValue(variables(byId.get(a.rule_id)?.expression ?? "")[0], a.value)}</Text></Table.Td>
             <Table.Td><Text size="sm" ff="monospace">{when(a.fired_at)}</Text></Table.Td>
@@ -135,14 +145,14 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
       {tested.error ? <Notice tone="danger">{tested.error}</Notice>
         : !tested.result ? <DataState state="loading" loadingLabel="Testing the rule" rows={3} />
         : !tested.result.results?.length ? <DataState state="empty" empty={{ title: "No services have data in the current window." }} />
-        : <Stack gap="xs">{tested.result.results.map(r => <Stack key={r.service} gap={2}>
+        : <Stack gap="xs">{tested.result.results.map(r => <Stack key={JSON.stringify([r.namespace, r.service])} gap={2}>
           <Group justify="space-between">
-            <Text size="sm">{r.service}</Text>
+            <Text size="sm">{r.namespace && `${r.namespace}/`}{r.service}</Text>
             {r.error ? <Text size="xs" c="bad">{r.error}</Text>
-              : r.no_data ? <StatusBadge tone="warning">No recent data</StatusBadge>
+              : r.no_data && !r.triggered ? <StatusBadge tone="warning">No recent data</StatusBadge>
               : <StatusBadge tone={r.triggered ? "danger" : "success"}>{r.triggered ? "Would fire" : "Quiet"}</StatusBadge>}
           </Group>
-          {r.no_data ? <Text size="xs" c="dimmed">This service has sent no telemetry recently. Check its name.</Text>
+          {r.no_data ? <Text size="xs" c="dimmed">This target has no recent telemetry. The rule evaluated its metrics as zero.</Text>
             : <Text size="xs" c="dimmed" ff="monospace">{variables(tested.rule.expression).filter(name => typeof r.env?.[name] === "number").map(name => `${name} ${formatValue(name, r.env![name] as number)}`).join(" · ")}</Text>}
         </Stack>)}</Stack>}
     </Modal>}

@@ -24,7 +24,7 @@ var webhookClient = &http.Client{
 	},
 }
 
-const defaultTemplate = `{"rule":"{{.Rule.Name}}","service":"{{.Alert.Service}}","state":"{{.Alert.State}}","event":"{{.Event}}","value":{{.Alert.Value}}}`
+const defaultTemplate = `{"rule":{{json .Rule.Name}},"namespace":{{json .Alert.Namespace}},"service":{{json .Alert.Service}},"state":{{json .Alert.State}},"event":{{json .Event}},"value":{{json .Alert.Value}}}`
 
 // RenderTemplate renders tmplStr against ctx using Go text/template.
 // If tmplStr is empty, the defaultTemplate is used.
@@ -32,7 +32,7 @@ func RenderTemplate(tmplStr string, ctx ActionContext) (string, error) {
 	if strings.TrimSpace(tmplStr) == "" {
 		tmplStr = defaultTemplate
 	}
-	t, err := template.New("webhook").Parse(tmplStr)
+	t, err := template.New("webhook").Funcs(template.FuncMap{"json": func(v any) (string, error) { b, err := json.Marshal(v); return string(b), err }}).Parse(tmplStr)
 	if err != nil {
 		return "", fmt.Errorf("webhook: parse template: %w", err)
 	}

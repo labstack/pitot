@@ -1,6 +1,7 @@
 package alert
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -39,11 +40,18 @@ func TestRenderTemplate_Basic(t *testing.T) {
 	}
 }
 
-func TestRenderTemplate_Empty(t *testing.T) {
+func TestDefaultWebhookEncodesTheEpisodeNamespace(t *testing.T) {
 	ctx := makeTestCtx("firing", "api")
+	ctx.Alert.Namespace = `acme"prod`
 	body, err := RenderTemplate("", ctx)
 	if err != nil {
 		t.Fatalf("RenderTemplate: %v", err)
+	}
+	var payload struct {
+		Namespace string `json:"namespace"`
+	}
+	if err := json.Unmarshal([]byte(body), &payload); err != nil || payload.Namespace != ctx.Alert.Namespace {
+		t.Fatalf("payload=%q err=%v", body, err)
 	}
 	if body == "" {
 		t.Fatal("RenderTemplate with empty template should use default, not return empty")

@@ -8,5 +8,5 @@ export type TelemetrySchema = {
   buckets?: string[];
 };
 
-type SchemaColumn = { name: string; type: string; description?: string; sql_type?: string };
+type SchemaColumn = { name: string; type: string; description?: string; sql_type?: string; values?: { value: string; count?: number }[] };
 type SchemaAttribute = { key: string; scope: string; type: string; count?: number };
