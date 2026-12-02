@@ -139,6 +139,7 @@
       "elapsed_ms": 0,
       "from_ms": 1791398700000,
       "to_ms": 1791402300000,
+      "fresh_to_ms": 1791402300000,
       "better": "lower"
     },
     {
@@ -182,6 +183,7 @@
       "elapsed_ms": 0,
       "from_ms": 1791398700000,
       "to_ms": 1791402300000,
+      "fresh_to_ms": 1791402300000,
       "better": "lower"
     },
     {
@@ -225,6 +227,7 @@
       "elapsed_ms": 0,
       "from_ms": 1791398700000,
       "to_ms": 1791402300000,
+      "fresh_to_ms": 1791402300000,
       "better": "higher"
     },
     {

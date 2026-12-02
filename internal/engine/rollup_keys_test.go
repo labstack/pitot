@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"math/rand/v2"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -38,7 +37,7 @@ func TestRollupsAcceptNULNamespace(t *testing.T) {
 		t.Fatalf("edge rollup: %v", err)
 	}
 	for _, ns := range []string{namespace, "shop"} {
-		requireRowCount(t, d.DB, "SELECT count(*) FROM service_rollup WHERE spans=1 AND namespace=?", ns, 2)
+		requireSnapshotCount(t, d, "SELECT count(*) FROM service_rollup WHERE spans=1 AND namespace=?", 2, ns)
 		requireRowCount(t, d.DB, "SELECT count(*) FROM edge_rollup WHERE caller='gateway' AND callee='checkout' AND calls=1 AND namespace=?", ns, 1)
 	}
 	for _, key := range []string{serviceRollupStateKey, edgeRollupStateKey} {
@@ -83,7 +82,7 @@ func TestCachedReadScopesAcceptNUL(t *testing.T) {
 
 // The raw span scan must only be probed: as a hash-join build side its memory
 // grows with every span in range rather than with the affected keys.
-func TestServiceRollupSpanScanIsNeverBuildSide(t *testing.T) {
+func TestEndpointRollupSpanScanIsNeverBuildSide(t *testing.T) {
 	for _, keys := range []int{1, 2, 40} {
 		t.Run(fmt.Sprint(keys, " keys"), func(t *testing.T) {
 			stride := 36
@@ -97,8 +96,8 @@ func TestServiceRollupSpanScanIsNeverBuildSide(t *testing.T) {
 			}
 			defer tx.Rollback()
 			plan := &planCapture{rollupSQL: tx}
-			lo, hi := time.Unix(0, 0).UTC(), time.Unix(1440*60, 0).UTC()
-			if _, err := insertServiceRollup(t.Context(), plan, lo, hi); err != nil {
+
+			if _, err := refreshFixtureDashboardRollups(t.Context(), plan); err != nil {
 				t.Fatal(err)
 			}
 			if len(plan.plans) != 1 {
@@ -242,78 +241,14 @@ func sparseServiceFixture(t *testing.T, rows, perMinute, services int, affected 
 		"COPY (SELECT * FROM span_fixture WHERE false) TO " + sqlLiteral(schema) + " (FORMAT PARQUET)",
 		"COPY span_fixture TO " + sqlLiteral(data) + " (FORMAT PARQUET)",
 		"CREATE OR REPLACE VIEW span_parquet AS SELECT * FROM read_parquet([" + sqlLiteral(schema) + "," + sqlLiteral(data) + "],union_by_name=false,hive_partitioning=false)",
-		"CREATE OR REPLACE VIEW spans AS SELECT * FROM span_parquet",
-		"CREATE TEMP TABLE service_pass_affected AS " + affected,
+		"CREATE OR REPLACE VIEW spans AS SELECT *,'/route' _a_http_route FROM span_parquet",
+		"CREATE TEMP TABLE service_pass_affected AS SELECT *,'endpoint' family FROM (" + affected + ")",
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
 		}
 	}
 	return db, dir
-}
-
-// The bound-key filter must produce exactly what the previous semi-join did,
-// including NULL and empty keys, NUL bytes, quotes and unspanned keys.
-func TestServiceRollupKeysMatchSemiJoin(t *testing.T) {
-	db := openTestDuck(t)
-	if err := CreateTables(db); err != nil {
-		t.Fatal(err)
-	}
-	if err := CreateViews(db); err != nil {
-		t.Fatal(err)
-	}
-	names := []string{"ns", "a\x00b", "o'k", "", "\x00"}
-	services := []string{"api", "db", "x\x00y", "it's"}
-	if _, err := db.Exec("SET threads=1; DROP VIEW spans"); err != nil {
-		t.Fatal(err)
-	}
-	for seed := range uint64(6) {
-		r := rand.New(rand.NewPCG(seed, 1))
-		if _, err := db.Exec(`CREATE OR REPLACE TABLE spans (namespace VARCHAR, service VARCHAR, start_time TIMESTAMPTZ_NS, kind VARCHAR, status VARCHAR, duration_ms DOUBLE)`); err != nil {
-			t.Fatal(err)
-		}
-		for range 400 + r.IntN(400) {
-			var ns, svc any = names[r.IntN(len(names))], services[r.IntN(len(services))]
-			if r.IntN(20) == 0 {
-				ns = nil
-			}
-			if r.IntN(20) == 0 {
-				svc = nil
-			}
-			at := time.Unix(int64(r.IntN(120*60)), int64(r.IntN(1e9))).UTC()
-			kind := []any{"SPAN_KIND_CLIENT", "SPAN_KIND_SERVER", "SPAN_KIND_PRODUCER", nil}[r.IntN(4)]
-			status := []any{"STATUS_CODE_OK", "STATUS_CODE_ERROR", nil}[r.IntN(3)]
-			if _, err := db.Exec(`INSERT INTO spans VALUES (?,?,?::TIMESTAMP_NS::TIMESTAMPTZ_NS,?,?,?)`, ns, svc, at, kind, status, float64(r.IntN(1000))/7); err != nil {
-				t.Fatal(err)
-			}
-		}
-		affected := fmt.Sprintf(`SELECT DISTINCT namespace, date_trunc('minute', start_time::TIMESTAMP_NS) AS bucket, service FROM spans
- WHERE namespace IS NOT NULL AND service IS NOT NULL AND hash(namespace, service, start_time, %d) %% 3 = 0
- UNION SELECT 'ns', TIMESTAMP '1970-01-01 00:03:00', 'nospans'`, seed)
-		if _, err := db.Exec("CREATE OR REPLACE TEMP TABLE service_pass_affected AS " + affected); err != nil {
-			t.Fatal(err)
-		}
-		lo, hi := time.Unix(0, 0).UTC(), time.Unix(120*60, 0).UTC()
-		if _, err := db.Exec("DELETE FROM service_rollup; DELETE FROM span_rollup"); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := insertServiceRollup(t.Context(), db, lo, hi); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec("CREATE OR REPLACE TABLE new_rollup AS SELECT * FROM service_rollup; DELETE FROM service_rollup"); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec(serviceCountsReferenceSQL, lo, hi); err != nil {
-			t.Fatal(err)
-		}
-		var diff, n int
-		if err := db.QueryRow(`SELECT (SELECT count(*) FROM ((SELECT * FROM new_rollup EXCEPT ALL SELECT * FROM service_rollup) UNION ALL (SELECT * FROM service_rollup EXCEPT ALL SELECT * FROM new_rollup))), (SELECT count(*) FROM new_rollup WHERE spans > 0)`).Scan(&diff, &n); err != nil {
-			t.Fatal(err)
-		}
-		if diff != 0 || n == 0 {
-			t.Fatalf("seed %d: %d differing rows of %d spanned", seed, diff, n)
-		}
-	}
 }
 
 // Compare complete edge rows against the previous constant-list child filter.
@@ -398,24 +333,16 @@ func TestEdgeRollupKeysMatchConstantList(t *testing.T) {
 	}
 }
 
-// Exercise the service-count portion of the analytical pass with sparse raw fixtures.
-func insertServiceRollup(ctx context.Context, tx rollupSQL, lo, hi time.Time) (sql.Result, error) {
-	if err := insertSpanAndLogRollups(ctx, tx, lo, hi); err != nil {
-		return nil, err
-	}
-	return tx.ExecContext(ctx, serviceRollupCountsSQL, lo, hi)
+// Fixture key discovery supplies endpoint keys only. The production callback
+// installs per-chunk Parquet views; these plan fixtures already bind one file.
+func refreshFixtureDashboardRollups(ctx context.Context, tx rollupSQL) (int64, error) {
+	return refreshDashboardRollups(ctx, tx, func(queryrows.Window) error { return nil })
 }
 
-// An independent raw-event oracle for the complete affected service-minute rows.
-const serviceCountsReferenceSQL = `INSERT INTO service_rollup
-WITH spans_by_key AS (
- SELECT namespace,date_trunc('minute',start_time::TIMESTAMP_NS) bucket,service,count(*) spans,
- count(*) FILTER (WHERE coalesce(kind,'') NOT IN ('SPAN_KIND_CLIENT','SPAN_KIND_PRODUCER')) served_spans,
- count(*) FILTER (WHERE status='STATUS_CODE_ERROR') error_spans FROM spans
- WHERE start_time >= $1::TIMESTAMP_NS::TIMESTAMPTZ_NS AND start_time < $2::TIMESTAMP_NS::TIMESTAMPTZ_NS GROUP BY ALL
-), logs_by_key AS (
- SELECT namespace,date_trunc('minute',time::TIMESTAMP_NS) bucket,service,count(*) logs FROM logs
- WHERE time >= $1::TIMESTAMP_NS::TIMESTAMPTZ_NS AND time < $2::TIMESTAMP_NS::TIMESTAMPTZ_NS GROUP BY ALL
-) SELECT namespace,bucket,service,coalesce(spans,0),coalesce(served_spans,0),coalesce(error_spans,0),coalesce(logs,0)
-FROM service_pass_affected LEFT JOIN spans_by_key USING(namespace,bucket,service)
-LEFT JOIN logs_by_key USING(namespace,bucket,service) WHERE service<>''`
+func requireSnapshotCount(t *testing.T, d *Duck, q string, want int, args ...any) {
+	t.Helper()
+	var count int
+	if err := d.QueryRowScan(t.Context(), []any{&count}, q, args...); err != nil || count != want {
+		t.Fatalf("%s: count=%d want=%d err=%v", q, count, want, err)
+	}
+}

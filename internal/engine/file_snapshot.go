@@ -18,7 +18,7 @@ import (
 )
 
 // summaryRelations are the rollup summary tables a snapshot read can name.
-var summaryRelations = []string{"receiver_rollup", "receiver_points", "resource_rollup", "receiver_entity_rollup"}
+var summaryRelations = []string{"receiver_rollup", "receiver_points", "endpoint_rollup", "receiver_entity_rollup"}
 
 type snapshotSQL interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -147,6 +147,12 @@ func (d *Duck) bindSnapshot(ctx context.Context, db snapshotSQL, query string, w
 	if err != nil {
 		return "", err
 	}
+	if usesAdditive(compiled) {
+		horizon, published, _ := d.publicationBounds()
+		if published != 0 {
+			queryrows.RecordCoverage(ctx, time.Unix(0, horizon))
+		}
+	}
 	batches := d.repository.Parquet.BatchMetadata()
 	sources := map[string]string{}
 	summaries := false
@@ -212,8 +218,8 @@ func (d *Duck) bindSnapshot(ctx context.Context, db snapshotSQL, query string, w
 	_, inventory := compiled.names["resource_inventory"]
 	_, traces := compiled.names["trace_exemplars"]
 	traces = traces && w.Kind != queryrows.RawRead
-	if traces || inventory {
-		if err := d.aggregateSources(ctx, db, batches, w, inventory, traces, sources); err != nil {
+	if traces || inventory || usesAdditive(compiled) {
+		if err := d.aggregateSources(ctx, db, batches, w, inventory, traces, compiled, sources); err != nil {
 			return "", err
 		}
 	}
@@ -434,6 +440,7 @@ func (d *Duck) compileSnapshot(ctx context.Context, db snapshotSQL, query string
 	d.snapshotMisses.Add(1)
 	aliases := map[string]string{}
 	names := append([]string{"trace_exemplars", "resource_inventory"}, summaryRelations...)
+	names = append(names, additiveRollups...)
 	for _, s := range telemetry.Signals {
 		names = append(names, "telemetry."+s.Name, s.Name)
 	}
@@ -467,7 +474,7 @@ func bindCompiledSnapshot(compiled compiledSnapshot, sources map[string]string) 
 			return "", fmt.Errorf("missing snapshot relation %s", name)
 		}
 		materialization := " AS ("
-		if name == "trace_exemplars" || slices.Contains(summaryRelations, name) {
+		if name == "trace_exemplars" || slices.Contains(summaryRelations, name) || slices.Contains(additiveRollups, name) {
 			// These sources can have several consumers. Inline them so their
 			// time/key predicates reach scans instead of copying every retained
 			// exemplar or receiver payload into a temporary relation.

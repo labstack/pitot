@@ -261,8 +261,8 @@ func TestOtherRollupJoinsKeepHistoryOffHashBuildSide(t *testing.T) {
 				t.Fatal(err)
 			}
 			requireRawScansNotHashed(t, plan(edgeRollupInsertSQL, lo, hi))
-			requireRawScansNotHashed(t, plan(spanRollupInsertSQL("true"), lo, hi))
-			requireRawScansNotHashed(t, plan(logRollupInsertSQL("true"), lo, hi))
+			requireRawScansNotHashed(t, plan(spanPartial("SELECT 'batch' batch_id,* FROM spans")))
+			requireRawScansNotHashed(t, plan(logPartial("SELECT 'batch' batch_id,* FROM logs")))
 		})
 	}
 }

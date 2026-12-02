@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,13 +12,14 @@ import (
 	"github.com/labstack/pitot/internal/engine/querytest"
 	"github.com/labstack/pitot/internal/observability"
 	"github.com/labstack/pitot/internal/queryrows"
+	"github.com/labstack/pitot/internal/telemetry"
 )
 
 func TestRollupPanelsReuseServices(t *testing.T) {
-	engine, _ := newTestEngine(t)
+	engine, repo := newTestEngine(t)
 	at := fixtureStart
-	querytest.SeedSpanRollup(t, engine.DB, at, "shop", "checkout", "", 10, 1, 100)
-	querytest.SeedSpanRollup(t, engine.DB, at, "shop", "payment", "", 20, 0, 40)
+	querytest.CommitSpans(t, repo, at, "shop", "checkout", "", 10, 1, 100)
+	querytest.CommitSpans(t, repo, at, "shop", "payment", "", 20, 0, 40)
 	_, err := engine.DB.Exec(`INSERT INTO edge_rollup(namespace,bucket,caller,callee,calls,avg_ms,error_rate,edge_type) VALUES ('shop',?,'checkout','payment',10,20,.1,'call')`, at)
 	if err != nil {
 		t.Fatal(err)
@@ -56,11 +58,11 @@ func TestRollupPanelsReuseServices(t *testing.T) {
 }
 
 func TestRollupPanelsAggregateContract(t *testing.T) {
-	engine, _ := newTestEngine(t)
+	engine, repo := newTestEngine(t)
 	at := fixtureStart
-	querytest.SeedSpanRollup(t, engine.DB, at, "shop", "checkout", "", 10, 1, 100)
-	querytest.SeedSpanRollup(t, engine.DB, at.Add(10*time.Minute), "shop", "checkout", "", 30, 0, 200)
-	querytest.SeedSpanRollup(t, engine.DB, at, "shop", "payment", "", 20, 0, 40)
+	querytest.CommitSpans(t, repo, at, "shop", "checkout", "", 10, 1, 100)
+	querytest.CommitSpans(t, repo, at.Add(10*time.Minute), "shop", "checkout", "", 30, 0, 200)
+	querytest.CommitSpans(t, repo, at, "shop", "payment", "", 20, 0, 40)
 	reader := observability.New(engine, engine, 30)
 	e := NewExecutor(engine, 30)
 	e.SetRollupReader(reader)
@@ -145,17 +147,14 @@ func TestRollupPanelsValidateScopeOnly(t *testing.T) {
 	}
 }
 func TestRollupPanelsApplyServiceBeforeLimit(t *testing.T) {
-	engine, _ := newTestEngine(t)
+	engine, repo := newTestEngine(t)
 	at := fixtureStart
-	_, err := engine.DB.Exec(`INSERT INTO span_rollup SELECT 'shop',?,'noisy-'||i,'','STATUS_CODE_ERROR',100,400000,4000,4000,map([96],[100::UBIGINT]) FROM generate_series(1,500) AS t(i)`, at)
-	if err != nil {
-		t.Fatal(err)
+	spans := []telemetry.Span{{Namespace: "shop", ServiceName: "quiet", StartUnixNanos: at.UnixNano(), DurationMS: 2}}
+	for i := 1; i <= 500; i++ {
+		spans = append(spans, telemetry.Span{Namespace: "shop", ServiceName: fmt.Sprintf("noisy-%d", i), StartUnixNanos: at.UnixNano(), StatusCode: "STATUS_CODE_ERROR", DurationMS: 4000})
 	}
-	_, err = engine.DB.Exec(`INSERT INTO span_rollup VALUES ('shop',?,'quiet','','',1,2,2,2,map([8],[1::UBIGINT]))`, at)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = engine.DB.Exec(`INSERT INTO edge_rollup(namespace,bucket,caller,callee,calls,avg_ms,error_rate,edge_type) SELECT 'shop',?,'noisy-'||i,'sink',100,100,.5,'call' FROM generate_series(1,500) AS t(i)`, at)
+	commit(t, repo, spans, nil)
+	_, err := engine.DB.Exec(`INSERT INTO edge_rollup(namespace,bucket,caller,callee,calls,avg_ms,error_rate,edge_type) SELECT 'shop',?,'noisy-'||i,'sink',100,100,.5,'call' FROM generate_series(1,500) AS t(i)`, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,12 +210,12 @@ func (db *countingHealthReadDB) QueryContext(ctx context.Context, sql string, ar
 	return db.DB.QueryContext(ctx, sql, args...)
 }
 func TestHealthPanelReadsOnlySummaryAndTrendForScopedRollups(t *testing.T) {
-	engine, _ := newTestEngine(t)
+	engine, repo := newTestEngine(t)
 	at := fixtureStart
-	querytest.SeedSpanRollup(t, engine.DB, at, "shop", "checkout", "", 10, 1, 100)
-	querytest.SeedSpanRollup(t, engine.DB, at.Add(10*time.Minute), "shop", "checkout", "", 30, 0, 200)
-	querytest.SeedSpanRollup(t, engine.DB, at, "other", "checkout", "", 100, 100, 1)
-	querytest.SeedSpanRollup(t, engine.DB, at, "shop", "payment", "", 100, 100, 1)
+	querytest.CommitSpans(t, repo, at, "shop", "checkout", "", 10, 1, 100)
+	querytest.CommitSpans(t, repo, at.Add(10*time.Minute), "shop", "checkout", "", 30, 0, 200)
+	querytest.CommitSpans(t, repo, at, "other", "checkout", "", 100, 100, 100)
+	querytest.CommitSpans(t, repo, at, "shop", "payment", "", 100, 100, 100)
 	counter := &countingHealthReadDB{DB: engine}
 	executor := NewExecutor(engine, 30)
 	executor.SetRollupReader(observability.New(counter, engine, 30))

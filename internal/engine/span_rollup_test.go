@@ -39,7 +39,7 @@ func TestSpanRollupReaggregatesAndRetires(t *testing.T) {
 			t.Fatal(err)
 		}
 		var count, buckets int
-		if err := d.DB.QueryRow(`SELECT sum(spans), sum(list_sum(map_values(hist))) FROM span_rollup WHERE namespace=? AND service=?`, ns, svc).Scan(&count, &buckets); err != nil {
+		if err := d.QueryRowScan(t.Context(), []any{&count, &buckets}, `SELECT sum(spans), sum(list_sum(map_values(hist))) FROM span_rollup WHERE namespace=? AND service=?`, ns, svc); err != nil {
 			t.Fatal(err)
 		}
 		if count != want || buckets != want {
@@ -54,8 +54,8 @@ func TestSpanRollupReaggregatesAndRetires(t *testing.T) {
 	}
 	commit("one", 6)
 	check(6)
-	requireRowCount(t, d.DB, `SELECT count(*) FROM span_rollup WHERE namespace=?`, ns, 4)
-	requireRowCount(t, d.DB, `SELECT count(*) FROM span_rollup WHERE list_contains(map_keys(hist),-2147483648) AND namespace=?`, ns, 1)
+	requireSnapshotCount(t, d, `SELECT count(*) FROM span_rollup WHERE namespace=?`, 4, ns)
+	requireSnapshotCount(t, d, `SELECT count(*) FROM span_rollup WHERE list_contains(map_keys(hist),-2147483648) AND namespace=?`, 1, ns)
 	stamp, err := d.RollupWatermark(t.Context())
 	if err != nil || stamp.IsZero() || stamp.After(time.Now()) {
 		t.Fatalf("watermark=%v: %v", stamp, err)
@@ -77,13 +77,14 @@ func TestSpanRollupReaggregatesAndRetires(t *testing.T) {
 	check(16)
 	at = at.Add(-48 * time.Hour)
 	commit("expired", 2)
-	check(18)
+	retainedFrom = time.Now().Add(-24 * time.Hour)
+	check(16)
 	if err := d.runRepositoryMaintenance(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	retainedFrom = time.Now().Add(-24 * time.Hour)
 	check(16)
-	requireRowCount(t, d.DB, `SELECT count(*) FROM span_rollup WHERE bucket < ?::TIMESTAMP_NS`, time.Now().Add(-24*time.Hour), 0)
+	requireSnapshotCount(t, d, `SELECT count(*) FROM span_rollup WHERE bucket < ?::TIMESTAMP_NS`, 0, time.Now().Add(-24*time.Hour))
 }
 
 func TestSpanRollupSchemaReset(t *testing.T) {
@@ -91,7 +92,7 @@ func TestSpanRollupSchemaReset(t *testing.T) {
 	if err := CreateCacheTables(db); err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{`INSERT INTO service_rollup(namespace,bucket,service,spans) VALUES ('ns',now(),'svc',1)`, `INSERT INTO span_rollup VALUES ('ns',now(),'svc','kind','status',1,1,1,1,map([0],[1::UBIGINT]))`, `INSERT INTO rollup_state VALUES ('` + serviceRollupStateKey + `',123,now()), ('` + edgeRollupStateKey + `',456,now())`, `UPDATE rollup_schema_version SET version=-1`} {
+	for _, q := range []string{`INSERT INTO read_service_rollup(batch_id,namespace,bucket,service,spans) VALUES ('b','ns',now(),'svc',1)`, `INSERT INTO read_span_rollup VALUES ('b','ns',now(),'svc','kind','status',1,1,1,1,map([0],[1::UBIGINT]))`, `INSERT INTO rollup_state VALUES ('` + serviceRollupStateKey + `',123,now()), ('` + edgeRollupStateKey + `',456,now())`, `UPDATE rollup_schema_version SET version=-1`} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +100,7 @@ func TestSpanRollupSchemaReset(t *testing.T) {
 	if err := CreateCacheTables(db); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"service_rollup", "span_rollup"} {
+	for _, table := range []string{"read_service_rollup", "read_span_rollup"} {
 		requireRowCount(t, db, "SELECT count(*) FROM "+table+" WHERE ?", true, 0)
 	}
 	requireRowCount(t, db, `SELECT count(*) FROM rollup_state WHERE cache_key=?`, serviceRollupStateKey, 0)
@@ -115,11 +116,11 @@ func TestSpanRollupIncludesMissingService(t *testing.T) {
 	if _, err := d.refreshServiceRollup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	requireRowCount(t, d.DB, `SELECT count(*) FROM span_rollup WHERE service='' AND spans=?`, 1, 1)
-	requireRowCount(t, d.DB, `SELECT count(*) FROM service_rollup WHERE ?`, true, 0)
+	requireSnapshotCount(t, d, `SELECT count(*) FROM span_rollup WHERE service='' AND spans=?`, 1, 1)
+	requireSnapshotCount(t, d, `SELECT count(*) FROM service_rollup WHERE ?`, 0, true)
 }
 
-func TestSpanRollupFailureRollsBackServiceAndWatermark(t *testing.T) {
+func TestSpanRollupFailureRollsBackBatchContributions(t *testing.T) {
 	d, repo := newBatchCacheTest(t)
 	at := time.Now().UTC().Add(-time.Hour)
 	commit := func(id string) {
@@ -129,35 +130,30 @@ func TestSpanRollupFailureRollsBackServiceAndWatermark(t *testing.T) {
 		}
 	}
 	commit("one")
-	if _, err := d.refreshServiceRollup(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	before, err := d.RollupWatermark(t.Context())
-	if err != nil {
+	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	commit("two")
-	if _, err := d.DB.Exec(`ALTER TABLE span_rollup ADD COLUMN incompatible BOOLEAN`); err != nil {
+	if _, err := d.DB.Exec(`ALTER TABLE read_span_rollup ADD COLUMN incompatible BOOLEAN`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.refreshServiceRollup(t.Context()); err == nil {
+	if _, err := d.RefreshReadCaches(t.Context()); err == nil {
 		t.Fatal("incompatible insert succeeded")
 	}
-	for _, table := range []string{"service_rollup", "span_rollup"} {
+	for _, table := range []string{"read_service_rollup", "read_span_rollup"} {
 		requireRowCount(t, d.DB, "SELECT count(*) FROM "+table+" WHERE spans=?", 1, 1)
 	}
-	after, err := d.RollupWatermark(t.Context())
-	if err != nil || !after.Equal(before) {
-		t.Fatalf("watermark advanced after rollback: %v %v: %v", before, after, err)
-	}
-	if _, err := d.DB.Exec(`ALTER TABLE span_rollup DROP COLUMN incompatible`); err != nil {
+	requireRowCount(t, d.DB, "SELECT count(*) FROM read_batches WHERE batch_id=?", "two", 0)
+	requireSnapshotCount(t, d, "SELECT sum(spans) FROM service_rollup", 2)
+	if _, err := d.DB.Exec(`ALTER TABLE read_span_rollup DROP COLUMN incompatible`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.refreshServiceRollup(t.Context()); err != nil {
+	delete(d.cacheFailures, "two")
+	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"service_rollup", "span_rollup"} {
-		requireRowCount(t, d.DB, "SELECT count(*) FROM "+table+" WHERE spans=?", 2, 1)
+	for _, table := range []string{"read_service_rollup", "read_span_rollup"} {
+		requireRowCount(t, d.DB, "SELECT count(*) FROM "+table+" WHERE spans=?", 1, 2)
 	}
 }
 
@@ -181,7 +177,10 @@ func TestSpanHistogramHandlesNonfiniteDurationsAndEmptyBins(t *testing.T) {
 	if err := CreateCacheTables(db); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`INSERT INTO span_rollup VALUES ('ns',now(),'empty','','',0,0,0,0,map([8],[0::UBIGINT]))`); err != nil {
+	if _, err := db.Exec(`INSERT INTO read_span_rollup VALUES ('b','ns',now(),'empty','','',0,0,0,0,map([8],[0::UBIGINT]))`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("CREATE VIEW span_rollup AS SELECT * EXCLUDE(batch_id) FROM read_span_rollup"); err != nil {
 		t.Fatal(err)
 	}
 	var p50, p95 float64

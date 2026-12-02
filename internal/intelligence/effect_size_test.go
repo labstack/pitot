@@ -194,6 +194,7 @@ func effectSizeDB(t *testing.T) *sql.DB {
 	if err := engine.CreateCacheTables(db); err != nil {
 		t.Fatal(err)
 	}
+	querytest.CreateSummaryFixtures(t, db)
 	return db
 }
 

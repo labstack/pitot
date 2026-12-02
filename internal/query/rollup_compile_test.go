@@ -10,6 +10,7 @@ import (
 
 	"github.com/labstack/pitot/internal/engine"
 	"github.com/labstack/pitot/internal/queryrows"
+	"github.com/labstack/pitot/internal/rollupsql"
 	"github.com/labstack/pitot/internal/telemetry"
 )
 
@@ -89,7 +90,12 @@ func readCompiledFrame(t *testing.T, d *engine.Duck, c Compiled, scope Scope) *F
 
 func TestRollupFramesAndQuantiles(t *testing.T) {
 	d, repo := newTestEngine(t)
-	commit(t, repo, shopSpans(), nil)
+	spans := shopSpans()
+	commit(t, repo, spans[:len(spans)/2], nil)
+	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	commit(t, repo, spans[len(spans)/2:], nil)
 	scope := Scope{Start: fixtureStart, End: fixtureStart.Add(time.Hour), Interval: 5 * time.Minute}
 	for _, viz := range []string{"stat", "timeseries", "bar", "table"} {
 		for _, measure := range []string{"count()", "rate()", "error_rate()", "share()", "avg(duration_ms)", "sum(duration_ms)", "min(duration_ms)", "max(duration_ms)", "p95(duration_ms)"} {
@@ -191,16 +197,16 @@ func (d *freshRollupEngine) QueryContext(ctx context.Context, q string, args ...
 func TestRollupResultFreshnessAndSingleStatementTotals(t *testing.T) {
 	d, repo := newTestEngine(t)
 	commit(t, repo, shopSpans(), nil)
-	wrapped := &freshRollupEngine{Duck: d, at: fixtureStart.Add(time.Hour)}
+	wrapped := &freshRollupEngine{Duck: d, at: fixtureStart.Add(time.Minute)}
 	e := NewExecutor(wrapped, 30)
 	defer e.Close()
 	e.now = func() time.Time { return fixtureStart.Add(time.Hour) }
-	dashboard := Dashboard{Name: "Totals", Time: Time{Range: "1h"}, Panels: []Panel{{ID: "n", Title: "N", Viz: "stat", Query: &Spec{From: "spans", Measures: []string{"count()"}}}}}
+	dashboard := Dashboard{Name: "Totals", Time: Time{Range: "1h"}, Panels: []Panel{{ID: "n", Title: "N", Viz: "stat", Query: &Spec{From: "spans", Measures: []string{"rate()"}}}}}
 	results, err := e.Run(t.Context(), RunRequest{Dashboard: dashboard})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(results) != 1 || results[0].Status != StatusOK || results[0].FreshToMS != wrapped.at.UnixMilli() || results[0].Frame.Totals[1] != float64(180) {
+	if len(results) != 1 || results[0].Status != StatusOK || results[0].FreshToMS != repo.Parquet.BatchMetadata()[0].MaxIngestedNanos/int64(time.Millisecond) || results[0].Frame.Totals[1] != float64(180)/3600 {
 		t.Fatalf("%+v", results)
 	}
 	n := 0
@@ -436,12 +442,34 @@ func TestStructuredSpanQuantilesMatchRawAcrossKinds(t *testing.T) {
 			scalar += " WHERE " + where
 		}
 		var p95, count float64
-		if err := d.DB.QueryRow(scalar).Scan(&p95, &count); err != nil {
+		if err := d.QueryRowScan(t.Context(), []any{&p95, &count}, scalar); err != nil {
 			t.Fatal(err)
 		}
 		compare(p95, want.Totals[1], count, want.Totals[2])
 		for row := range got.Rows {
 			compare(got.Values[1][row], want.Values[1][row], got.Values[2][row], want.Values[2][row])
+		}
+	}
+}
+
+func TestMergedQuantilesMatchRawScaleThreeBins(t *testing.T) {
+	d, repo := newTestEngine(t)
+	spans := shopSpans()
+	for i := range spans {
+		spans[i].StartUnixNanos = fixtureStart.UnixNano()
+		spans[i].DurationMS = float64(i % 73)
+	}
+	commit(t, repo, spans[:100], nil)
+	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	commit(t, repo, spans[100:], nil)
+	for _, q := range []float64{0.50, 0.95, 0.99} {
+		expr := rollupQuantileSQL(q)
+		var raw, merged float64
+		stmt := "SELECT (SELECT " + expr + " FROM (SELECT histogram(" + rollupsql.Bin("duration_ms") + ") hist FROM spans)), (SELECT " + expr + " FROM span_rollup)"
+		if err := d.QueryRowScan(t.Context(), []any{&raw, &merged}, stmt); err != nil || raw != merged {
+			t.Fatalf("q=%g raw=%g merged=%g: %v", q, raw, merged, err)
 		}
 	}
 }

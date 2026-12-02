@@ -33,7 +33,7 @@ func TestRollupHorizonDoesNotSkipInFlightRows(t *testing.T) {
 	if _, err := tableRollupOnce(d, t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	requireRowCount(t, db, "SELECT count(*) FROM service_rollup WHERE ?", true, 0)
+	requireRowCount(t, db, "SELECT count(*) FROM endpoint_rollup WHERE ?", true, 0)
 	for _, component := range []string{"service", "edge"} {
 		if got := testutil.ToFloat64(metrics.RollupWatermark.WithLabelValues(component)); got > float64(horizon)/1e9 {
 			t.Fatalf("%s progress %g exceeds horizon %g", component, got, float64(horizon)/1e9)
@@ -47,8 +47,8 @@ func TestRollupHorizonDoesNotSkipInFlightRows(t *testing.T) {
 	if _, err := tableRollupOnce(d, t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	requireServiceRollupSpans(t, db, "ns", bucket, "earlier", 1)
-	requireServiceRollupSpans(t, db, "ns", bucket, "later", 1)
+	requireEndpointRollupSpans(t, db, "ns", bucket, "earlier", 1)
+	requireEndpointRollupSpans(t, db, "ns", bucket, "later", 1)
 	requireRowCount(t, db, "SELECT count(*) FROM edge_rollup WHERE caller='gateway' AND callee=?", "earlier", 1)
 }
 
@@ -119,7 +119,7 @@ func TestRollupPicksUpRetriedCommit(t *testing.T) {
 	if _, err := d.refreshServiceRollup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	requireServiceRollupSpans(t, d.DB, "ns", bucket, "retried", 1)
+	requireSnapshotCount(t, d, `SELECT sum(spans) FROM service_rollup WHERE namespace=? AND bucket=? AND service=?`, 1, "ns", bucket, "retried")
 }
 
 func TestRollupFailedFirstAttemptDoesNotOpenEpochWindow(t *testing.T) {
@@ -148,7 +148,7 @@ func TestRollupFailedFirstAttemptDoesNotOpenEpochWindow(t *testing.T) {
 	if _, err := tableRollupOnce(d, t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	requireServiceRollupSpans(t, d.DB, "ns", bucket, "first", 1)
+	requireSnapshotCount(t, d, `SELECT sum(spans) FROM service_rollup WHERE namespace=? AND bucket=? AND service=?`, 1, "ns", bucket, "first")
 }
 
 func TestRollupRestartRewindsFailedAttemptTail(t *testing.T) {
@@ -230,7 +230,7 @@ func TestRollupRestartRewindsFailedAttemptTail(t *testing.T) {
 	if _, err := d.refreshServiceRollup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	requireServiceRollupSpans(t, d.DB, "ns", bucket, "after-restart", 1)
+	requireSnapshotCount(t, d, `SELECT sum(spans) FROM service_rollup WHERE namespace=? AND bucket=? AND service=?`, 1, "ns", bucket, "after-restart")
 }
 
 func TestRollupIncludesRenamedFirstAttemptBeforeAdoption(t *testing.T) {
@@ -277,5 +277,5 @@ func TestRollupIncludesRenamedFirstAttemptBeforeAdoption(t *testing.T) {
 	if _, err := d.refreshServiceRollup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	requireServiceRollupSpans(t, d.DB, "ns", bucket, "first", 1)
+	requireSnapshotCount(t, d, `SELECT sum(spans) FROM service_rollup WHERE namespace=? AND bucket=? AND service=?`, 1, "ns", bucket, "first")
 }

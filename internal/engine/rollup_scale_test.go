@@ -120,7 +120,7 @@ func measureRollupKeyScale(t *testing.T, n int, kind string, verify bool) {
 	if kind == "edge" {
 		err = createEdgeChildren(t.Context(), p, lo, hi)
 	} else {
-		_, err = insertServiceRollup(t.Context(), p, lo, hi)
+		_, err = refreshFixtureDashboardRollups(t.Context(), p)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -156,14 +156,11 @@ func measureRollupKeyScale(t *testing.T, n int, kind string, verify bool) {
 			t.Fatal(err)
 		}
 	} else {
-		if _, err := tx.ExecContext(t.Context(), "CREATE TEMP TABLE actual AS SELECT * FROM service_rollup; DELETE FROM service_rollup"); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tx.ExecContext(t.Context(), serviceCountsReferenceSQL, lo, hi); err != nil {
+		if _, err := tx.ExecContext(t.Context(), `CREATE TEMP TABLE expected AS SELECT namespace,date_trunc('minute',start_time::TIMESTAMP_NS) bucket,service,coalesce(kind,'') kind,coalesce(status,'') status,count(*) spans FROM spans SEMI JOIN service_pass_affected a ON a.namespace=spans.namespace AND a.service=spans.service AND a.bucket=date_trunc('minute',start_time::TIMESTAMP_NS) GROUP BY ALL`); err != nil {
 			t.Fatal(err)
 		}
 	}
-	actual, expected := "actual", "service_rollup"
+	actual, expected := "(SELECT namespace,bucket,service,kind,status,spans FROM endpoint_rollup)", "expected"
 	if kind == "edge" {
 		actual, expected = "edge_pass_children", "expected"
 	}

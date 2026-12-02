@@ -167,14 +167,14 @@ used by the dashboard. Retain failures and timeout counts alongside latency; do 
 make a slow or failed run disappear by retrying until it passes. These targets
 are acceptance criteria, not guarantees for arbitrary telemetry volumes.
 
-The executor uses analytical minute summaries for supported span/log aggregates,
+The executor uses per-batch minute summaries for supported span/log aggregates,
 filters and dimensions; other shapes read raw telemetry. The disposable trace
 read cache stores completed-batch candidates and parts. Service maps combine
 analytical rollups with a raw client-span query for external peers. That query
 materializes the filtered client projection once for reuse by peer and edge
 aggregates; its child-span and observed-service checks also read spans. Health
-panels use analytical rollups. Rollup data has separate watermark lag and approximate latency
-semantics. Do not assume those rollups answer arbitrary raw counts,
+panels read the published service and span summaries. Endpoint, receiver and
+edge summaries have separate watermark lag. Histogram quantiles are approximate. Do not assume those rollups answer arbitrary raw counts,
 rates or quantiles exactly, or report every dashboard query as cached.
 
 `just readbench-check` compiles the opt-in native read harness in CI without

@@ -2,21 +2,12 @@ package engine
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
-	"strings"
 	"time"
 
+	"github.com/labstack/pitot/internal/queryrows"
 	"github.com/labstack/pitot/internal/rollupsql"
 )
-
-func logRollupInsertSQL(keys string) string {
-	return `INSERT INTO log_rollup
- SELECT l.namespace,date_trunc('minute',l.time::TIMESTAMP_NS),l.service,coalesce(l.severity,''),count(*)
- FROM logs l WHERE ` + keys + `
- AND l.time >= ?::TIMESTAMP_NS::TIMESTAMPTZ_NS AND l.time < ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
- GROUP BY ALL`
-}
 
 // Read the canonical dedicated route column, including semconv conversion and
 // spill semantics. Its Parquet predicate also skips files without routes.
@@ -27,7 +18,7 @@ func logRollupInsertSQL(keys string) string {
 func endpointRollupInsertSQL(keys string) string {
 	return fmt.Sprintf(`INSERT INTO endpoint_rollup
  WITH eligible AS MATERIALIZED (
- SELECT s.namespace,date_trunc('minute',s.start_time::TIMESTAMP_NS) bucket,s.service,
+ SELECT s.namespace,%s bucket,s.service,
  coalesce(s.kind,'') kind,coalesce(s.status,'') status,
  s._a_http_route route,s.duration_ms
  FROM spans s WHERE %s
@@ -40,39 +31,66 @@ func endpointRollupInsertSQL(keys string) string {
  FROM eligible e JOIN routes r USING(namespace,bucket,service,route))
  SELECT namespace,bucket,service,kind,status,route,overflow,count(*),sum(duration_ms),min(duration_ms),max(duration_ms),
  histogram(%s)
- FROM folded GROUP BY namespace,bucket,service,kind,status,route,overflow`, keys, endpointRouteLimit, endpointRouteLimit, rollupsql.Bin("duration_ms"))
+ FROM folded GROUP BY namespace,bucket,service,kind,status,route,overflow`, minuteBucketSQL("s.start_time"), keys, endpointRouteLimit, endpointRouteLimit, rollupsql.Bin("duration_ms"))
 }
 
-func insertDashboardRollups(ctx context.Context, tx rollupSQL, lo, hi time.Time) (sql.Result, error) {
-	if err := insertSpanAndLogRollups(ctx, tx, lo, hi); err != nil {
-		return nil, err
-	}
-	for _, signal := range []string{"spans", "logs", "metrics"} {
-		clock := "m.time"
-		if signal == "spans" {
-			clock = "m.start_time"
-		}
-		minute := "date_trunc('minute'," + clock + "::TIMESTAMP_NS)"
-		err := forAffectedKeys(ctx, tx, serviceRollupAffectedKeysSQL, nil,
-			"struct_pack(namespace := m.namespace,bucket := "+minute+",service := m.service)", serviceRollupAffectedKeyExpr,
-			func(keys string, args []any) error {
-				statements := []string{resourceRollupInsertSQL(signal, clock, keys)}
-				switch signal {
-				case "spans":
-					statements = append(statements, endpointRollupInsertSQL(strings.ReplaceAll(keys, "m.", "s.")))
-				case "metrics":
-					statements = append(statements, receiverRollupInsertSQL(keys), receiverEntityRollupInsertSQL(strings.ReplaceAll(keys, minute, "m.bucket")))
+// The key cursor is ordered by bucket. Bind each chunk to the same pinned
+// catalog, pruned to the first and last minute in that chunk.
+func refreshDashboardRollups(ctx context.Context, tx rollupSQL, bind func(queryrows.Window) error) (int64, error) {
+	var affected int64
+	for _, family := range []string{"endpoint", "receiver"} {
+		err := forAffectedKeys(ctx, tx, serviceRollupAffectedKeysSQL, []any{family},
+			"", serviceRollupAffectedKeyExpr, func(in string, args []any) error {
+				key := func(bucket string) string {
+					return "struct_pack(namespace := namespace,bucket := " + bucket + ",service := service)" + in
 				}
-				for _, statement := range statements {
-					if _, err := tx.ExecContext(ctx, statement, append(args, lo, hi)...); err != nil {
+				keys := key("bucket")
+				lo := time.Unix(0, args[1].(int64)).UTC()
+				hi := time.Unix(0, args[len(args)-2].(int64)).UTC().Truncate(time.Minute).Add(time.Minute)
+				// The driver cannot bind a Go timestamp at DuckDB's finite
+				// limits. Pass UTC nanosecond text through the existing
+				// TIMESTAMP_NS parameters, including the terminal open bound.
+				upper := hi.Format(time.RFC3339Nano)
+				if hi.After(allTime.End) {
+					upper = "infinity"
+					hi = allTime.End
+				}
+				if err := bind(queryrows.Window{Start: lo, End: hi}); err != nil {
+					return err
+				}
+				type target struct {
+					table  string
+					insert string
+				}
+				var targets []target
+				if family == "endpoint" {
+					targets = []target{{"endpoint_rollup", endpointRollupInsertSQL(key(minuteBucketSQL("s.start_time")))}}
+				} else {
+					targets = []target{
+						{"receiver_rollup", receiverRollupInsertSQL(key(minuteBucketSQL("m.time")))},
+						{"receiver_entity_rollup", receiverEntityRollupInsertSQL(keys)},
+					}
+				}
+				bounds := append(args, lo.Format(time.RFC3339Nano), upper)
+				for _, t := range targets {
+					if _, err := tx.ExecContext(ctx, "DELETE FROM "+t.table+" WHERE "+keys+" AND bucket>=?::TIMESTAMP_NS AND bucket<?::TIMESTAMP_NS", bounds...); err != nil {
+						return fmt.Errorf("%s/delete: %w", t.table, err)
+					}
+					res, err := tx.ExecContext(ctx, t.insert, bounds...)
+					if err != nil {
+						return fmt.Errorf("%s/insert: %w", t.table, err)
+					}
+					n, err := res.RowsAffected()
+					if err != nil {
 						return err
 					}
+					affected += n
 				}
 				return nil
 			})
 		if err != nil {
-			return nil, err
+			return 0, err
 		}
 	}
-	return tx.ExecContext(ctx, serviceRollupCountsSQL, lo, hi)
+	return affected, nil
 }

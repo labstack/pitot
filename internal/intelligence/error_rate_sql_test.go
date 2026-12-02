@@ -18,6 +18,7 @@ func errorRateFixture(t *testing.T, db *sql.DB, start time.Time, services map[st
 	if err := engine.CreateCacheTables(db); err != nil {
 		t.Fatal(err)
 	}
+	querytest.CreateSummaryFixtures(t, db)
 	for service, rates := range services {
 		for bucket, rate := range rates {
 			at := start.Add(time.Duration(bucket) * 5 * time.Minute)

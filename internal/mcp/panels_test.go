@@ -11,7 +11,6 @@ import (
 	"github.com/labstack/pitot/internal/config"
 	"github.com/labstack/pitot/internal/dashboard"
 	"github.com/labstack/pitot/internal/engine"
-	"github.com/labstack/pitot/internal/engine/querytest"
 	"github.com/labstack/pitot/internal/observability"
 	"github.com/labstack/pitot/internal/query"
 	appstore "github.com/labstack/pitot/internal/store"
@@ -78,13 +77,7 @@ func panelServerFixtureAt(t *testing.T, seed bool, now time.Time) *Server {
 		if _, err := duck.RefreshReadCaches(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if err := querytest.RefreshSpanRollup(duck.DB); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := duck.DB.Exec(`INSERT INTO rollup_state VALUES ('service_rollup_v3',?,now())`, now.UnixNano()); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := duck.DB.Exec(`INSERT INTO service_rollup VALUES ('shop',?,'checkout',30,30,30,30)`, at); err != nil {
+		if _, err := duck.RefreshDashboardRollups(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := duck.DB.Exec(`INSERT INTO edge_rollup(namespace,bucket,caller,callee,calls,avg_ms,error_rate,edge_type) VALUES ('shop',?,'checkout','payment',30,100,.1,'call')`, at); err != nil {

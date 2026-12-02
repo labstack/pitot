@@ -319,7 +319,7 @@ func TestBacklogPressureRecordsConcurrentStatementFailures(t *testing.T) {
 // Existing rollupOnce only labels the component, losing which of its two
 // expensive statements failed. Attribution must retain the native cause.
 func TestBacklogServiceFailuresIdentifyStatementAndPreserveCause(t *testing.T) {
-	for _, label := range []string{"service_rollup/delete", "service_rollup/insert"} {
+	for _, label := range []string{"endpoint_rollup/delete", "endpoint_rollup/insert"} {
 		t.Run(label, func(t *testing.T) {
 			db, mock, err := sqlmock.New()
 			if err != nil {
@@ -332,16 +332,12 @@ func TestBacklogServiceFailuresIdentifyStatementAndPreserveCause(t *testing.T) {
 			}
 			mock.ExpectBegin()
 			mock.ExpectExec("CREATE OR REPLACE TEMP TABLE service_pass_affected").WillReturnResult(sqlmock.NewResult(0, 0))
-			mock.ExpectQuery("SELECT epoch_ns").WillReturnRows(sqlmock.NewRows([]string{"lo", "hi"}).AddRow(0, 60_000_000_000))
-			if label == "service_rollup/delete" {
-				mock.ExpectExec("DELETE FROM service_rollup").WillReturnError(cause)
+			mock.ExpectQuery("FROM service_pass_affected").WillReturnRows(sqlmock.NewRows([]string{"namespace", "bucket", "service"}).AddRow("ns", int64(0), "api"))
+			if label == "endpoint_rollup/delete" {
+				mock.ExpectExec("DELETE FROM endpoint_rollup").WillReturnError(cause)
 			} else {
-				mock.ExpectExec("DELETE FROM service_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-				for _, table := range []string{"span_rollup", "log_rollup", "endpoint_rollup", "receiver_rollup", "resource_rollup", "receiver_entity_rollup"} {
-					mock.ExpectExec("DELETE FROM " + table).WillReturnResult(sqlmock.NewResult(0, 0))
-				}
-				mock.ExpectQuery("FROM service_pass_affected").WillReturnRows(sqlmock.NewRows([]string{"namespace", "bucket", "service"}).AddRow("ns", int64(0), "api"))
-				mock.ExpectExec("INSERT INTO span_rollup").WillReturnError(cause)
+				mock.ExpectExec("DELETE FROM endpoint_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
+				mock.ExpectExec("INSERT INTO endpoint_rollup").WillReturnError(cause)
 			}
 			mock.ExpectRollback()
 			d := &Duck{DB: db, writeDB: db, publicationBounds: func() (int64, int64, int64) { return 2, 2, 1 }}

@@ -4,7 +4,9 @@ package querytest
 import (
 	"database/sql"
 	"fmt"
+	telemetrystore "github.com/labstack/pitot/internal/telemetry/store"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -50,21 +52,14 @@ func CreateTables(db *sql.DB, createCaches func(*sql.DB) error) error {
 	return createCaches(db)
 }
 
-// RefreshSpanRollup publishes summaries for read-side fixtures that do not run
-// the background engine loop. Engine write-path tests use the real rollup pass.
-func RefreshSpanRollup(db *sql.DB) error {
-	if _, err := db.Exec(`DELETE FROM span_rollup`); err != nil {
-		return err
+// CreateSummaryFixtures supplies mutable inputs for consumer-only SQL tests.
+func CreateSummaryFixtures(t testing.TB, db *sql.DB) {
+	t.Helper()
+	for _, name := range []string{"span_rollup", "service_rollup", "log_rollup", "resource_rollup"} {
+		if _, err := db.Exec("CREATE TABLE " + name + " AS SELECT * EXCLUDE(batch_id) FROM read_" + name + " WHERE false"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	_, err := db.Exec(`INSERT INTO span_rollup SELECT namespace,date_trunc('minute',start_time::TIMESTAMP_NS),service,coalesce(kind,''),coalesce(status,''),count(*),sum(duration_ms),min(duration_ms),max(duration_ms),histogram(` + rollupsql.Bin("duration_ms") + `) FROM spans WHERE service IS NOT NULL GROUP BY ALL`)
-	if err != nil {
-		return err
-	}
-	if _, err := db.Exec(`DELETE FROM log_rollup; INSERT INTO log_rollup SELECT namespace,date_trunc('minute',time::TIMESTAMP_NS),service,coalesce(severity,''),count(*) FROM logs WHERE service IS NOT NULL GROUP BY ALL`); err != nil {
-		return err
-	}
-	_, err = db.Exec(`DELETE FROM endpoint_rollup; INSERT INTO endpoint_rollup SELECT namespace,date_trunc('minute',start_time::TIMESTAMP_NS),service,coalesce(kind,''),coalesce(status,''),_a_http_route,false,count(*),sum(duration_ms),min(duration_ms),max(duration_ms),histogram(` + rollupsql.Bin("duration_ms") + `) FROM spans WHERE service IS NOT NULL AND _a_http_route<>'' GROUP BY ALL`)
-	return err
 }
 
 // SeedSpanRollup represents a minute of constant-duration spans split by status.
@@ -82,5 +77,23 @@ func SeedSpanRollup(t testing.TB, db *sql.DB, at time.Time, namespace, service, 
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+var spanBatchSequence atomic.Uint64
+
+// CommitSpans publishes a constant-duration population for snapshot-backed readers.
+func CommitSpans(t testing.TB, repo *telemetrystore.Repository, at time.Time, namespace, service, kind string, count, errors int, duration float64) {
+	t.Helper()
+	batch := telemetrystore.Batch{ID: fmt.Sprintf("spans-%d", spanBatchSequence.Add(1))}
+	for i := range count {
+		status := "STATUS_CODE_OK"
+		if i < errors {
+			status = "STATUS_CODE_ERROR"
+		}
+		batch.Spans = append(batch.Spans, telemetry.Span{Namespace: namespace, ServiceName: service, Kind: kind, StartUnixNanos: at.UnixNano(), EndUnixNanos: at.Add(time.Duration(duration * float64(time.Millisecond))).UnixNano(), DurationMS: duration, StatusCode: status})
+	}
+	if err := repo.Commit(t.Context(), batch); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -56,7 +56,7 @@ func TestCreateTables_CacheTablesIncludePartitionColumns(t *testing.T) {
 	rows, err := db.Query(`
 SELECT table_name, column_name
 FROM duckdb_columns()
-WHERE table_name IN ('service_rollup', 'edge_rollup', 'read_trace_exemplars', 'read_resource_inventory', 'rollup_state')
+WHERE table_name IN ('read_service_rollup', 'edge_rollup', 'read_trace_exemplars', 'read_resource_inventory', 'rollup_state')
 ORDER BY table_name, column_name`)
 	if err != nil {
 		t.Fatalf("query duckdb_columns failed: %v", err)
@@ -79,7 +79,7 @@ ORDER BY table_name, column_name`)
 	}
 
 	required := map[string][]string{
-		"service_rollup":          {"namespace", "bucket", "service"},
+		"read_service_rollup":     {"batch_id", "namespace", "bucket", "service"},
 		"edge_rollup":             {"namespace", "bucket", "caller", "callee", "edge_type"},
 		"read_trace_exemplars":    {"batch_id", "namespace", "service", "minute", "trace_id", "start_unix_nano", "duration", "has_error", "in_full", "in_suffix", "in_prefix"},
 		"read_resource_inventory": {"batch_id", "signal", "namespace", "service", "resource", "first_seen", "last_seen"},

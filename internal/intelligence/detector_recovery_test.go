@@ -2,7 +2,7 @@ package intelligence
 
 import (
 	"context"
-	"database/sql"
+
 	"errors"
 	"testing"
 	"time"
@@ -15,16 +15,17 @@ import (
 	telemetrystore "github.com/labstack/pitot/internal/telemetry/store"
 )
 
-func seedDetectorRecoveryRollup(t *testing.T, db *sql.DB, end time.Time) {
+func seedDetectorRecoveryRollup(t *testing.T, e *detectorEngine, end time.Time) {
 	t.Helper()
 	for i, count := range []int{100, 200, 300, 3000, 3000, 3000} {
 		rate, p95 := 0.0, float64(i+1)*10
 		if i >= 3 {
 			rate, p95 = .5, 1000
 		}
-		querytest.SeedSpanRollup(t, db, end.Add(time.Duration(i-6)*5*time.Minute), "default", "api", "", count, int(float64(count)*rate), p95)
+		querytest.CommitSpans(t, e.repo, end.Add(time.Duration(i-6)*5*time.Minute), "default", "api", "", count, int(float64(count)*rate), p95)
 	}
-	if _, err := db.Exec(`INSERT INTO rollup_state VALUES ('service_rollup_v3',?,now())`, end.Add(30*time.Second).UnixNano()); err != nil {
+	e.completed = end
+	if _, err := e.RefreshReadCaches(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -39,7 +40,7 @@ func TestDetectorRetriesFailedQueriesAtUnchangedWatermark(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				connector := newDetectorEngine(t)
 				end := time.Now().UTC().Truncate(time.Minute).Add(-2 * time.Hour)
-				seedDetectorRecoveryRollup(t, connector.DB, end)
+				seedDetectorRecoveryRollup(t, connector, end)
 				d := NewDetector(connector, DefaultDetectorConfig())
 				if withPrevious {
 					d.publishSnapshot(Snapshot{GeneratedAt: time.Now().Add(-time.Minute), evaluatedThrough: end.Add(-time.Minute), HealthScore: 85})
@@ -80,19 +81,9 @@ func TestDetectorRetriesFailedQueriesAtUnchangedWatermark(t *testing.T) {
 }
 
 func TestDetectorRetriesPersistenceAtUnchangedWatermark(t *testing.T) {
-	cfg := config.Config{DataDir: t.TempDir(), DuckDBMemory: "256MB", DuckDBThreads: 2, DuckDBMaxConns: 2}
-	repo, err := telemetrystore.Open(cfg.TelemetryDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer repo.Close()
-	duck, err := engine.NewDuck(t.Context(), cfg, repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer duck.Close()
+	duck := newDetectorEngine(t)
 	end := time.Now().UTC().Truncate(time.Minute).Add(-2 * time.Hour)
-	seedDetectorRecoveryRollup(t, duck.DB, end)
+	seedDetectorRecoveryRollup(t, duck, end)
 	d := NewDetector(duck, DefaultDetectorConfig())
 	d.runCheck(t.Context())
 	previous := d.LatestSnapshot()
@@ -171,7 +162,7 @@ func TestDetectorRetriesPatternFailureWithoutPublishingHealthySnapshot(t *testin
 		t.Run(name, func(t *testing.T) {
 			connector := newDetectorEngine(t)
 			end := time.Now().UTC().Truncate(time.Minute).Add(-time.Hour)
-			seedDetectorRecoveryRollup(t, connector.DB, end)
+			seedDetectorRecoveryRollup(t, connector, end)
 			d := NewDetector(connector, DefaultDetectorConfig())
 			if withPrevious {
 				d.runCheck(t.Context())
@@ -204,7 +195,7 @@ func TestDetectorKeepsUnpublishedFindingsWhenWatermarkAdvances(t *testing.T) {
 	connector := newDetectorEngine(t)
 	connector.fail = "AS occurrence_count"
 	end := time.Now().UTC().Truncate(time.Minute).Add(-time.Hour)
-	seedDetectorRecoveryRollup(t, connector.DB, end)
+	seedDetectorRecoveryRollup(t, connector, end)
 	d := NewDetector(connector, DefaultDetectorConfig())
 	for range 2 {
 		d.runCheck(t.Context())
@@ -220,12 +211,10 @@ func TestDetectorKeepsUnpublishedFindingsWhenWatermarkAdvances(t *testing.T) {
 	// Replace the failed-publication evaluation with a healthy, later window
 	// while patterns still fail, then recover at that new watermark.
 	advanced := end.Add(time.Minute)
-	if _, err := connector.DB.Exec(`DELETE FROM span_rollup WHERE status='STATUS_CODE_ERROR'; UPDATE span_rollup SET spans=100,hist=map([27],[100::UBIGINT])`); err != nil {
+	if _, err := connector.DB.Exec(`DELETE FROM read_span_rollup WHERE status='STATUS_CODE_ERROR'; UPDATE read_span_rollup SET spans=100,hist=map([27],[100::UBIGINT])`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := connector.DB.Exec(`UPDATE rollup_state SET last_ingested_unix_nano=? WHERE cache_key='service_rollup_v3'`, advanced.Add(30*time.Second).UnixNano()); err != nil {
-		t.Fatal(err)
-	}
+	connector.completed = advanced
 	d.runCheck(t.Context())
 	if d.evaluation == nil || !d.evaluation.through.Equal(advanced) || len(d.evaluation.findings) != 0 || d.LatestSnapshot() != nil || len(d.annotationBatches) != 0 {
 		t.Fatalf("healthy evaluation did not replace the unpublished evaluation: %+v", d.evaluation)

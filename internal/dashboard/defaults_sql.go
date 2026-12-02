@@ -147,6 +147,5 @@ func containerCapacitySQL() string {
  FROM results ORDER BY (reporting<>'reporting') DESC,status DESC NULLS LAST,namespace,host,container`
 }
 
-// Selected resource tuples come from analytical minutes. No partial-second
-// Parquet scan is needed; resource_inventory retains its separate exact contract.
+// Resource summaries retain the first observation of each projected tuple per minute.
 const versionObservationsSQL = `SELECT namespace,service,resource['service.version']::VARCHAR AS version,resource['process.runtime.name']::VARCHAR AS runtime_name,resource['process.runtime.version']::VARCHAR AS runtime_version,resource['telemetry.sdk.language']::VARCHAR AS sdk_language,resource['telemetry.sdk.version']::VARCHAR AS sdk_version,first_seen AS seen FROM resource_rollup WHERE $__window(bucket) AND $__window(first_seen) AND resource['service.version']::VARCHAR<>''`

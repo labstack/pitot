@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,8 +43,16 @@ const tracePruneTailSpans = 250_000
 
 const minuteNanos = int64(60_000_000_000)
 
+// The first representable minute starts partway through a calendar minute.
+// DuckDB reserves the first two int64 values for its timestamp representation.
+const firstFiniteNanos = math.MinInt64 + 2
+const firstWholeMinute = (firstFiniteNanos / minuteNanos) * minuteNanos
+
 // floorMinute is floor division, also for instants before the epoch.
 func floorMinute(nanos int64) int64 {
+	if nanos < firstWholeMinute {
+		return firstFiniteNanos
+	}
 	m := nanos % minuteNanos
 	if m < 0 {
 		m += minuteNanos
@@ -53,7 +62,7 @@ func floorMinute(nanos int64) int64 {
 
 // minuteSQL matches floorMinute: DuckDB's % keeps the dividend's sign.
 func minuteSQL(column string) string {
-	return column + "-((" + column + "%60000000000)+60000000000)%60000000000"
+	return fmt.Sprintf("CASE WHEN %[1]s < %[2]d THEN %[3]d::BIGINT ELSE %[1]s-((%[1]s%%60000000000)+60000000000)%%60000000000 END", column, firstWholeMinute, firstFiniteNanos)
 }
 
 const (

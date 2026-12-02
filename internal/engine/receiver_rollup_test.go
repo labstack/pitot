@@ -62,7 +62,7 @@ func TestReceiverSummariesRepairRetriesLateDataAndRetirement(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireRowCount(t, d.DB, `SELECT count(*) FROM receiver_rollup WHERE name=?`, "system.cpu.time", 0)
-	requireRowCount(t, d.DB, `SELECT count(*) FROM resource_rollup WHERE service=?`, "svc", 0)
+	requireSnapshotCount(t, d, `SELECT count(*) FROM resource_rollup WHERE service=?`, 0, "svc")
 	requireRowCount(t, d.DB, `SELECT count(*) FROM receiver_entity_rollup WHERE service=?`, "svc", 0)
 }
 
@@ -201,7 +201,7 @@ func TestReceiverSummariesUseConvertedResourceKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireRowCount(t, d.DB, "SELECT count(*) FROM receiver_rollup WHERE container_id IS NULL AND resource['container.id'] IS NULL AND service=?", "svc", 1)
-	requireRowCount(t, d.DB, "SELECT count(*) FROM resource_rollup WHERE resource['service.version'] IS NULL AND service=?", "svc", 1)
+	requireSnapshotCount(t, d, "SELECT count(*) FROM resource_rollup WHERE resource['service.version'] IS NULL AND service=?", 1, "svc")
 	requireRowCount(t, d.DB, "SELECT count(*) FROM metrics WHERE resource['container.id'] IS NOT NULL AND _r_container_id IS NULL AND _r_service_version IS NULL AND service=?", "svc", 1)
 }
 
@@ -226,7 +226,7 @@ func TestResourceSummariesCollapseUnrelatedKeysAndKeepExactBounds(t *testing.T) 
 	}
 	var n int
 	var first, last int64
-	if err := d.DB.QueryRow(`SELECT count(*),epoch_ns(min(first_seen)),epoch_ns(max(last_seen)) FROM resource_rollup WHERE signal='metrics' AND resource['service.version']::VARCHAR='42'`).Scan(&n, &first, &last); err != nil {
+	if err := d.QueryRowScan(t.Context(), []any{&n, &first, &last}, `SELECT count(*),epoch_ns(min(first_seen)),epoch_ns(max(last_seen)) FROM resource_rollup WHERE signal='metrics' AND resource['service.version']::VARCHAR='42'`); err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 || first != at.Add(time.Nanosecond).UnixNano() || last != at.Add(5*time.Second+time.Nanosecond).UnixNano() {

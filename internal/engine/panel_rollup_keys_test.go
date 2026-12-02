@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,13 @@ var panelRollupKeys = []struct {
 	{"endpoint_rollup", "namespace,bucket,service,kind,status,route,overflow"},
 }
 
+func physicalRollup(table, keys string) (string, string) {
+	if slices.Contains(additiveRollups, table) {
+		return "read_" + table, "batch_id," + keys
+	}
+	return table, keys
+}
+
 // derivedRollupKeys also dropped their ART primary keys. Their INSERT SQL is
 // too complex to re-derive from raw rows here, so they are guarded for schema
 // shape (no index, NOT NULL keys) and for key uniqueness after each refresh,
@@ -37,6 +45,7 @@ func TestPanelRollupKeysKeepNotNullWithoutIndexes(t *testing.T) {
 	d, _ := newBatchCacheTest(t)
 	for _, table := range panelRollupKeys {
 		t.Run(table.table, func(t *testing.T) {
+			table.table, table.keys = physicalRollup(table.table, table.keys)
 			var constraints, indexes int
 			if err := d.DB.QueryRowContext(t.Context(), `SELECT count(*) FROM duckdb_constraints() WHERE table_name=? AND constraint_type IN ('PRIMARY KEY','UNIQUE')`, table.table).Scan(&constraints); err != nil {
 				t.Fatal(err)
@@ -72,6 +81,7 @@ func TestDerivedRollupKeysDropIndexesKeepNotNull(t *testing.T) {
 	d, _ := newBatchCacheTest(t)
 	for _, table := range derivedRollupKeys {
 		t.Run(table.table, func(t *testing.T) {
+			table.table, table.keys = physicalRollup(table.table, table.keys)
 			var constraints, indexes int
 			if err := d.DB.QueryRowContext(t.Context(), `SELECT count(*) FROM duckdb_constraints() WHERE table_name=? AND constraint_type IN ('PRIMARY KEY','UNIQUE')`, table.table).Scan(&constraints); err != nil {
 				t.Fatal(err)
@@ -116,10 +126,8 @@ func TestPanelRollupKeysSurviveLateRepairRetryAndRollback(t *testing.T) {
 	}
 	refreshPanelRollupKeys(t, d)
 	refreshPanelRollupKeys(t, d)
-	for _, table := range panelRollupKeys {
-		if _, err := d.DB.ExecContext(t.Context(), "CREATE TABLE before_"+table.table+" AS SELECT * FROM "+table.table); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := d.DB.Exec("CREATE TABLE before_endpoint_rollup AS SELECT * FROM endpoint_rollup"); err != nil {
+		t.Fatal(err)
 	}
 	before, err := d.RollupWatermark(t.Context())
 	if err != nil {
@@ -128,8 +136,7 @@ func TestPanelRollupKeysSurviveLateRepairRetryAndRollback(t *testing.T) {
 	if err := repo.Commit(t.Context(), panelRollupKeyBatch("late", at.Add(20*time.Second), 1, true)); err != nil {
 		t.Fatal(err)
 	}
-	// Endpoint insertion follows the span aggregate insertion. Failure here
-	// must roll back the shared transaction, including all earlier deletions.
+	// An endpoint insertion failure must roll back the preceding deletions.
 	if _, err := d.DB.ExecContext(t.Context(), `ALTER TABLE endpoint_rollup ADD COLUMN incompatible BOOLEAN`); err != nil {
 		t.Fatal(err)
 	}
@@ -139,13 +146,7 @@ func TestPanelRollupKeysSurviveLateRepairRetryAndRollback(t *testing.T) {
 	if _, err := d.DB.ExecContext(t.Context(), `ALTER TABLE endpoint_rollup DROP COLUMN incompatible`); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range panelRollupKeys {
-		var differences int
-		query := "SELECT count(*) FROM ((SELECT * FROM " + table.table + " EXCEPT ALL SELECT * FROM before_" + table.table + ") UNION ALL (SELECT * FROM before_" + table.table + " EXCEPT ALL SELECT * FROM " + table.table + "))"
-		if err := d.DB.QueryRowContext(t.Context(), query).Scan(&differences); err != nil || differences != 0 {
-			t.Fatalf("rollback changed %s: differences=%d err=%v", table.table, differences, err)
-		}
-	}
+	requireSnapshotCount(t, d, `SELECT count(*) FROM ((SELECT * FROM endpoint_rollup EXCEPT ALL SELECT * FROM before_endpoint_rollup) UNION ALL (SELECT * FROM before_endpoint_rollup EXCEPT ALL SELECT * FROM endpoint_rollup))`, 0)
 	if got, err := d.RollupWatermark(t.Context()); err != nil || !got.Equal(before) {
 		t.Fatalf("rollback changed watermark: %v -> %v: %v", before, got, err)
 	}
@@ -203,16 +204,15 @@ func TestPanelRollupKeysUpgradePreviousCacheOnReopen(t *testing.T) {
 		t.Fatal("fixture did not warm analytical progress")
 	}
 	metadata := repo.Parquet.BatchMetadata()
-	for _, table := range append(append([]struct{ table, keys string }{}, panelRollupKeys...), derivedRollupKeys...) {
-		// Recreate the exact previous physical key design, rather than only
-		// changing a version number on an already unindexed cache.
-		if _, err := d.DB.ExecContext(t.Context(), "ALTER TABLE "+table.table+" ADD PRIMARY KEY ("+table.keys+")"); err != nil {
+	// Version 21 stored the public summaries as physical tables.
+	for _, name := range additiveRollups {
+		if _, err := d.DB.Exec("DROP VIEW " + name + "; CREATE TABLE " + name + " AS SELECT * EXCLUDE(batch_id) FROM read_" + name); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, statement := range []string{
-		`UPDATE read_cache_version SET version=19`,
-		`UPDATE rollup_schema_version SET version=4`,
+		`UPDATE read_cache_version SET version=21`,
+		`UPDATE rollup_schema_version SET version=6`,
 		`INSERT INTO anomaly_log VALUES ('upgrade','svc','latency',now(),now(),'witness','preserve me')`,
 		`INSERT INTO read_edge_buckets VALUES ('upgrade',now(),10)`,
 		`INSERT INTO edge_rollup (namespace,bucket,caller,callee,calls) VALUES ('upgrade',now(),'a','b',1)`,
@@ -244,13 +244,13 @@ func TestPanelRollupKeysUpgradePreviousCacheOnReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for table, want := range map[string]int{"read_cache_version": 21, "rollup_schema_version": 6} {
+	for table, want := range map[string]int{"read_cache_version": 22, "rollup_schema_version": 7} {
 		var got int
 		if err := d.DB.QueryRowContext(t.Context(), "SELECT version FROM "+table).Scan(&got); err != nil || got != want {
 			t.Fatalf("reopened %s=%d want=%d: %v", table, got, want, err)
 		}
 	}
-	for _, table := range []string{"span_rollup", "log_rollup", "endpoint_rollup", "service_rollup", "edge_rollup", "receiver_rollup", "resource_rollup", "receiver_entity_rollup", "rollup_state", "version_rollup", "version_rollup_batches", "read_batches", "read_trace_exemplars", "read_resource_inventory", "read_resource_seconds", "read_metric_names", "read_edge_buckets"} {
+	for _, table := range []string{"read_span_rollup", "read_log_rollup", "endpoint_rollup", "read_service_rollup", "edge_rollup", "receiver_rollup", "read_resource_rollup", "receiver_entity_rollup", "rollup_state", "version_rollup", "version_rollup_batches", "read_batches", "read_trace_exemplars", "read_resource_inventory", "read_resource_seconds", "read_metric_names", "read_edge_buckets"} {
 		var count int
 		if err := d.DB.QueryRowContext(t.Context(), "SELECT count(*) FROM "+table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("previous %s survived rebuild: count=%d: %v", table, count, err)
@@ -271,6 +271,7 @@ func TestPanelRollupKeysUpgradePreviousCacheOnReopen(t *testing.T) {
 		t.Fatalf("canonical rows after reopen=%d/%d: %v", spans, logs, err)
 	}
 	for _, table := range append(append([]struct{ table, keys string }{}, panelRollupKeys...), derivedRollupKeys...) {
+		table.table, table.keys = physicalRollup(table.table, table.keys)
 		var indexes int
 		if err := d.DB.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM duckdb_constraints() WHERE table_name=? AND constraint_type IN ('PRIMARY KEY','UNIQUE'))+(SELECT count(*) FROM duckdb_indexes() WHERE table_name=?)`, table.table, table.table).Scan(&indexes); err != nil || indexes != 0 {
 			t.Fatalf("reopened %s key indexes=%d: %v", table.table, indexes, err)
@@ -324,13 +325,16 @@ func panelRollupKeyBatch(id string, at time.Time, services int, overflow bool) t
 
 func refreshPanelRollupKeys(t *testing.T, d *Duck) {
 	t.Helper()
+	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := d.refreshServiceRollup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	for _, table := range append(append([]struct{ table, keys string }{}, panelRollupKeys...), derivedRollupKeys...) {
 		var duplicates int
 		query := "SELECT count(*) FROM (SELECT " + table.keys + " FROM " + table.table + " GROUP BY " + table.keys + " HAVING count(*)<>1)"
-		if err := d.DB.QueryRowContext(t.Context(), query).Scan(&duplicates); err != nil || duplicates != 0 {
+		if err := d.QueryRowScan(t.Context(), []any{&duplicates}, query); err != nil || duplicates != 0 {
 			t.Fatalf("%s duplicate complete keys=%d: %v", table.table, duplicates, err)
 		}
 	}

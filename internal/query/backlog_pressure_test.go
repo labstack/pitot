@@ -495,7 +495,7 @@ func runPanelPressure(t *testing.T, assertUsable bool) {
 	exactCtx, stopExact := context.WithTimeout(ctx, 30*time.Second)
 	defer stopExact()
 	var spanCount, logCount, rolledSpans, rolledLogs int64
-	err := d.DB.QueryRowContext(exactCtx, "SELECT coalesce(sum(spans),0),coalesce(sum(log_count),0) FROM service_rollup WHERE namespace='pressure'").Scan(&rolledSpans, &rolledLogs)
+	err := d.QueryRowScan(exactCtx, []any{&rolledSpans, &rolledLogs}, "SELECT coalesce(sum(spans),0),coalesce(sum(log_count),0) FROM service_rollup WHERE namespace='pressure'")
 	pressureError(t, "service_rollup/exact_counts", time.Now(), err)
 	for _, b := range repo.Parquet.BatchMetadata() {
 		spanCount += int64(b.Spans)

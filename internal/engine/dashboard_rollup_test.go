@@ -40,7 +40,7 @@ func TestDashboardRollupsBoundRoutesAndRepairLateData(t *testing.T) {
 			t.Fatalf("count=%d hist=%d overflow=%d want=%d", count, hist, over, n)
 		}
 		var logCount int
-		if err := d.DB.QueryRow(`SELECT sum(logs) FROM log_rollup`).Scan(&logCount); err != nil || logCount != n {
+		if err := d.QueryRowScan(t.Context(), []any{&logCount}, `SELECT sum(logs) FROM log_rollup`); err != nil || logCount != n {
 			t.Fatalf("logs=%d want=%d: %v", logCount, n, err)
 		}
 	}
@@ -82,7 +82,7 @@ func TestLogRollupIncludesMissingService(t *testing.T) {
 	if _, err := d.refreshServiceRollup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	requireRowCount(t, d.DB, `SELECT count(*) FROM log_rollup WHERE service='' AND logs=?`, 1, 1)
+	requireSnapshotCount(t, d, `SELECT count(*) FROM log_rollup WHERE service='' AND logs=?`, 1, 1)
 }
 
 func TestResourceBoundaryCombinesExactEdges(t *testing.T) {

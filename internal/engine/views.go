@@ -8,13 +8,9 @@ import (
 	"github.com/labstack/pitot/internal/telemetry"
 )
 
-// service_rollup drops its compound ART primary key for the same reason as the
-// scan summaries below. refreshServiceRollup replaces each affected scope in one
-// serialized transaction and joins counts to the distinct affected keys, so
-// uniqueness holds without an index DuckDB would probe under the checkpoint
-// vacuum lock. Keep every key column NOT NULL.
 const createServiceRollupTable = `
-CREATE TABLE IF NOT EXISTS service_rollup (
+CREATE TABLE IF NOT EXISTS read_service_rollup (
+  batch_id VARCHAR NOT NULL,
   namespace TEXT NOT NULL,
   bucket TIMESTAMP_NS NOT NULL,
   service TEXT NOT NULL,
@@ -24,13 +20,9 @@ CREATE TABLE IF NOT EXISTS service_rollup (
   log_count BIGINT DEFAULT 0
 );`
 
-// These scan-oriented summaries intentionally have no ART primary key.
-// refreshServiceRollup serializes complete affected-scope replacement in one
-// transaction, and each INSERT groups by the complete logical key. Keep every
-// key column NOT NULL. A compound ART cannot accelerate these scans, but the
-// pinned engine probes it under a vacuum lock that waits on full checkpoints.
 const createSpanRollupTable = `
-CREATE TABLE IF NOT EXISTS span_rollup (
+CREATE TABLE IF NOT EXISTS read_span_rollup (
+  batch_id VARCHAR NOT NULL,
   namespace TEXT NOT NULL,
   bucket TIMESTAMP_NS NOT NULL,
   service TEXT NOT NULL,
@@ -55,7 +47,8 @@ CREATE TABLE IF NOT EXISTS endpoint_rollup (
 );`
 
 const createLogRollupTable = `
-CREATE TABLE IF NOT EXISTS log_rollup (
+CREATE TABLE IF NOT EXISTS read_log_rollup (
+  batch_id VARCHAR NOT NULL,
  namespace TEXT NOT NULL, bucket TIMESTAMP_NS NOT NULL, service TEXT NOT NULL, severity TEXT NOT NULL,
  logs BIGINT
 );`
@@ -120,6 +113,9 @@ func CreateViews(db *sql.DB) error {
 	statements := []string{macroAttr}
 	for _, signal := range telemetry.Signals {
 		statements = append(statements, createView(signal.Name))
+	}
+	for _, name := range additiveRollups {
+		statements = append(statements, "CREATE OR REPLACE VIEW "+name+" AS SELECT * EXCLUDE(batch_id) FROM read_"+name+" WHERE false")
 	}
 	for _, stmt := range append(statements, `CREATE OR REPLACE VIEW resource_inventory AS `+emptyResourceInventory) {
 		if _, err := db.Exec(stmt); err != nil {

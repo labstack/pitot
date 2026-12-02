@@ -63,6 +63,9 @@ func TestDependenciesKeyedTraversalIsBoundedAndScoped(t *testing.T) {
 		t.Fatal("unbounded traversal accepted")
 	}
 	// The cap includes roots in every namespace, even when a root has no edges.
+	if _, err := db.Exec("DROP VIEW service_rollup; CREATE TABLE service_rollup AS SELECT * EXCLUDE(batch_id) FROM read_service_rollup"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.Exec("INSERT INTO service_rollup (namespace,bucket,service) VALUES ('aaa',?,'a')", start); err != nil {
 		t.Fatal(err)
 	}

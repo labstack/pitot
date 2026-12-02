@@ -15,7 +15,6 @@ import (
 	"github.com/labstack/pitot/internal/config"
 	"github.com/labstack/pitot/internal/dashboard"
 	"github.com/labstack/pitot/internal/engine"
-	"github.com/labstack/pitot/internal/engine/querytest"
 	pitotmcp "github.com/labstack/pitot/internal/mcp"
 	"github.com/labstack/pitot/internal/query"
 	controlstore "github.com/labstack/pitot/internal/store"
@@ -42,7 +41,7 @@ func TestDashboardEvalGoldensCurrent(t *testing.T) {
 	if err = repo.Commit(t.Context(), telemetrystore.Batch{ID: "eval_fixture", Spans: []telemetry.Span{{Namespace: "shop", ServiceName: "checkout", TraceID: "trace", SpanID: "span", Name: "request", Kind: "SPAN_KIND_SERVER", StartUnixNanos: from.UnixNano(), EndUnixNanos: from.Add(time.Millisecond).UnixNano(), DurationMS: 1, StatusCode: "STATUS_CODE_OK", IngestedAt: from.UnixNano()}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := querytest.RefreshSpanRollup(engine.DB); err != nil {
+	if _, err := engine.RefreshDashboardRollups(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	executor := query.NewExecutor(engine, 30)
@@ -135,11 +134,13 @@ func TestDashboardEvalGoldensCurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := range results {
-		results[i].ElapsedMS = 0
-	}
-	for i := range addedResults {
-		addedResults[i].ElapsedMS = 0
+	for _, panels := range [][]query.Result{results, addedResults} {
+		for i := range panels {
+			panels[i].ElapsedMS = 0
+			if panels[i].FreshToMS != 0 {
+				panels[i].FreshToMS = to.UnixMilli()
+			}
+		}
 	}
 	if results[1].Status != "ok" || results[1].Frame != nil {
 		t.Fatalf("text shape: %#v", results[1])
