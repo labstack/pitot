@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/labstack/pitot/internal/annotations"
 	"github.com/labstack/pitot/internal/metrics"
 	"github.com/labstack/pitot/internal/queryrows"
 	"github.com/labstack/pitot/internal/telemetry"
@@ -196,7 +198,7 @@ func TestVariableOptionsAndServiceGuidanceShedWhenReadSlotsAreBusy(t *testing.T)
 	t.Cleanup(e.Close)
 	e.now = fixture.now
 	e.batchTimeout = 10 * time.Millisecond
-	release, err := e.admitInteractive(t.Context(), metrics.ReadAnnotations)
+	release, err := e.admitInteractive(t.Context(), metrics.ReadAnnotations, e.batchTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,4 +217,110 @@ func TestVariableOptionsAndServiceGuidanceShedWhenReadSlotsAreBusy(t *testing.T)
 			t.Errorf("%s: got %v, want ErrBusy", name, err)
 		}
 	}
+}
+
+type queryFunc func(context.Context, string, ...any) (queryrows.Rows, error)
+
+func (q queryFunc) QueryContext(ctx context.Context, sql string, args ...any) (queryrows.Rows, error) {
+	return q(ctx, sql, args...)
+}
+
+type panicCloseRows struct{ fakeRows }
+
+func (panicCloseRows) Close() error { panic("close") }
+
+func TestInteractiveSlotSurvivesSetupAndClosePanics(t *testing.T) {
+	e := newAdmissionFixture(t, 1, 0, 0)
+	for _, stage := range []string{"setup", "close"} {
+		func() {
+			defer func() {
+				if got := recover(); got != stage {
+					t.Fatalf("panic = %v, want %s", got, stage)
+				}
+			}()
+			reader := e.AdmitReader(queryFunc(func(context.Context, string, ...any) (queryrows.Rows, error) {
+				if stage == "setup" {
+					panic(stage)
+				}
+				return panicCloseRows{}, nil
+			}), metrics.ReadSchema)
+			rows, err := reader.QueryContext(t.Context(), "SELECT 1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = rows.Close()
+		}()
+		if got := e.admission.snapshot().InUse[metrics.ReadSchema]; got != 0 {
+			t.Fatalf("%s panic left %d slots in use", stage, got)
+		}
+	}
+}
+
+func TestExhaustedRowsReleaseInteractiveSlotBeforeClose(t *testing.T) {
+	e := newAdmissionFixture(t, 1, 0, 0)
+	reader := e.AdmitReader(fakeReader{rows: fakeRows{closed: new(bool)}}, metrics.ReadVariables)
+	rows, err := reader.QueryContext(t.Context(), "SELECT 1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows.Next() || e.admission.snapshot().InUse[metrics.ReadVariables] != 0 {
+		t.Fatal("exhausted rows kept the slot")
+	}
+	_ = rows.Close()
+	if e.admission.snapshot().InUse[metrics.ReadVariables] != 0 {
+		t.Fatal("slot released twice")
+	}
+}
+
+type nestedTransaction struct {
+	fakeReader
+	db queryrows.Queryer
+}
+
+func (n nestedTransaction) WithReadTransaction(_ context.Context, read func(queryrows.Queryer) error) error {
+	return read(n.db)
+}
+
+func TestTransactionQueriesInheritSlotWithCallerContext(t *testing.T) {
+	e := newAdmissionFixture(t, 1, 0, 0)
+	e.batchTimeout = 10 * time.Millisecond
+	q := e.AdmitReader(fakeReader{rows: fakeRows{closed: new(bool)}}, metrics.ReadAnnotations)
+	rt := e.AdmitReader(nestedTransaction{db: q}, metrics.ReadAnnotations).(queryrows.ReadTransactioner)
+	ctx := t.Context()
+	err := rt.WithReadTransaction(ctx, func(db queryrows.Queryer) error {
+		rows, err := db.QueryContext(ctx, "SELECT 1")
+		if err != nil {
+			return err
+		}
+		return rows.Close()
+	})
+	if err != nil || e.InteractiveRefusals() != 0 {
+		t.Fatalf("nested statement: %v, refusals=%d", err, e.InteractiveRefusals())
+	}
+}
+
+func TestSaturatedGuidanceAndAnnotationsReturnBusyWithDefaultDeadlines(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := newAdmissionFixture(t, 1, 0, 0)
+		ctx := t.Context()
+		if err := e.admission.acquire(ctx, metrics.ReadPanel); err != nil {
+			t.Fatal(err)
+		}
+		defer e.admission.release(metrics.ReadPanel)
+		end := time.Now()
+		start := end.Add(-time.Hour)
+		reader := annotations.New(e.AdmitReader(fakeReader{}, metrics.ReadAnnotations))
+		if _, err := reader.Read(ctx, annotations.Request{From: start, To: end}); err != ErrBusy {
+			t.Fatalf("annotations: %v", err)
+		}
+		if _, err := e.ServiceGuidance(ctx, start, end, "", "checkout"); err != ErrBusy {
+			t.Fatalf("service guidance: %v", err)
+		}
+		if _, _, err := e.EmptyGuidance(ctx, RunRequest{Dashboard: shopDashboard()}); err != ErrBusy {
+			t.Fatalf("empty guidance: %v", err)
+		}
+		if got := e.InteractiveRefusals(); got != 3 {
+			t.Fatalf("refusals=%d, want 3", got)
+		}
+	})
 }

@@ -57,12 +57,39 @@ func (e *Executor) ResolveVariables(ctx context.Context, req ResolveRequest) (ma
 	return options, nil
 }
 
-// values resolves the current value of every variable for a run. Options are
+// addPanelVariables includes dependencies used by query variables' own filters.
+func (checked *Checked) addPanelVariables(id string, names map[string]bool) {
+	var visit func(string)
+	visit = func(name string) {
+		if names[name] {
+			return
+		}
+		names[name] = true
+		for _, f := range checked.VarFilters[name] {
+			for _, param := range f.Params {
+				visit(param)
+			}
+		}
+	}
+	for _, f := range checked.Filters[id] {
+		for _, param := range f.Params {
+			visit(param)
+		}
+	}
+	for _, param := range checked.SQLParams[id] {
+		visit(param)
+	}
+}
+
+// values resolves the needed variables in dashboard order (nil selects all). Options are
 // queried only for a query variable with no provided value, no default and no
 // All, which is the one case that needs them.
-func (e *Executor) values(ctx context.Context, d *Dashboard, checked *Checked, start, end time.Time, provided map[string]Value) (map[string]Value, error) {
+func (e *Executor) values(ctx context.Context, d *Dashboard, checked *Checked, start, end time.Time, provided map[string]Value, needed map[string]bool) (map[string]Value, error) {
 	values := map[string]Value{}
 	for _, v := range d.Variables {
+		if needed != nil && !needed[v.Name] {
+			continue
+		}
 		given, ok := provided[v.Name]
 		if ok && !v.Multi && !given.All && len(given.Values) == 0 {
 			ok = false

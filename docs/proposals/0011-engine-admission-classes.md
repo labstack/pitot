@@ -254,8 +254,9 @@ earlier measurements, A/B on chip x86_64 / Hetzner, never pico):
   still caps admitted concurrency at `pool` and stops unbounded oversubscription,
   though admitted interactive reads can occupy every connection so direct `/readyz`
   or nested reads may still wait on `DB.Conn` until Phase 2/3. Variable options
-  and MCP empty-result guidance now acquire a slot per statement. Exemplar variable
-  resolution reuses its run’s slot. Schema discovery retains its two-flight
+  acquire a slot per statement. MCP empty-result guidance takes one slot for
+  its sequential reads and starts its execution timeout after admission.
+  Exemplar variable resolution reuses its run’s slot. Schema discovery retains its two-flight
   cap and releases its interactive slot between statements. Per-path wait,
   admission outcomes, queue depth and slot usage are available alongside
   DuckDB thread, active statement, write-pool and Go scheduler gauges. This yields the clean baseline for the

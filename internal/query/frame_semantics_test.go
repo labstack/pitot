@@ -139,7 +139,7 @@ func TestSingleEmptySelectionFallsBack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		values, err := e.values(t.Context(), &d, checked, fixtureStart, fixtureStart.Add(time.Hour), given)
+		values, err := e.values(t.Context(), &d, checked, fixtureStart, fixtureStart.Add(time.Hour), given, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

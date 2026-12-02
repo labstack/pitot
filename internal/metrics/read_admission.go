@@ -89,11 +89,17 @@ var admissionSource atomic.Pointer[func() ReadAdmissionStats]
 var saturationSource atomic.Pointer[func() DuckDBSaturation]
 
 func SetReadAdmissionSource(stats func() ReadAdmissionStats) func() {
+	if stats == nil {
+		return func() {}
+	}
 	admissionSource.Store(&stats)
 	return func() { admissionSource.CompareAndSwap(&stats, nil) }
 }
 
 func SetDuckDBSaturationSource(stats func() DuckDBSaturation) func() {
+	if stats == nil {
+		return func() {}
+	}
 	saturationSource.Store(&stats)
 	return func() { saturationSource.CompareAndSwap(&stats, nil) }
 }
@@ -143,8 +149,14 @@ func (readSaturationCollector) Collect(ch chan<- prometheus.Metric) {
 		{Name: "/sched/gomaxprocs:threads"},
 	}
 	runtimemetrics.Read(samples)
-	runnable := float64(samples[0].Value.Uint64())
-	gauge(goRunnable, runnable)
-	gauge(goNotInGo, float64(samples[1].Value.Uint64()))
-	gauge(goRunnablePerCPU, runnable/float64(max(1, samples[2].Value.Uint64())))
+	if samples[0].Value.Kind() == runtimemetrics.KindUint64 {
+		runnable := float64(samples[0].Value.Uint64())
+		gauge(goRunnable, runnable)
+		if samples[2].Value.Kind() == runtimemetrics.KindUint64 {
+			gauge(goRunnablePerCPU, runnable/float64(max(1, samples[2].Value.Uint64())))
+		}
+	}
+	if samples[1].Value.Kind() == runtimemetrics.KindUint64 {
+		gauge(goNotInGo, float64(samples[1].Value.Uint64()))
+	}
 }

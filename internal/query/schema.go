@@ -8,7 +8,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/labstack/pitot/internal/metrics"
@@ -84,9 +83,10 @@ type schemaEntry struct {
 }
 
 type schemaFlight struct {
-	done   chan struct{}
-	schema *Schema
-	err    error
+	done       chan struct{}
+	schema     *Schema
+	namespaces []string
+	err        error
 }
 
 const (
@@ -95,9 +95,6 @@ const (
 	maxSchemaEntries = 64
 	namespacesKey    = "\x00namespaces"
 )
-
-// namespaceMu serializes the namespace listing so a burst runs it once.
-var namespaceMu sync.Mutex
 
 // ErrSchemaBusy answers a new window and namespace when the cache holds only
 // in-flight entries, and a caller whose deadline passes while its discovery
@@ -153,75 +150,99 @@ func (e *Executor) Schema(ctx context.Context, req SchemaRequest) (*Schema, erro
 		}
 	}
 	e.mu.Lock()
-	entry = e.schemas[key]
-	flight := entry.flight
-	if flight == nil {
-		if !e.makeSchemaRoom() {
-			e.mu.Unlock()
-			return nil, ErrSchemaBusy
-		}
-		flight = &schemaFlight{done: make(chan struct{})}
-		e.schemas[key] = schemaEntry{flight: flight}
-		e.startDiscovery(key, req, span, flight)
+	// Namespace validation can outlive another caller's entire discovery.
+	now = e.now()
+	if ready := e.schemas[key]; ready.schema != nil && now.Before(ready.expires) && now.Before(ready.stale) {
+		e.mu.Unlock()
+		return ready.schema, nil
 	}
+	flight, err := e.coldDiscovery(key, req, span)
 	e.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if err := flight.wait(ctx); err != nil {
+		return nil, err
+	}
+	return flight.schema, nil
+}
+
+// coldDiscovery joins or starts a detached lookup. The caller holds e.mu.
+func (e *Executor) coldDiscovery(key string, req SchemaRequest, span time.Duration) (*schemaFlight, error) {
+	entry, exists := e.schemas[key]
+	if entry.flight != nil {
+		return entry.flight, nil
+	}
+	if !exists && !e.makeSchemaRoom() {
+		return nil, ErrSchemaBusy
+	}
+	flight := &schemaFlight{done: make(chan struct{})}
+	e.schemas[key] = schemaEntry{flight: flight}
+	e.startDiscovery(key, req, span, flight)
+	return flight, nil
+}
+
+func (f *schemaFlight) wait(ctx context.Context) error {
 	select {
-	case <-flight.done:
-		return flight.schema, flight.err
+	case <-f.done:
+		return f.err
 	case <-ctx.Done():
-		// The discovery runs on; a caller out of time is told to come back.
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, ErrSchemaBusy
+			return ErrSchemaBusy
 		}
-		return nil, ctx.Err()
+		return ctx.Err()
 	}
 }
 
-// checkNamespace rejects a namespace without data in the last 24h, so junk
-// namespaces never start a discovery or take a cache entry.
+// checkNamespace shares the retained namespace listing across all namespace
+// lookups on this executor. Each caller can leave the flight independently.
 func (e *Executor) checkNamespace(ctx context.Context, namespace string) error {
-	namespaceMu.Lock()
-	defer namespaceMu.Unlock()
 	e.mu.Lock()
-	entry, ok := e.schemas[namespacesKey]
-	e.mu.Unlock()
-	if !ok || !e.now().Before(entry.expires) {
-		end := e.now().UTC()
-		var parts []string
-		var args []any
-		for _, name := range SignalNames() {
-			where, a := windowWhere(signals[name], end.Add(-24*time.Hour), end, "")
-			parts = append(parts, "SELECT DISTINCT namespace FROM "+name+" WHERE "+where)
-			args = append(args, a...)
-		}
-		rows, err := e.AdmitReader(e.engine, metrics.ReadSchema).QueryContext(ctx, "SELECT DISTINCT namespace FROM ("+strings.Join(parts, " UNION ALL ")+") WHERE namespace <> '' ORDER BY 1 LIMIT 1000", args...)
-		if err != nil {
-			return err
-		}
-		var names []string
-		for rows.Next() {
-			var n string
-			if err := rows.Scan(&n); err != nil {
-				rows.Close()
-				return err
-			}
-			names = append(names, n)
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return err
-		}
-		entry = schemaEntry{namespaces: names, expires: e.now().Add(schemaTTL)}
-		e.mu.Lock()
-		e.schemas[namespacesKey] = entry
+	entry := e.schemas[namespacesKey]
+	names := entry.namespaces
+	if e.now().Before(entry.expires) {
 		e.mu.Unlock()
+	} else {
+		flight, err := e.coldDiscovery(namespacesKey, SchemaRequest{}, 24*time.Hour)
+		e.mu.Unlock()
+		if err != nil {
+			return err
+		}
+		if err := flight.wait(ctx); err != nil {
+			return err
+		}
+		names = flight.namespaces
 	}
-	if slices.Contains(entry.namespaces, namespace) {
+	if slices.Contains(names, namespace) {
 		return nil
 	}
 	return Problems{{Path: "namespace", Message: fmt.Sprintf("namespace %q has no data in the last 24h", namespace),
-		Hint: "use one of " + strings.Join(entry.namespaces[:min(len(entry.namespaces), 20)], ", ")}}
+		Hint: "use one of " + strings.Join(names[:min(len(names), 20)], ", ")}}
+}
+
+func (e *Executor) discoverNamespaces(ctx context.Context, span time.Duration) ([]string, error) {
+	end := e.now().UTC()
+	var parts []string
+	var args []any
+	for _, name := range SignalNames() {
+		where, a := windowWhere(signals[name], end.Add(-span), end, "")
+		parts = append(parts, "SELECT DISTINCT namespace FROM "+name+" WHERE "+where)
+		args = append(args, a...)
+	}
+	rows, err := e.AdmitReader(e.engine, metrics.ReadSchema).QueryContext(ctx, "SELECT DISTINCT namespace FROM ("+strings.Join(parts, " UNION ALL ")+") WHERE namespace <> '' ORDER BY 1 LIMIT 1000", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		names = append(names, n)
+	}
+	return names, rows.Err()
 }
 
 // makeSchemaRoom removes entries past their stale horizon, then, while the
@@ -261,18 +282,22 @@ func (e *Executor) startDiscovery(key string, req SchemaRequest, span time.Durat
 	e.running.Add(1)
 	go func() {
 		defer e.running.Done()
-		e.discoverFlight(req, span, flight)
+		e.discoverFlight(key, req, span, flight)
 		e.settle(key, flight)
 	}()
 }
 
-func (e *Executor) discoverFlight(req SchemaRequest, span time.Duration, flight *schemaFlight) {
+func (e *Executor) discoverFlight(key string, req SchemaRequest, span time.Duration, flight *schemaFlight) {
 	wait := time.NewTimer(e.discoverWait)
 	select {
 	case e.discoveries <- struct{}{}:
 		wait.Stop()
 		ctx, cancel := context.WithTimeout(e.life, e.discoverRun)
-		flight.schema, flight.err = e.discover(ctx, req, span)
+		if key == namespacesKey {
+			flight.namespaces, flight.err = e.discoverNamespaces(ctx, span)
+		} else {
+			flight.schema, flight.err = e.discover(ctx, req, span)
+		}
 		cancel()
 		<-e.discoveries
 	case <-wait.C:
@@ -291,7 +316,7 @@ func (e *Executor) settle(key string, flight *schemaFlight) {
 		switch {
 		case flight.err == nil:
 			now := e.now()
-			e.schemas[key] = schemaEntry{schema: flight.schema, expires: now.Add(schemaTTL), stale: now.Add(schemaTTL + schemaStale), used: now}
+			e.schemas[key] = schemaEntry{schema: flight.schema, namespaces: flight.namespaces, expires: now.Add(schemaTTL), stale: now.Add(schemaTTL + schemaStale), used: now}
 		case entry.schema != nil:
 			// A failed refresh keeps serving the stale schema until its
 			// horizon and retries ten seconds later.

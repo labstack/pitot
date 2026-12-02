@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/labstack/pitot/internal/metrics"
 )
@@ -241,6 +242,15 @@ func (b *panelBatchAdmission) admit(ctx context.Context) error {
 	return nil
 }
 
+// Measure only global slot contention. The local sibling limit has its own
+// wait, which is included in the end-to-end panel admission histogram.
+func (a *readAdmission) acquirePanel(ctx context.Context, bounded bool) error {
+	started := time.Now()
+	err := a.acquireWeighted(ctx, metrics.ReadPanel, 1, bounded)
+	metrics.RecordReadAdmission(metrics.ReadPanel, admissionOutcome(err), time.Since(started).Seconds())
+	return err
+}
+
 func (b *panelBatchAdmission) acquire(ctx context.Context) (func(), error) {
 	select {
 	case b.limit <- struct{}{}:
@@ -250,7 +260,7 @@ func (b *panelBatchAdmission) acquire(ctx context.Context) (func(), error) {
 	b.mu.Lock()
 	if b.closed && ctx.Value(panelBatchKey{}) != b {
 		b.mu.Unlock()
-		if err := b.admission.acquire(ctx, metrics.ReadPanel); err != nil {
+		if err := b.admission.acquirePanel(ctx, true); err != nil {
 			<-b.limit
 			return nil, err
 		}
@@ -267,7 +277,7 @@ func (b *panelBatchAdmission) acquire(ctx context.Context) (func(), error) {
 	}
 	b.refs++
 	b.mu.Unlock()
-	if err := b.admission.acquireWeighted(ctx, metrics.ReadPanel, 1, false); err != nil {
+	if err := b.admission.acquirePanel(ctx, false); err != nil {
 		b.mu.Lock()
 		b.refs--
 		b.releaseTicket()

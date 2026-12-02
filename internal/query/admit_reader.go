@@ -2,7 +2,6 @@ package query
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"time"
 
@@ -12,7 +11,7 @@ import (
 )
 
 // AdmitReader routes reads through the interactive lane. Each result holds its
-// slot until the caller closes its rows.
+// slot until the caller exhausts or closes its rows.
 func (e *Executor) AdmitReader(inner queryrows.Queryer, path metrics.ReadAdmissionPath) queryrows.Queryer {
 	return &admittingQueryer{inner: inner, exec: e, path: path}
 }
@@ -23,16 +22,31 @@ type admittingQueryer struct {
 	exec  *Executor
 }
 
+// Annotation reads carry a ten-second transaction deadline. Shed a queued
+// request with time left for that deadline to distinguish execution failures.
+func (a *admittingQueryer) waitBudget() time.Duration {
+	if a.path == metrics.ReadAnnotations {
+		return min(a.exec.batchTimeout, 5*time.Second)
+	}
+	return a.exec.batchTimeout
+}
+
 func (a *admittingQueryer) QueryContext(ctx context.Context, query string, args ...any) (queryrows.Rows, error) {
-	release, err := a.exec.admitInteractive(ctx, a.path)
+	release, err := a.exec.admitInteractive(ctx, a.path, a.waitBudget())
 	if err != nil {
 		return nil, err
 	}
+	handedOff := false
+	defer func() {
+		if !handedOff {
+			release()
+		}
+	}()
 	rows, err := a.inner.QueryContext(ctx, query, args...)
 	if err != nil {
-		release()
 		return nil, err
 	}
+	handedOff = true
 	return &admittedRows{Rows: rows, release: release}, nil
 }
 
@@ -47,12 +61,25 @@ func (a *admittingQueryer) WithReadTransaction(ctx context.Context, read func(qu
 	if !ok {
 		return read(a)
 	}
-	release, err := a.exec.admitInteractive(ctx, a.path)
+	release, err := a.exec.admitInteractive(ctx, a.path, a.waitBudget())
 	if err != nil {
 		return err
 	}
 	defer release()
-	return rt.WithReadTransaction(a.exec.withInteractiveSlot(ctx), read)
+	return rt.WithReadTransaction(a.exec.withInteractiveSlot(ctx), func(db queryrows.Queryer) error {
+		return read(transactionReader{db: db, exec: a.exec})
+	})
+}
+
+// The transaction callback supplies its own query contexts. Preserve their
+// cancellation and values while forwarding the transaction's slot ownership.
+type transactionReader struct {
+	db   queryrows.Queryer
+	exec *Executor
+}
+
+func (r transactionReader) QueryContext(ctx context.Context, query string, args ...any) (queryrows.Rows, error) {
+	return r.db.QueryContext(r.exec.withInteractiveSlot(ctx), query, args...)
 }
 
 // DefaultNamespace forwards to the wrapped surface when it exposes one, matching
@@ -85,7 +112,7 @@ type admittingTraces struct {
 }
 
 func (a admittingTraces) TraceDetail(ctx context.Context, query telemetry.TraceQuery) (telemetry.TraceDetail, error) {
-	release, err := a.exec.admitInteractive(ctx, metrics.ReadTraceDetail)
+	release, err := a.exec.admitInteractive(ctx, metrics.ReadTraceDetail, a.exec.batchTimeout)
 	if err != nil {
 		return telemetry.TraceDetail{}, err
 	}
@@ -100,41 +127,35 @@ func (e *Executor) withInteractiveSlot(ctx context.Context) context.Context {
 	return context.WithValue(ctx, interactiveSlotKey{}, e)
 }
 
-// admitInteractive takes one interactive slot, bounding the wait by the batch
-// timeout as the exemplar and trace-detail path does, so a deadline-less caller
-// (a background or MCP read) cannot sit in the bounded queue indefinitely. A
-// full queue or an expired wait is counted as an interactive refusal and
-// returned as ErrBusy, except when the caller's own context ended first. These
-// refusals share the executor's interactive-pressure counter, so a flood of
-// routed observability or annotation reads also feeds ingest backpressure —
-// intended, since interactive read starvation is exactly when ingest should
-// yield.
-func (e *Executor) admitInteractive(ctx context.Context, path metrics.ReadAdmissionPath) (func(), error) {
+// Only a full queue or an exhausted admission budget signals read pressure
+// to the ingest writer. A caller can run out of execution time on an idle pool.
+func (e *Executor) admitInteractive(ctx context.Context, path metrics.ReadAdmissionPath, waitBudget time.Duration) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if ctx.Value(interactiveSlotKey{}) == e {
 		return func() {}, nil
 	}
 	started := time.Now()
-	wait, cancel := context.WithTimeout(ctx, e.batchTimeout)
+	wait, cancel := context.WithTimeout(ctx, waitBudget)
 	defer cancel()
 	err := e.admission.acquire(wait, path)
-	metrics.RecordReadAdmission(path, admissionOutcome(err), time.Since(started).Seconds())
-	if errors.Is(err, errQueueFull) || errors.Is(err, context.DeadlineExceeded) {
-		e.interactiveRefusals.Add(1)
-	}
-	switch {
-	case err == nil:
+	elapsed := time.Since(started).Seconds()
+	if err == nil {
+		metrics.RecordReadAdmission(path, metrics.ReadAdmitted, elapsed)
 		markStarted(ctx)
 		return func() { e.admission.release(path) }, nil
-	case ctx.Err() != nil:
-		return nil, ctx.Err()
-	default:
-		return nil, ErrBusy
 	}
+	if callerErr := ctx.Err(); callerErr != nil {
+		metrics.RecordReadAdmission(path, metrics.ReadCanceled, elapsed)
+		return nil, callerErr
+	}
+	metrics.RecordReadAdmission(path, admissionOutcome(err), elapsed)
+	e.interactiveRefusals.Add(1)
+	return nil, ErrBusy
 }
 
-// admittedRows releases the admission slot when the wrapped rows close. Close is
-// idempotent, so a double close or a close after exhaustion releases the slot
-// exactly once.
+// admittedRows releases its slot once, at exhaustion or close.
 type admittedRows struct {
 	queryrows.Rows
 	release func()
@@ -142,7 +163,14 @@ type admittedRows struct {
 }
 
 func (r *admittedRows) Close() error {
-	err := r.Rows.Close()
-	r.once.Do(r.release)
-	return err
+	defer r.once.Do(r.release)
+	return r.Rows.Close()
+}
+
+func (r *admittedRows) Next() bool {
+	ok := r.Rows.Next()
+	if !ok {
+		r.once.Do(r.release)
+	}
+	return ok
 }

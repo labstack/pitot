@@ -15,11 +15,29 @@ import (
 // Rollups are the common, cheap path; inventory covers publication/rollup lag
 // and services that emit only logs or metrics. Neither uses a capped name list.
 func (e *Executor) ServiceGuidance(ctx context.Context, start, end time.Time, namespace, service string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, e.timeout)
-	defer cancel()
 	if !start.Before(end) || end.Sub(start) > e.maxWindow {
 		return "", Problems{{Path: "time", Message: "window must be positive and within retention"}}
 	}
+	ctx, finish, err := e.admitGuidance(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer finish()
+	return e.serviceGuidance(ctx, start, end, namespace, service)
+}
+
+// Guidance executes sequential reads. Start the execution budget after it
+// owns a slot, including when EmptyGuidance also needs variable options.
+func (e *Executor) admitGuidance(ctx context.Context) (context.Context, func(), error) {
+	release, err := e.admitInteractive(ctx, metrics.ReadObservability, e.batchTimeout)
+	if err != nil {
+		return nil, nil, err
+	}
+	run, cancel := context.WithTimeout(e.withInteractiveSlot(ctx), e.timeout)
+	return run, func() { cancel(); release() }, nil
+}
+
+func (e *Executor) serviceGuidance(ctx context.Context, start, end time.Time, namespace, service string) (string, error) {
 	known, err := e.observedService(ctx, `SELECT EXISTS (
  SELECT 1 FROM service_rollup WHERE service=? AND (?='' OR namespace=?)
 )`, service, namespace, namespace)
@@ -39,7 +57,7 @@ func (e *Executor) ServiceGuidance(ctx context.Context, start, end time.Time, na
 	}
 
 	ctx = queryrows.WithWindow(ctx, queryrows.Window{Start: start, End: end, Namespace: namespace})
-	rows, err := e.AdmitReader(e.engine, metrics.ReadObservability).QueryContext(ctx, serviceGuidanceSQL, start, end, namespace, service)
+	rows, err := e.engine.QueryContext(ctx, serviceGuidanceSQL, start, end, namespace, service)
 	if err != nil {
 		return "", fmt.Errorf("service guidance: %w", err)
 	}
@@ -84,7 +102,7 @@ func (e *Executor) ServiceGuidance(ctx context.Context, start, end time.Time, na
 }
 
 func (e *Executor) observedService(ctx context.Context, sql string, args ...any) (bool, error) {
-	rows, err := e.AdmitReader(e.engine, metrics.ReadObservability).QueryContext(ctx, sql, args...)
+	rows, err := e.engine.QueryContext(ctx, sql, args...)
 	if err != nil {
 		return false, fmt.Errorf("observe service: %w", err)
 	}
@@ -146,8 +164,11 @@ ORDER BY kind,n DESC,namespace,service`
 // EmptyGuidance is used only after a complete fragment returned no matching
 // data. Reuse checked filters and resolved variables to find exact service scopes.
 func (e *Executor) EmptyGuidance(ctx context.Context, req RunRequest) (string, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, e.timeout)
-	defer cancel()
+	ctx, finish, err := e.admitGuidance(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	defer finish()
 	d := req.Dashboard
 	Normalize(&d)
 	checked, invalid, err := e.checkRun(ctx, &d)
@@ -162,7 +183,7 @@ func (e *Executor) EmptyGuidance(ctx context.Context, req RunRequest) (string, s
 	if err != nil {
 		return "", "", err
 	}
-	vars, err := e.values(ctx, &d, checked, start, end, req.Vars)
+	vars, err := e.values(ctx, &d, checked, start, end, req.Vars, nil)
 	if err != nil {
 		return "", "", err
 	}
@@ -215,7 +236,7 @@ func (e *Executor) EmptyGuidance(ctx context.Context, req RunRequest) (string, s
 			continue
 		}
 		seen[key] = true
-		message, err := e.ServiceGuidance(ctx, start, end, namespace, service)
+		message, err := e.serviceGuidance(ctx, start, end, namespace, service)
 		if err != nil {
 			return "", "", err
 		}
@@ -223,7 +244,7 @@ func (e *Executor) EmptyGuidance(ctx context.Context, req RunRequest) (string, s
 			return "unknown_service", message, nil
 		}
 		ctx := queryrows.WithWindow(ctx, queryrows.Window{Start: start, End: end, Namespace: namespace, Service: service})
-		rows, err := e.AdmitReader(e.engine, metrics.ReadObservability).QueryContext(ctx, `
+		rows, err := e.engine.QueryContext(ctx, `
 SELECT
  (SELECT count(*) FROM spans WHERE start_time >= $1::TIMESTAMP_NS::TIMESTAMPTZ_NS AND start_time < $2::TIMESTAMP_NS::TIMESTAMPTZ_NS AND ($3='' OR namespace=$3) AND service=$4),
  (SELECT count(*) FROM logs WHERE time >= $1::TIMESTAMP_NS::TIMESTAMPTZ_NS AND time < $2::TIMESTAMP_NS::TIMESTAMPTZ_NS AND ($3='' OR namespace=$3) AND service=$4),

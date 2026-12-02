@@ -463,7 +463,7 @@ func TestSchemaYieldsItsSlotBetweenDiscoveryStatements(t *testing.T) {
 	waitForReadWaiters(t, e.admission, 1)
 	click := make(chan error, 1)
 	go func() {
-		release, err := e.admitInteractive(ctx, metrics.ReadObservability)
+		release, err := e.admitInteractive(ctx, metrics.ReadObservability, e.batchTimeout)
 		if err == nil {
 			defer release()
 			if engine.queries != 1 {
@@ -479,5 +479,39 @@ func TestSchemaYieldsItsSlotBetweenDiscoveryStatements(t *testing.T) {
 	}
 	if err := <-discovered; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestNamespaceListingCoalescesAndLetsCallersLeaveIndependently(t *testing.T) {
+	fixture := newFixtureExecutor(t)
+	engine := &activeEngine{Engine: fixture.engine, gate: make(chan struct{})}
+	e := NewExecutor(engine, 30)
+	t.Cleanup(e.Close)
+	e.now = fixture.now
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if err := e.checkNamespace(ctx, "shop"); err != ErrSchemaBusy {
+		t.Fatalf("caller deadline: %v", err)
+	}
+	other, stop := context.WithCancel(t.Context())
+	left := make(chan error, 1)
+	go func() { left <- e.checkNamespace(other, "another") }()
+	stop()
+	select {
+	case err := <-left:
+		if err != context.Canceled {
+			t.Fatalf("departing caller: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cancelled caller blocked behind namespace listing")
+	}
+	// A separate executor can discover its own listing while the first is blocked.
+	if err := fixture.checkNamespace(t.Context(), "shop"); err != nil {
+		t.Fatal(err)
+	}
+	close(engine.gate)
+	e.running.Wait()
+	if err := e.checkNamespace(t.Context(), "shop"); err != nil || engine.peak.Load() != 1 {
+		t.Fatalf("shared listing: %v, peak=%d", err, engine.peak.Load())
 	}
 }

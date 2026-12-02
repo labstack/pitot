@@ -265,3 +265,16 @@ func TestCompactionBacklogSourceTracksCountAndOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestNilReadMetricSourcesPreserveTheCurrentOwner(t *testing.T) {
+	defer SetReadAdmissionSource(func() ReadAdmissionStats { return ReadAdmissionStats{Shared: 3} })()
+	defer SetDuckDBSaturationSource(func() DuckDBSaturation { return DuckDBSaturation{Threads: 4} })()
+	SetReadAdmissionSource(nil)()
+	SetDuckDBSaturationSource(nil)()
+	if src := admissionSource.Load(); src == nil || (*src)().Shared != 3 {
+		t.Fatal("nil read admission source displaced the executor")
+	}
+	if src := saturationSource.Load(); src == nil || (*src)().Threads != 4 {
+		t.Fatal("nil saturation source displaced DuckDB")
+	}
+}

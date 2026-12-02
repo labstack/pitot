@@ -126,11 +126,12 @@ func NewExecutor(engine Engine, retentionDays int) *Executor {
 		slots, reserved, queue = config.QueryAdmission(pool.ReadConnections())
 	}
 	life, stop := context.WithCancel(context.Background())
-	admission := newReadAdmission(slots, reserved, queue)
-	return &Executor{engine: engine, maxWindow: maxWindow, now: time.Now, timeout: defaultPanelTimeout, batchTimeout: defaultBatchTimeout, parallel: 4,
-		admission: admission, releaseAdmissionSource: metrics.SetReadAdmissionSource(admission.snapshot),
-		cache: newResultCache(), checks: map[[32]byte]*Checked{}, schemas: map[string]schemaEntry{},
+	e := &Executor{engine: engine, maxWindow: maxWindow, now: time.Now, timeout: defaultPanelTimeout, batchTimeout: defaultBatchTimeout, parallel: 4,
+		admission: newReadAdmission(slots, reserved, queue),
+		cache:     newResultCache(), checks: map[[32]byte]*Checked{}, schemas: map[string]schemaEntry{},
 		life: life, stop: stop, discoveries: make(chan struct{}, 2), discoverWait: time.Minute, discoverRun: 25 * time.Second}
+	e.releaseAdmissionSource = metrics.SetReadAdmissionSource(func() metrics.ReadAdmissionStats { return e.admission.snapshot() })
+	return e
 }
 
 // Close cancels the schema discoveries still running and waits for them to
@@ -357,7 +358,15 @@ func (e *Executor) run(ctx context.Context, req RunRequest, emit func(int, Resul
 	if err != nil {
 		return Problems{{Path: "time", Message: err.Error()}}
 	}
-	vars, err := e.values(ctx, &d, checked, start, end, req.Vars)
+	dataPanels := 0
+	needed := map[string]bool{}
+	for _, p := range targets {
+		if len(invalid[p]) == 0 && p.Viz != "text" {
+			dataPanels++
+			checked.addPanelVariables(p.ID, needed)
+		}
+	}
+	vars, err := e.values(ctx, &d, checked, start, end, req.Vars, needed)
 	if err != nil {
 		return batchError(err)
 	}
@@ -395,7 +404,8 @@ func (e *Executor) run(ctx context.Context, req RunRequest, emit func(int, Resul
 	batch := newPanelBatchAdmission(e.admission, min(e.parallel, 2, validCount))
 	started := time.Now()
 	if err := batch.admit(ctx); err != nil {
-		metrics.RecordReadAdmission(metrics.ReadPanel, admissionOutcome(err), time.Since(started).Seconds())
+		waitSeconds := time.Since(started).Seconds()
+		missing := dataPanels
 		batch.close()
 		if errors.Is(err, errQueueFull) {
 			// An entirely cached/text refresh needs no execution ticket. Pin all
@@ -406,12 +416,11 @@ func (e *Executor) run(ctx context.Context, req RunRequest, emit func(int, Resul
 					continue
 				}
 				key, keyErr := e.buildPanelCacheKey(p, checked, t, now, vars, req.Widths[p.ID], compare)
-				if keyErr != nil {
-					return ErrBusy
-				}
-				lookups = append(lookups, panelCacheLookup{key: key, id: p.ID, fixedWindow: t.From != nil && t.To != nil})
+				lookups = append(lookups, panelCacheLookup{key: key, id: p.ID, uncacheable: keyErr != nil, fixedWindow: t.From != nil && t.To != nil})
 			}
-			if results, available, snapshotErr := e.availablePanels(caller, lookups, now); available {
+			results, unavailable, snapshotErr := e.availablePanels(caller, lookups, now)
+			missing = unavailable
+			if missing == 0 {
 				if snapshotErr != nil {
 					return snapshotErr
 				}
@@ -433,6 +442,9 @@ func (e *Executor) run(ctx context.Context, req RunRequest, emit func(int, Resul
 				}
 				return nil
 			}
+		}
+		for range missing {
+			metrics.RecordReadAdmission(metrics.ReadPanel, admissionOutcome(err), waitSeconds)
 		}
 		if errors.Is(err, errQueueFull) || errors.Is(err, context.DeadlineExceeded) {
 			return ErrBusy
@@ -479,7 +491,6 @@ func (e *Executor) run(ctx context.Context, req RunRequest, emit func(int, Resul
 					status := admissionOutcome(admissionErr)
 					wait := time.Since(admissionStarted).Seconds()
 					metrics.RecordPanelAdmission(p.ID, string(status), wait)
-					metrics.RecordReadAdmission(metrics.ReadPanel, status, wait)
 					if admissionErr != nil {
 						return panelOutcome{}, 0, false, admissionErr
 					}

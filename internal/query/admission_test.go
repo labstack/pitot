@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/labstack/pitot/internal/config"
@@ -271,7 +273,7 @@ func TestInteractiveQueueBoundRefusesFloods(t *testing.T) {
 	}
 }
 
-func TestInteractiveRefusalsIncludeTheExemplarWaitDeadline(t *testing.T) {
+func TestCallerDeadlineDoesNotSignalInteractivePressure(t *testing.T) {
 	e := newFixtureExecutor(t)
 	defer e.Close()
 	e.admission = newReadAdmission(1, 0, 8)
@@ -281,11 +283,25 @@ func TestInteractiveRefusalsIncludeTheExemplarWaitDeadline(t *testing.T) {
 	defer e.admission.release(metrics.ReadPanel)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
 	defer cancel()
-	if _, err := e.admitInteractive(ctx, metrics.ReadExemplars); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := e.admitInteractive(ctx, metrics.ReadExemplars, e.batchTimeout); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
-	if e.InteractiveRefusals() != 1 {
-		t.Fatal("caller-bounded interactive wait was not counted")
+	if got := e.InteractiveRefusals(); got != 0 {
+		t.Fatalf("caller deadline signaled %d refusals", got)
+	}
+	// Entering with an expired context, even one carrying a slot, makes no attempt.
+	labels := map[string]string{"path": "exemplars", "status": "canceled"}
+	before := readAdmissionMetric(t, "requests_total", labels)
+	for _, expired := range []context.Context{ctx, e.withInteractiveSlot(ctx)} {
+		if _, err := e.admitInteractive(expired, metrics.ReadExemplars, e.batchTimeout); err != context.DeadlineExceeded {
+			t.Fatalf("expired context: %v", err)
+		}
+	}
+	if got := readAdmissionMetric(t, "requests_total", labels); got != before || e.InteractiveRefusals() != 0 {
+		t.Fatal("expired contexts changed admission metrics")
+	}
+	if _, err := e.admitInteractive(t.Context(), metrics.ReadExemplars, time.Millisecond); err != ErrBusy || e.InteractiveRefusals() != 1 {
+		t.Fatalf("own wait deadline: err=%v, refusals=%d", err, e.InteractiveRefusals())
 	}
 }
 
@@ -771,6 +787,9 @@ func readAdmissionMetric(t *testing.T, name string, labels map[string]string) fl
 				if sample.Counter != nil {
 					return sample.Counter.GetValue()
 				}
+				if sample.Histogram != nil {
+					return sample.Histogram.GetSampleSum()
+				}
 				return sample.Gauge.GetValue()
 			}
 		}
@@ -780,17 +799,18 @@ func readAdmissionMetric(t *testing.T, name string, labels map[string]string) fl
 
 func TestReadAdmissionGaugesFollowQueuedAndHeldSlots(t *testing.T) {
 	old := NewExecutor(pooledEngine{pool: 8}, 30)
-	e := NewExecutor(pooledEngine{pool: 1}, 30)
+	e := NewExecutor(pooledEngine{pool: 8}, 30)
+	e.admission = newReadAdmission(1, 0, 0)
 	defer e.Close()
 	old.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	release, err := e.admitInteractive(ctx, metrics.ReadSchema)
+	release, err := e.admitInteractive(ctx, metrics.ReadSchema, e.batchTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { _, err := e.admitInteractive(ctx, metrics.ReadVariables); done <- err }()
+	go func() { _, err := e.admitInteractive(ctx, metrics.ReadVariables, e.batchTimeout); done <- err }()
 	waitForReadWaiters(t, e.admission, 1)
 	check := func(name, key, value string, want float64) {
 		t.Helper()
@@ -808,4 +828,48 @@ func TestReadAdmissionGaugesFollowQueuedAndHeldSlots(t *testing.T) {
 	release()
 	check("queue_depth", "path", "variables", 0)
 	check("in_use", "path", "schema", 0)
+}
+
+func TestPanelAdmissionWaitExcludesSiblingExecution(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newReadAdmission(1, 0, 1)
+		b := newPanelBatchAdmission(a, 1)
+		if err := b.admit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer b.close()
+		labels := map[string]string{"path": "panel", "status": "admitted"}
+		before := readAdmissionMetric(t, "wait_seconds", labels)
+		first, err := b.acquire(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		second := make(chan error, 1)
+		go func() {
+			release, err := b.acquire(t.Context())
+			if err == nil {
+				release()
+			}
+			second <- err
+		}()
+		// The sibling waits locally for two seconds. Queue a competing read to
+		// occupy the global slot for one more second after the first panel.
+		time.Sleep(2 * time.Second)
+		click := make(chan error, 1)
+		go func() { click <- a.acquire(t.Context(), metrics.ReadObservability) }()
+		synctest.Wait()
+		first()
+		if err := <-click; err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		time.Sleep(time.Second)
+		a.release(metrics.ReadObservability)
+		if err := <-second; err != nil {
+			t.Fatal(err)
+		}
+		if got := readAdmissionMetric(t, "wait_seconds", labels) - before; math.Abs(got-1) > 1e-9 {
+			t.Fatalf("global panel wait = %gs, want 1s", got)
+		}
+	})
 }

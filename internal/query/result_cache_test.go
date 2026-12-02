@@ -1346,3 +1346,54 @@ func TestResultCacheNeverStoresPartialResults(t *testing.T) {
 		t.Fatalf("a complete result was not stored: %d entries", len(e.cache.entries))
 	}
 }
+
+func TestCachedAndTextRefreshSkipsUnreferencedVariablesWhenPoolIsFull(t *testing.T) {
+	e, _, _ := cachedExecutor(t)
+	e.admission = newReadAdmission(1, 0, 0)
+	e.admission.bounds[interactiveClass] = 0
+	d := cacheDashboard()
+	d.Variables = []Variable{{Name: "svc", Kind: "query", From: "spans", Field: "service"}}
+	d.Panels = append(d.Panels,
+		Panel{ID: "unused", Title: "Filtered", Viz: "stat", Query: &Spec{From: "spans", Where: []string{"service = $svc"}, Measures: []string{"count()"}}},
+		Panel{ID: "note", Title: "Note", Viz: "text", Content: "Hello"},
+	)
+	req := RunRequest{Dashboard: d, Panels: []string{d.Panels[0].ID}}
+	if r := runOne(t, e, req); r.Status != StatusOK {
+		t.Fatal(r)
+	}
+	if err := e.admission.acquire(t.Context(), metrics.ReadPanel); err != nil {
+		t.Fatal(err)
+	}
+	defer e.admission.release(metrics.ReadPanel)
+	labels := map[string]string{"path": "panel", "status": "rejected"}
+	before := readAdmissionMetric(t, "requests_total", labels)
+	req.Panels = append(req.Panels, "note")
+	got, err := e.Run(t.Context(), req)
+	if err != nil || len(got) != 2 || !got[0].Cached || got[1].Status != StatusOK {
+		t.Fatalf("cached refresh: %+v, %v", got, err)
+	}
+	if e.InteractiveRefusals() != 0 || readAdmissionMetric(t, "requests_total", labels) != before {
+		t.Fatal("cached refresh recorded a rejection")
+	}
+	req.Panels = []string{"unused"}
+	if _, err := e.Run(t.Context(), req); !errors.Is(err, ErrBusy) || e.InteractiveRefusals() != 1 {
+		t.Fatalf("referenced option query: %v, refusals=%d", err, e.InteractiveRefusals())
+	}
+}
+
+func TestSelectedPanelResolvesTransitiveQueryVariables(t *testing.T) {
+	e := newFixtureExecutor(t)
+	defer e.Close()
+	d := shopDashboard()
+	d.Variables[0].Default = ""
+	d.Variables[1].Default = ""
+	d.Variables[1].IncludeAll = false
+	d.Variables = append(d.Variables, Variable{Name: "unused", Kind: "query", From: "logs", Field: "service"})
+	d.Panels[0].Query.Where = []string{"attributes['http.route'] = $route"}
+	labels := map[string]string{"path": "variables", "status": "admitted"}
+	before := readAdmissionMetric(t, "requests_total", labels)
+	r := runOne(t, e, RunRequest{Dashboard: d, Panels: []string{d.Panels[0].ID}})
+	if r.Status != StatusOK || readAdmissionMetric(t, "requests_total", labels)-before != 2 {
+		t.Fatalf("expected the route and its service dependency, result=%+v", r)
+	}
+}

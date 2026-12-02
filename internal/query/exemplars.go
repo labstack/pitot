@@ -2,7 +2,6 @@ package query
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -103,9 +102,7 @@ func (e *Executor) Exemplars(ctx context.Context, req ExemplarRequest) (Exemplar
 	read := func(run context.Context) (ExemplarResponse, int64, bool, error) {
 		// Leave room for execution and the response inside the 15s client bound.
 		started := time.Now()
-		wait, cancel := context.WithTimeout(run, 2*time.Second)
-		release, err := e.admitInteractive(wait, metrics.ReadExemplars)
-		cancel()
+		release, err := e.admitInteractive(run, metrics.ReadExemplars, 2*time.Second)
 		stages := &drilldownStages{admission: time.Since(started)}
 		metrics.RecordDrilldownStage("admission", stages.admission.Seconds())
 		// Slow requests are logged however they end, including a slow
@@ -123,9 +120,6 @@ func (e *Executor) Exemplars(ctx context.Context, req ExemplarRequest) (Exemplar
 			}
 		}()
 		if err != nil {
-			if run.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
-				err = ErrBusy
-			}
 			return ExemplarResponse{Traces: []Exemplar{}}, 0, false, err
 		}
 		defer release()
@@ -198,7 +192,7 @@ func (e *Executor) exemplars(ctx context.Context, req ExemplarRequest, now time.
 	if !lo.Before(hi) {
 		return out, outsideSelection()
 	}
-	vars, err := e.values(ctx, &d, checked, start, end, req.Vars)
+	vars, err := e.values(ctx, &d, checked, start, end, req.Vars, nil)
 	if err != nil {
 		return out, err
 	}

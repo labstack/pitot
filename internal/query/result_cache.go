@@ -257,13 +257,14 @@ func (c *resultCache) leave(flight *cacheFlight) {
 type panelCacheLookup struct {
 	key         cacheKey
 	id          string
+	uncacheable bool
 	fixedWindow bool
 }
 
 // availablePanels pins a whole refresh's existing answers or flights. It adds
 // no execution work, so neither cache hits nor coalesced waiters need a ticket
-// in an already full queue. Missing even one panel makes this path ineligible.
-func (e *Executor) availablePanels(ctx context.Context, lookups []panelCacheLookup, stamp time.Time) ([]Result, bool, error) {
+// in an already full queue. The count is the number needing new execution.
+func (e *Executor) availablePanels(ctx context.Context, lookups []panelCacheLookup, stamp time.Time) ([]Result, int, error) {
 	c := &e.cache
 	c.mu.Lock()
 	now := e.now()
@@ -271,15 +272,20 @@ func (e *Executor) availablePanels(ctx context.Context, lookups []panelCacheLook
 	flights := make([]*cacheFlight, len(lookups))
 	outcomes := make([]string, len(lookups))
 	bypass := BypassesCache(ctx)
+	missing := 0
 	for i, lookup := range lookups {
+		if lookup.uncacheable {
+			missing++
+			continue
+		}
 		if element := c.entries[lookup.key]; element != nil && !bypass {
 			entry := element.Value.(*cacheEntry)
 			if c.ttl > 0 && now.Sub(entry.stamp) < c.ttl {
 				var ok bool
 				values[i], ok = entry.value.(panelOutcome)
 				if !ok {
-					c.mu.Unlock()
-					return nil, false, nil
+					missing++
+					continue
 				}
 				outcomes[i] = cacheHit
 				if now.Sub(entry.stamp) >= c.ttl/2 {
@@ -290,10 +296,14 @@ func (e *Executor) availablePanels(ctx context.Context, lookups []panelCacheLook
 		}
 		flight := c.flights[lookup.key]
 		if flight == nil || !e.joinable(flight, stamp, bypass, lookup.fixedWindow) {
-			c.mu.Unlock()
-			return nil, false, nil
+			missing++
+			continue
 		}
 		flights[i], outcomes[i] = flight, cacheCoalesced
+	}
+	if missing > 0 {
+		c.mu.Unlock()
+		return nil, missing, nil
 	}
 	for i, lookup := range lookups {
 		if flight := flights[i]; flight != nil {
@@ -325,14 +335,14 @@ func (e *Executor) availablePanels(ctx context.Context, lookups []panelCacheLook
 				}
 				values[i] = flight.value.(panelOutcome)
 			case <-ctx.Done():
-				return nil, true, ctx.Err()
+				return nil, 0, ctx.Err()
 			}
 		}
 		results[i] = values[i].Result.clone()
 		results[i].ID = lookup.id
 		results[i].Cached = outcomes[i] == cacheHit || outcomes[i] == cacheStale
 	}
-	return results, true, nil
+	return results, 0, nil
 }
 
 // joinable reports whether a caller may take flight's answer. Non-bypass
@@ -536,28 +546,12 @@ func (e *Executor) buildPanelCacheKey(p *Panel, checked *Checked, t Time, now ti
 
 func referencedPanelValues(id string, checked *Checked, vars map[string]Value) map[string]panelCacheValue {
 	values := make(map[string]panelCacheValue)
-	if checked == nil {
-		return values
-	}
-	var visit func(string)
-	visit = func(name string) {
-		if _, seen := values[name]; seen {
-			return
+	if checked != nil {
+		names := map[string]bool{}
+		checked.addPanelVariables(id, names)
+		for name := range names {
+			values[name] = panelCacheValue(vars[name])
 		}
-		values[name] = panelCacheValue(vars[name])
-		for _, f := range checked.VarFilters[name] {
-			for _, param := range f.Params {
-				visit(param)
-			}
-		}
-	}
-	for _, f := range checked.Filters[id] {
-		for _, param := range f.Params {
-			visit(param)
-		}
-	}
-	for _, param := range checked.SQLParams[id] {
-		visit(param)
 	}
 	return values
 }
@@ -669,7 +663,7 @@ func (c cachedTraces) Trace(ctx context.Context, scope observability.Scope, trac
 	// A trace read has no relative window: its data is as of the run's start.
 	read := func(run context.Context) (observability.Result[observability.TraceDetail], int64, bool, error) {
 		var out observability.Result[observability.TraceDetail]
-		release, err := c.executor.admitInteractive(run, metrics.ReadTraceDetail)
+		release, err := c.executor.admitInteractive(run, metrics.ReadTraceDetail, c.executor.batchTimeout)
 		if err != nil {
 			return out, 0, false, err
 		}
