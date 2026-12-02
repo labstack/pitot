@@ -34,17 +34,12 @@ func overlapping(b telemetry.BatchMetadata, signal string, w queryrows.Window) b
 	return count > 0 && (!bounds.Known || bounds.MaxNanos >= w.Start.UnixNano() && bounds.MinNanos < w.End.UnixNano())
 }
 
-// signalWindowBounded reports whether a windowed column from a trusted SQL
-// panel bounds this signal's own event-time clock, so that pruning files to the
-// read window is sound. A bare column must equal the clock; a qualified column
-// must name the signal's own relation (alias qualifiers we cannot resolve stay
-// unbounded, which binds every file — correct, if slower). Columns come only
-// from the validated macro expansion, never from unvalidated statement text.
-func signalWindowBounded(columns []string, s *telemetry.Signal) bool {
-	clock := s.Clock()
+// windowBoundsColumn recognizes a trusted panel's window on a raw signal clock
+// or a rollup bucket. Unresolved qualifiers keep the full catalog bound.
+func windowBoundsColumn(columns []string, relation, clock string) bool {
 	for _, column := range columns {
 		if dot := strings.LastIndexByte(column, '.'); dot >= 0 {
-			if column[dot+1:] == clock && strings.EqualFold(column[:dot], s.Name) {
+			if column[dot+1:] == clock && strings.EqualFold(column[:dot], relation) {
 				return true
 			}
 			continue
@@ -191,7 +186,7 @@ func (d *Duck) bindSnapshot(ctx context.Context, db snapshotSQL, query string, w
 		// on another column (or joins this signal unwindowed), pruning by the
 		// clock would drop rows the statement keeps, so bind every captured file.
 		selectWindow := w
-		if scopedColumns && !signalWindowBounded(windowColumns, s) {
+		if scopedColumns && !windowBoundsColumn(windowColumns, signal, s.Clock()) {
 			selectWindow = allTime
 		}
 		selected := []telemetry.BatchMetadata{}

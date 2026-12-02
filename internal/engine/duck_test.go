@@ -348,12 +348,8 @@ func TestRepositoryPublicationDoesNotWaitForReadersOrDuckDBWrites(t *testing.T) 
 	if err := commitRestoredFixture(repository, context.Background(), telemetrystore.Batch{ID: "expired", Spans: []telemetry.Span{{TraceID: "trace", IngestedAt: 1}}}); err != nil {
 		t.Fatal(err)
 	}
-	mock.ExpectExec("DELETE FROM read_service_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("DELETE FROM read_span_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("DELETE FROM read_log_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("DELETE FROM endpoint_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("DELETE FROM receiver_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("DELETE FROM read_resource_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("DELETE FROM receiver_entity_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("DELETE FROM edge_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("CHECKPOINT").WillReturnResult(sqlmock.NewResult(0, 0))
@@ -455,12 +451,8 @@ func TestCheckpointTracksConsecutiveFailures(t *testing.T) {
 
 func TestRollupPruningHonorsPastAndFutureBoundsIndependently(t *testing.T) {
 	tables := []struct{ name, dimensions string }{
-		{"read_service_rollup", ", 'b' AS batch_id, 'svc' AS service"},
-		{"read_span_rollup", ", 'b' AS batch_id, 'svc' AS service, 'server' AS kind, 'ok' AS status"},
-		{"read_log_rollup", ", 'b' AS batch_id, 'svc' AS service, 'info' AS severity"},
 		{"endpoint_rollup", ", 'svc' AS service, 'server' AS kind, 'ok' AS status, '/' AS route, false AS overflow"},
 		{"receiver_rollup", ""},
-		{"read_resource_rollup", ", 'b' AS batch_id, 'svc' AS service, 'metrics' signal, struct_pack(host := 'h')::VARIANT resource"},
 		{"receiver_entity_rollup", ""},
 		{"edge_rollup", ", 'client' AS caller, 'svc' AS callee"},
 	}
@@ -525,9 +517,9 @@ func TestRetentionFailureDegradesMaintenance(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for _, table := range []string{"read_service_rollup", "read_span_rollup", "read_log_rollup", "endpoint_rollup", "receiver_rollup", "read_resource_rollup", "receiver_entity_rollup", "edge_rollup"} {
+	for _, table := range []string{"endpoint_rollup", "receiver_rollup", "receiver_entity_rollup", "edge_rollup"} {
 		e := mock.ExpectExec("DELETE FROM " + table)
-		if table == "read_service_rollup" {
+		if table == "endpoint_rollup" {
 			e.WillReturnError(errors.New("injected retention failure"))
 		} else {
 			e.WillReturnResult(sqlmock.NewResult(0, 0))
@@ -567,7 +559,7 @@ func TestMaintenanceRecoversCompactionBeforeRetention(t *testing.T) {
 	defer repository.Close()
 	db := openTestDuck(t)
 	defer db.Close()
-	for _, table := range []string{"read_service_rollup", "read_span_rollup", "read_log_rollup", "endpoint_rollup", "receiver_rollup", "read_resource_rollup", "receiver_entity_rollup", "edge_rollup"} {
+	for _, table := range []string{"endpoint_rollup", "receiver_rollup", "receiver_entity_rollup", "edge_rollup"} {
 		if _, err := db.Exec("CREATE TABLE " + table + " (bucket TIMESTAMP)"); err != nil {
 			t.Fatal(err)
 		}

@@ -1168,7 +1168,9 @@ func (d *Duck) pruneRollupCache(ctx context.Context) error {
 	}
 	where := strings.Join(predicates, " OR ")
 	var errs []error
-	for _, table := range []string{"read_service_rollup", "read_span_rollup", "read_log_rollup", "endpoint_rollup", "receiver_rollup", "read_resource_rollup", "receiver_entity_rollup", "edge_rollup"} {
+	// Additive partials stay complete for the lifetime of their batch marker.
+	// Their read predicates enforce the current retention and skew bounds.
+	for _, table := range []string{"endpoint_rollup", "receiver_rollup", "receiver_entity_rollup", "edge_rollup"} {
 		if _, err := d.writer().ExecContext(ctx, "DELETE FROM "+table+" WHERE "+where, args...); err != nil {
 			errs = append(errs, fmt.Errorf("prune %s: %w", table, err))
 		}

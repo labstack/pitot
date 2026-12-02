@@ -60,6 +60,18 @@ func floorMinute(nanos int64) int64 {
 	return nanos - m
 }
 
+// nextMinute returns the exclusive end of a bucket in signed nanoseconds.
+func nextMinute(bucket int64) int64 {
+	switch {
+	case bucket == firstFiniteNanos:
+		return firstWholeMinute
+	case bucket > math.MaxInt64-minuteNanos:
+		return math.MaxInt64
+	default:
+		return bucket + minuteNanos
+	}
+}
+
 // minuteSQL matches floorMinute: DuckDB's % keeps the dividend's sign.
 func minuteSQL(column string) string {
 	return fmt.Sprintf("CASE WHEN %[1]s < %[2]d THEN %[3]d::BIGINT ELSE %[1]s-((%[1]s%%60000000000)+60000000000)%%60000000000 END", column, firstWholeMinute, firstFiniteNanos)
@@ -303,7 +315,7 @@ func (d *Duck) traceExemplarSource(ctx context.Context, db snapshotSQL, batches 
 	}
 	fullFrom := startMinute
 	if partialStart {
-		fullFrom += minuteNanos
+		fullFrom = nextMinute(startMinute)
 	}
 	ranges := []string{fmt.Sprintf("(in_full AND minute>=%d AND minute<%d)", fullFrom, endMinute)}
 	if partialStart {

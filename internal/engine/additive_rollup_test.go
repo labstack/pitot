@@ -252,3 +252,133 @@ func TestSummaryMinuteIncludesFiniteTimestampExtremes(t *testing.T) {
 		}
 	}
 }
+
+func TestAdditiveSnapshotPrunesFilesAndRowsToWholeMinutes(t *testing.T) {
+	d, repo := newBatchCacheTest(t)
+	at := time.Now().UTC().Truncate(time.Minute).Add(-time.Hour)
+	for i, id := range []string{"old", "middle", "new"} {
+		event := at.Add(time.Duration(i-1) * time.Hour)
+		b := rollupSnapshotBatch(id, event, event, 1)
+		if id == "middle" {
+			// A footer overlap admits the file, but only one of its minutes
+			// belongs in the raw aggregates.
+			extra := rollupSnapshotBatch("outside", at.Add(10*time.Minute), at.Add(10*time.Minute), 1)
+			b.Spans = append(b.Spans, extra.Spans...)
+			b.Logs = append(b.Logs, extra.Logs...)
+			b.Metrics = append(b.Metrics, extra.Metrics...)
+		}
+		if err := repo.Commit(t.Context(), b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := queryrows.Window{Start: at, End: at.Add(time.Minute)}
+	check := func(ctx context.Context, name string, w queryrows.Window, pruned, warm bool) {
+		t.Helper()
+		tx, err := d.DB.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		bound, err := d.bindSnapshot(ctx, tx, "SELECT count(*) FROM "+name, w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"old", "middle", "new"} {
+			needle := id + ".batch/"
+			if warm {
+				needle = sqlLiteral(id)
+			}
+			if strings.Contains(bound, needle) != (!pruned || id == "middle") {
+				t.Fatalf("%s: wrong batch selection for %s (pruned=%v, cached=%v)", name, id, pruned, warm)
+			}
+		}
+		var count int
+		want := 4
+		if pruned {
+			want = 1
+		}
+		if name == "resource_rollup" {
+			want *= 3
+		}
+		if err := tx.QueryRowContext(ctx, bound).Scan(&count); err != nil || count != want {
+			t.Fatalf("%s: got %d groups, want %d: %v", name, count, want, err)
+		}
+	}
+	for _, warm := range []bool{false, true} {
+		if warm {
+			if _, err := d.RefreshReadCaches(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, name := range additiveRollups {
+			check(t.Context(), name, w, true, warm)
+		}
+		// A read ending partway through a minute still needs events in the
+		// entire bucket. The middle event is at its first nanosecond.
+		check(t.Context(), "span_rollup", queryrows.Window{Start: at.Add(time.Second), End: at.Add(2 * time.Second)}, true, warm)
+		check(queryrows.WithWindowColumns(t.Context(), []string{"bucket"}), "resource_rollup", w, true, warm)
+		check(queryrows.WithWindowColumns(t.Context(), []string{"SERVICE_ROLLUP.bucket"}), "service_rollup", w, true, warm)
+		check(queryrows.WithWindowColumns(t.Context(), []string{"span_rollup.bucket"}), "service_rollup", w, false, warm)
+		check(queryrows.WithWindowColumns(t.Context(), []string{"first_seen"}), "resource_rollup", w, false, warm)
+		check(t.Context(), "span_rollup", allTime, false, warm)
+	}
+}
+
+func TestAdditiveRetentionAndSkewPreserveCachedMinutes(t *testing.T) {
+	d, repo := newBatchCacheTest(t)
+	future := time.Now().UTC().Truncate(time.Minute).Add(2 * time.Hour)
+	event := future.Add(45 * time.Second)
+	if err := repo.Commit(t.Context(), rollupSnapshotBatch("future", event, event, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	d.cfg.IngestMaxFutureSkew = time.Minute
+	requireSnapshotCount(t, d, "SELECT count(*) FROM span_rollup", 0)
+	if err := d.pruneRollupCache(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	requireSnapshotCount(t, d, "SELECT count(*) FROM read_batches WHERE batch_id='future'", 1)
+	d.cfg.IngestMaxFutureSkew = 3 * time.Hour
+	requireSnapshotCount(t, d, "SELECT count(*) FROM span_rollup WHERE spans=1", 1)
+
+	d.cfg.RetentionDays = 1
+	batches := repo.Parquet.BatchMetadata()
+	markers, err := batchMarkers(t.Context(), d.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		now  time.Time
+		want int
+	}{
+		{future.Add(24*time.Hour + 30*time.Second), 1},
+		{future.Add(24*time.Hour + time.Minute), 0},
+	} {
+		source := d.additiveSource("span_rollup", batches, markers, allTime, tc.now)
+		var n int
+		if err := d.DB.QueryRow("SELECT count(*) FROM (" + source + ")").Scan(&n); err != nil || n != tc.want {
+			t.Fatalf("retained groups at %v: got %d want %d: %v", tc.now, n, tc.want, err)
+		}
+	}
+}
+
+func TestRollupWindowRoundsOutwardAtNanosecondLimits(t *testing.T) {
+	db := openTestDuck(t)
+	for _, tc := range []struct{ lo, hi, wantLo, wantHi int64 }{
+		{-1, 1, -minuteNanos, minuteNanos},
+		{-minuteNanos, 0, -minuteNanos, 0},
+		{firstFiniteNanos + 1, firstWholeMinute - 1, firstFiniteNanos, firstWholeMinute},
+		{allTime.End.UnixNano() - 2, allTime.End.UnixNano() - 1, floorMinute(allTime.End.UnixNano()), allTime.End.UnixNano()},
+	} {
+		w := rollupMinuteWindow(queryrows.Window{Start: time.Unix(0, tc.lo), End: time.Unix(0, tc.hi)})
+		if w.Start.UnixNano() != tc.wantLo || w.End.UnixNano() != tc.wantHi {
+			t.Fatalf("[%d,%d): %v", tc.lo, tc.hi, w)
+		}
+		var inside bool
+		if err := db.QueryRow("SELECT "+windowPredicate("clock", w)+" FROM (SELECT make_timestamp_ns(?::BIGINT)::TIMESTAMPTZ_NS AS clock)", tc.lo).Scan(&inside); err != nil || !inside {
+			t.Fatalf("[%d,%d) excluded %d: %v", tc.wantLo, tc.wantHi, tc.lo, err)
+		}
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/labstack/pitot/internal/queryrows"
 	"github.com/labstack/pitot/internal/rollupsql"
 	"github.com/labstack/pitot/internal/telemetry"
 )
@@ -150,16 +151,59 @@ func (d *Duck) batchSource(signal string, batches []telemetry.BatchMetadata) str
 	return strings.Replace(cleanSource(signal, physical), "SELECT\n", "SELECT "+d.batchIDColumn(signal, "__pitot_filename")+" AS batch_id,\n", 1)
 }
 
-func (d *Duck) additiveSource(name string, cached []string, raw []telemetry.BatchMetadata, now time.Time) string {
-	parts := []string{"SELECT * FROM read_" + name + " WHERE batch_id IN (" + idsSQL(cached) + ")"}
+// A minute summary needs every event in its boundary buckets. Clamp before
+// converting to Unix nanoseconds, whose range is narrower than time.Time's.
+func rollupMinuteWindow(w queryrows.Window) queryrows.Window {
+	nanos := func(t time.Time) int64 {
+		if t.Before(allTime.Start) {
+			return firstFiniteNanos
+		}
+		if t.After(allTime.End) {
+			return allTime.End.UnixNano()
+		}
+		return max(t.UnixNano(), firstFiniteNanos)
+	}
+	end := nanos(w.End)
+	hi := floorMinute(end)
+	if hi < end {
+		hi = nextMinute(hi)
+	}
+	return queryrows.Window{Start: time.Unix(0, floorMinute(nanos(w.Start))).UTC(), End: time.Unix(0, hi).UTC()}
+}
+
+func (d *Duck) additiveSource(name string, batches []telemetry.BatchMetadata, markers map[string]bool, window queryrows.Window, now time.Time) string {
+	// Cached service/resource rows can combine signals. Include each active ID
+	// once if any contributing signal overlaps. Raw file lists are per signal.
+	var cached []string
+	raw := make(map[string][]telemetry.BatchMetadata)
+	for _, b := range batches {
+		for _, s := range telemetry.Signals {
+			if name == "span_rollup" && s.Name != "spans" || name == "log_rollup" && s.Name != "logs" {
+				continue
+			}
+			if !overlapping(b, s.Name, window) {
+				continue
+			}
+			if markers[b.ID] {
+				cached = append(cached, b.ID)
+				break
+			}
+			raw[s.Name] = append(raw[s.Name], b)
+		}
+	}
+	cachedRows := "SELECT * FROM read_" + name + " WHERE batch_id IN (" + idsSQL(cached) + ")"
+	if window != allTime {
+		cachedRows += " AND bucket>=" + timestampNSLiteral(window.Start) + " AND bucket<" + timestampNSLiteral(window.End)
+	}
+	parts := []string{cachedRows}
 	var spans, logs, metrics string
 	for _, s := range telemetry.Signals {
-		if name == "span_rollup" && s.Name != "spans" || name == "log_rollup" && s.Name != "logs" {
-			continue
-		}
-		rows := d.batchSource(s.Name, raw)
+		rows := d.batchSource(s.Name, raw[s.Name])
 		if rows == "" {
 			continue
+		}
+		if window != allTime {
+			rows = "SELECT * FROM (" + rows + ") raw_rows WHERE " + windowPredicate(s.Clock(), window)
 		}
 		var partial string
 		switch {
@@ -184,7 +228,7 @@ func (d *Duck) additiveSource(name string, cached []string, raw []telemetry.Batc
 	partials := strings.Join(parts, " UNION ALL ")
 	var bounds []string
 	if cutoff, ok := d.cfg.RetentionCutoff(now); ok {
-		bounds = append(bounds, fmt.Sprintf("bucket>=make_timestamp_ns(%d)", cutoff))
+		bounds = append(bounds, fmt.Sprintf("bucket>=make_timestamp_ns(%d)", floorMinute(cutoff)))
 	}
 	if d.cfg.IngestMaxFutureSkew > 0 {
 		bounds = append(bounds, fmt.Sprintf("bucket<=make_timestamp_ns(%d)", d.cfg.LatestEventTime(now).UnixNano()))

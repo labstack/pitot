@@ -486,8 +486,21 @@ func (d *Duck) cacheBatches(ctx context.Context, batches []telemetry.BatchMetada
 	}
 	return written, nil
 }
+
+// The catalog uses the int64 endpoints as open bounds. DuckDB reserves
+// those values, so spell infinity explicitly when constructing SQL.
+func timestampNSLiteral(t time.Time) string {
+	switch {
+	case t.Equal(allTime.End):
+		return "'infinity'::TIMESTAMP_NS"
+	case t.Equal(allTime.Start):
+		return "'-infinity'::TIMESTAMP_NS"
+	default:
+		return "make_timestamp_ns(" + fmt.Sprint(t.UnixNano()) + ")"
+	}
+}
 func timeLiteral(t time.Time) string {
-	return "make_timestamp_ns(" + fmt.Sprint(t.UnixNano()) + ")::TIMESTAMPTZ_NS"
+	return timestampNSLiteral(t) + "::TIMESTAMPTZ_NS"
 }
 func windowPredicate(column string, w queryrows.Window) string {
 	return column + ">=" + timeLiteral(w.Start) + " AND " + column + "<" + timeLiteral(w.End)
@@ -510,20 +523,17 @@ func (d *Duck) aggregateSources(ctx context.Context, db snapshotSQL, batches []t
 		return err
 	}
 	if usesAdditive(compiled) {
-		var cached []string
-		var raw []telemetry.BatchMetadata
-		for _, b := range batches {
-			if markers[b.ID] {
-				cached = append(cached, b.ID)
-			} else {
-				raw = append(raw, b)
-			}
-		}
+		columns, scoped := queryrows.ReadWindowColumns(ctx)
 		now := time.Now()
 		for _, name := range additiveRollups {
-			if _, used := compiled.names[name]; used {
-				sources[name] = d.additiveSource(name, cached, raw, now)
+			if _, used := compiled.names[name]; !used {
+				continue
 			}
+			window := allTime
+			if w != allTime && (!scoped || windowBoundsColumn(columns, name, "bucket")) {
+				window = rollupMinuteWindow(w)
+			}
+			sources[name] = d.additiveSource(name, batches, markers, window, now)
 		}
 	}
 	if inventory {
