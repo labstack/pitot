@@ -2,7 +2,7 @@
 
 Status: Phases 1–2 in review. Phases 3–4 remain open on #477.
 Date: 2026-11-15
-Pull request: TBD
+Pull request: #529 (Phases 1–2)
 
 ## Summary
 
