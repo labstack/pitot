@@ -1,8 +1,8 @@
 # Result-cache key normalization and an extent cache
 
-Status: Draft
+Status: Accepted
 Date: 2026-11-15
-Pull request: TBD
+Pull request: [#529](https://github.com/labstack/pitot/pull/529) (Phases 1–2); Phases 3–4 remain open on [#477](https://github.com/labstack/pitot/issues/477)
 
 ## Summary
 
@@ -299,6 +299,9 @@ while 0007 moves summary-rollup maintenance and rollup-backed aggregate panels;
 exercise cross-viewer sharing) and report the cache hit rate so a gain is not
 mis-attributed.
 
-**Build readiness.** Phases 1-2 are buildable now, cheap and low-risk, and ship
-independently of 0007. Phases 3-4 follow, with Phase 4 gated behind 0007 and the
-correctness tests above.
+**Implementation.** Phases 1–2 raise the live TTL to one minute and share
+whole-panel results by the effective panel spec, resolved interval, window and
+referenced variables (including All and transitive dependencies). A relative
+key records its span and shift. Execution still uses the exact requested
+half-open bounds. Phase 3 will align relative windows. Phase 4 remains gated
+behind Proposal 0007 and the extent correctness tests above.

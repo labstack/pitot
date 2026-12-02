@@ -149,7 +149,7 @@ func (e *Executor) EmptyGuidance(ctx context.Context, req RunRequest) (string, s
 	defer cancel()
 	d := req.Dashboard
 	Normalize(&d)
-	checked, _, invalid, err := e.checkRun(ctx, &d)
+	checked, invalid, err := e.checkRun(ctx, &d)
 	if err != nil {
 		return "", "", err
 	}

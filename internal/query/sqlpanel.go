@@ -24,6 +24,14 @@ var (
 // Its snapshot covers that window plus the metric lookback before it, so an
 // explicit lookback predicate of up to ten minutes stays visible.
 func expandMacros(sql string, interval time.Duration) (string, []string, error) {
+	seconds := int64(interval / time.Second)
+	if seconds <= 0 {
+		seconds = 60
+	}
+	return expandPanelMacros(sql, fmt.Sprintf("INTERVAL '%d seconds'", seconds))
+}
+
+func expandPanelMacros(sql, bucketStep string) (string, []string, error) {
 	if !windowMacro.MatchString(sql) {
 		return "", nil, errors.New("SQL panels must filter time with $__window(time_column)")
 	}
@@ -41,11 +49,7 @@ func expandMacros(sql string, interval time.Duration) (string, []string, error) 
 		}
 		return column + " >= $__from::TIMESTAMP_NS::TIMESTAMPTZ_NS AND " + column + " < $__to::TIMESTAMP_NS::TIMESTAMPTZ_NS"
 	})
-	seconds := int64(interval / time.Second)
-	if seconds <= 0 {
-		seconds = 60
-	}
-	out = bucketMacro.ReplaceAllString(out, fmt.Sprintf(`time_bucket(INTERVAL '%d seconds', $1::TIMESTAMP_NS)`, seconds))
+	out = bucketMacro.ReplaceAllString(out, "time_bucket("+bucketStep+", ${1}::TIMESTAMP_NS)")
 	for _, m := range macroToken.FindAllStringSubmatch(stripQuoted(out), -1) {
 		if m[1] != "from" && m[1] != "to" {
 			return "", nil, fmt.Errorf("unknown macro $__%s; use $__window(column) or $__bucket(column)", m[1])

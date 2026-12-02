@@ -167,33 +167,26 @@ func (e *Executor) Check(ctx context.Context, d *Dashboard) (*Checked, Problems,
 // check memoizes Check by the spec's bytes: a dashboard refreshes the same
 // spec every 30 seconds, and its filters do not need re-parsing each time.
 func (e *Executor) check(ctx context.Context, d *Dashboard) (*Checked, error) {
-	checked, _, err := e.checkKeyed(ctx, d)
-	return checked, err
-}
-
-// checkKeyed is check that also returns the spec's hash, which keys its
-// cached panel results.
-func (e *Executor) checkKeyed(ctx context.Context, d *Dashboard) (*Checked, cacheKey, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, cacheKey{}, err
+		return nil, err
 	}
 	raw, err := json.Marshal(d)
 	if err != nil {
-		return nil, cacheKey{}, err
+		return nil, err
 	}
 	key := sha256.Sum256(raw)
 	e.mu.Lock()
 	cached, ok := e.checks[key]
 	e.mu.Unlock()
 	if ok {
-		return cached, key, nil
+		return cached, nil
 	}
 	checked, problems, err := e.Check(ctx, d)
 	if err != nil {
-		return nil, key, err
+		return nil, err
 	}
 	if len(problems) > 0 {
-		return nil, key, problems
+		return nil, problems
 	}
 	e.mu.Lock()
 	if len(e.checks) >= 256 {
@@ -201,13 +194,13 @@ func (e *Executor) checkKeyed(ctx context.Context, d *Dashboard) (*Checked, cach
 	}
 	e.checks[key] = checked
 	e.mu.Unlock()
-	return checked, key, nil
+	return checked, nil
 }
 
 // checkRun isolates panel diagnostics without weakening save validation. Each
-// reduced spec is checked under its own hash; execution keeps the full spec hash.
-func (e *Executor) checkRun(ctx context.Context, d *Dashboard) (*Checked, cacheKey, map[*Panel]Problems, error) {
-	checked, spec, err := e.checkKeyed(ctx, d)
+// reduced spec is checked under its own hash.
+func (e *Executor) checkRun(ctx context.Context, d *Dashboard) (*Checked, map[*Panel]Problems, error) {
+	checked, err := e.check(ctx, d)
 	invalid := map[*Panel]Problems{}
 	var collected Problems
 	reduced := *d
@@ -218,7 +211,7 @@ func (e *Executor) checkRun(ctx context.Context, d *Dashboard) (*Checked, cacheK
 	for err != nil {
 		var problems Problems
 		if !errors.As(err, &problems) {
-			return nil, spec, nil, err
+			return nil, nil, err
 		}
 		mapped := slices.Clone(problems)
 		scoped := true
@@ -236,7 +229,7 @@ func (e *Executor) checkRun(ctx context.Context, d *Dashboard) (*Checked, cacheK
 			mapped[i].Path = fmt.Sprintf("panels[%d]%s", original, suffix)
 		}
 		if !scoped {
-			return nil, spec, nil, append(mapped, collected...)
+			return nil, nil, append(mapped, collected...)
 		}
 		collected = append(collected, mapped...)
 		for i, problem := range mapped {
@@ -260,10 +253,10 @@ func (e *Executor) checkRun(ctx context.Context, d *Dashboard) (*Checked, cacheK
 				err = more
 			}
 		} else {
-			checked, _, err = e.checkKeyed(ctx, &reduced)
+			checked, err = e.check(ctx, &reduced)
 		}
 	}
-	return checked, spec, invalid, nil
+	return checked, invalid, nil
 }
 
 // Run validates the dashboard and runs the requested panels concurrently.
@@ -348,7 +341,7 @@ func (e *Executor) run(ctx context.Context, req RunRequest, emit func(int, Resul
 		}
 		return err
 	}
-	checked, spec, invalid, err := e.checkRun(ctx, &d)
+	checked, invalid, err := e.checkRun(ctx, &d)
 	if err != nil {
 		return batchError(err)
 	}
@@ -406,7 +399,7 @@ func (e *Executor) run(ctx context.Context, req RunRequest, emit func(int, Resul
 				if p.Viz == "text" || len(invalid[p]) > 0 {
 					continue
 				}
-				key, keyErr := keyOf(panelCacheKey{Spec: spec, Panel: p.ID, Time: t, Vars: vars, Width: req.Widths[p.ID], Compare: compare})
+				key, keyErr := e.buildPanelCacheKey(p, checked, t, now, vars, req.Widths[p.ID], compare)
 				if keyErr != nil {
 					return ErrBusy
 				}
@@ -467,7 +460,7 @@ func (e *Executor) run(ctx context.Context, req RunRequest, emit func(int, Resul
 				if caller.Err() != nil {
 					return nil
 				}
-				key, err := keyOf(panelCacheKey{Spec: spec, Panel: p.ID, Time: t, Vars: vars, Width: width, Compare: compare})
+				key, err := e.buildPanelCacheKey(p, checked, t, now, vars, width, compare)
 				if err != nil {
 					send(i, failed(Result{ID: p.ID}, err, nil))
 					return nil
@@ -508,6 +501,7 @@ func (e *Executor) run(ctx context.Context, req RunRequest, emit func(int, Resul
 					return nil
 				}
 				r := out.Result.clone()
+				r.ID = p.ID
 				r.Cached = outcome == cacheHit || outcome == cacheStale
 				// The result is sent after the run released its slot: a stream
 				// client that stops reading must not hold the engine from others.
@@ -680,6 +674,30 @@ func limitBatchFrames(results []Result) {
 	}
 }
 
+func resolvePanelInterval(p *Panel, checked *Checked, window time.Duration, width int, vars map[string]Value) time.Duration {
+	reduces := vizSpecs[p.Viz].reduces
+	var interval time.Duration
+	switch {
+	case p.SQL != "" && p.Viz == "state_timeline":
+		interval = time.Minute
+	case reduces:
+		interval = AutoInterval(window, 240)
+	case p.Query != nil && p.Query.Bucket == "auto" && (p.Viz == "heatmap" || p.Viz == "state_timeline"):
+		interval = autoCellInterval(window, width)
+	case p.Query != nil:
+		interval = bucketInterval(p.Query.Bucket, window, width)
+	default:
+		interval = AutoInterval(window, width)
+	}
+	if p.Query != nil && p.Query.From == "metrics" && (reduces || p.Query.Bucket == "auto") {
+		interval = max(interval, time.Minute)
+	}
+	if interval > 0 && interval < time.Minute && checked != nil && rollupPlan(p, checked.Measures[p.ID], checked.Filters[p.ID], Scope{Vars: vars}) {
+		interval = max(interval, time.Minute)
+	}
+	return interval
+}
+
 func (e *Executor) runPanel(ctx context.Context, p *Panel, checked *Checked, t Time, now time.Time, vars map[string]Value, width int, compare bool) (res Result) {
 	parent := ctx
 	started := time.Now()
@@ -703,30 +721,11 @@ func (e *Executor) runPanel(ctx context.Context, p *Panel, checked *Checked, t T
 	ctx, cancel := context.WithTimeout(ctx, e.timeout)
 	defer cancel()
 	reduces := vizSpecs[p.Viz].reduces
-	var interval time.Duration
-	switch {
-	case p.SQL != "" && p.Viz == "state_timeline":
-		interval = time.Minute
-	case reduces:
-		interval = AutoInterval(end.Sub(start), 240)
-	case p.Query != nil && p.Query.Bucket == "auto" && (p.Viz == "heatmap" || p.Viz == "state_timeline"):
-		interval = autoCellInterval(end.Sub(start), width)
-	case p.Query != nil:
-		interval = bucketInterval(p.Query.Bucket, end.Sub(start), width)
-	default:
-		interval = AutoInterval(end.Sub(start), width)
-	}
-	if p.Query != nil && p.Query.From == "metrics" && (reduces || p.Query.Bucket == "auto") {
-		interval = max(interval, time.Minute)
-	}
+	interval := resolvePanelInterval(p, checked, end.Sub(start), width, vars)
 	scope := Scope{Start: start, End: end, Interval: interval, Vars: vars}
 	if p.Query != nil && checked != nil && rollupPlan(p, checked.Measures[p.ID], checked.Filters[p.ID], scope) {
 		scope.Rollup = true
 		scope.RollupSource = rollupSource(p)
-		if interval > 0 {
-			interval = max(interval, time.Minute)
-			scope.Interval = interval
-		}
 		if reader, ok := e.engine.(interface {
 			RollupWatermark(context.Context) (time.Time, error)
 		}); ok {

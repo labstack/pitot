@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/labstack/pitot/internal/config"
 	"github.com/labstack/pitot/internal/observability"
 	"github.com/labstack/pitot/internal/queryrows"
 	"github.com/labstack/pitot/internal/telemetry"
@@ -82,10 +84,10 @@ func TestResultCacheHitAndMiss(t *testing.T) {
 	if !second.Cached || engine.calls.Load() != calls || second.ToMS != first.ToMS {
 		t.Fatalf("second=%+v calls=%d->%d", second, calls, engine.calls.Load())
 	}
-	// Another width is another result.
+	// Unbucketed tables ignore viewport width.
 	req.Widths = map[string]int{"by_service": 300}
-	if r := runOne(t, e, req); r.Cached || engine.calls.Load() == calls {
-		t.Fatalf("a different width was served from the cache: %+v", r)
+	if r := runOne(t, e, req); !r.Cached || engine.calls.Load() != calls {
+		t.Fatalf("table width fragmented the cache: %+v", r)
 	}
 	// At the TTL the entry is gone.
 	req.Widths = nil
@@ -93,6 +95,32 @@ func TestResultCacheHitAndMiss(t *testing.T) {
 	offset.Store(int64(10 * time.Second))
 	if r := runOne(t, e, req); r.Cached || engine.calls.Load() == calls || r.ToMS != e.now().UnixMilli() {
 		t.Fatalf("an expired entry was served: %+v", r)
+	}
+	p := &req.Dashboard.Panels[0]
+	p.Viz, p.Query.Bucket, p.Query.By = "timeseries", "auto", []string{"operation"}
+	for _, tc := range []struct {
+		width            int
+		bucket, interval string
+		hit              bool
+	}{
+		{640, "auto", "30s", false}, {800, "auto", "30s", true},
+		{300, "auto", "1m", false}, {300, "30s", "30s", true},
+	} {
+		req.Widths = map[string]int{p.ID: tc.width}
+		p.Query.Bucket = tc.bucket
+		r := runOne(t, e, req)
+		if r.Cached != tc.hit || r.Interval != tc.interval || r.Status != StatusOK {
+			t.Errorf("width %d, bucket %s: cached=%v interval=%s status=%s", tc.width, tc.bucket, r.Cached, r.Interval, r.Status)
+		}
+	}
+	// Both widths reach the same one-minute rollup floor.
+	p.Query.By, p.Query.Bucket = []string{"service"}, "auto"
+	for _, width := range []int{400, 800} {
+		req.Widths[p.ID] = width
+		r := runOne(t, e, req)
+		if r.Cached != (width == 800) || r.Interval != "1m" {
+			t.Fatalf("rollup width %d: %+v", width, r)
+		}
 	}
 }
 
@@ -137,14 +165,117 @@ func TestResultCacheAgesFromTheWindowEnd(t *testing.T) {
 	}
 }
 
+func TestResultCacheClampsFutureStamps(t *testing.T) {
+	e, _, offset := cachedExecutor(t)
+	start := e.now()
+	future := start.Add(time.Hour)
+	key := cacheKey{1}
+	release := make(chan struct{})
+	releaseRun := sync.OnceFunc(func() { close(release) })
+	defer releaseRun()
+	old := make(chan error, 1)
+	go func() {
+		_, _, err := loadCached(e, t.Context(), key, future, func(context.Context) (int, int64, bool, error) {
+			<-release
+			return 1, 8, true, nil
+		})
+		old <- err
+	}()
+	waitForFlight(t, e, key)
+	offset.Store(int64(time.Second))
+	fresh := make(chan error, 1)
+	go func() {
+		v, outcome, err := loadCached(e, WithoutCachedResults(t.Context()), key, e.now(), func(context.Context) (int, int64, bool, error) {
+			return 2, 8, false, nil
+		})
+		if err == nil && (v != 2 || outcome != cacheMiss) {
+			err = fmt.Errorf("no-cache read got %d with outcome %q, want fresh value 2", v, outcome)
+		}
+		fresh <- err
+	}()
+	waitForWaiters(t, e, key, 2)
+	releaseRun()
+	for _, done := range []<-chan error{old, fresh} {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	e.cache.mu.Lock()
+	defer e.cache.mu.Unlock()
+	e.cache.store(cacheKey{2}, 2, 8, future, start)
+	for _, k := range []cacheKey{{1}, {2}} {
+		if entry := e.cache.entries[k]; entry == nil || !entry.Value.(*cacheEntry).stamp.Equal(start) {
+			t.Errorf("key %x: expected original query time %s", k, start)
+		}
+	}
+}
+
+func TestResultCacheCoalescesIdenticalSiblingsWithFullQueue(t *testing.T) {
+	e, engine, _ := cachedExecutor(t)
+	e.SetCacheTTL(0)
+	e.admission = newReadAdmission(1, 0, 0)
+	engine.release = make(chan struct{})
+	release := sync.OnceFunc(func() { close(engine.release) })
+	defer release()
+
+	d := cacheDashboard()
+	d.Panels[0].ID = "panel_a"
+	sibling := d.Panels[0]
+	sibling.ID = "panel_b"
+	d.Panels = append(d.Panels, sibling)
+	key, err := e.buildPanelCacheKey(&d.Panels[0], nil, d.Time, e.now(), nil, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type answer struct {
+		results []Result
+		err     error
+	}
+	run := func() <-chan answer {
+		done := make(chan answer, 1)
+		go func() {
+			results, err := e.Run(t.Context(), RunRequest{Dashboard: d})
+			done <- answer{results, err}
+		}()
+		return done
+	}
+	first := run()
+	waitForWaiters(t, e, key, 2)
+	// The first refresh holds the only admission ticket. The second can
+	// succeed only by joining both sibling results through availablePanels.
+	second := run()
+	waitForWaiters(t, e, key, 4)
+	release()
+	for _, done := range []<-chan answer{first, second} {
+		a := <-done
+		if a.err != nil || len(a.results) != 2 {
+			t.Fatalf("results=%+v err=%v", a.results, a.err)
+		}
+		for i, id := range []string{"panel_a", "panel_b"} {
+			if r := a.results[i]; r.ID != id || r.Status != StatusOK || r.Cached {
+				t.Errorf("want live result for %s, got %+v", id, r)
+			}
+		}
+	}
+	if calls := engine.calls.Load(); calls != 1 {
+		t.Errorf("identical siblings ran %d engine reads, want 1", calls)
+	}
+}
+
 // Past half the TTL the last result is served stale while exactly one
 // background run replaces it, instead of every viewer waiting for a cold run
 // at once.
 func TestResultCacheServesStaleWhileRevalidating(t *testing.T) {
 	e, engine, offset := cachedExecutor(t)
+	cfg, err := config.Load(config.LoadOptions{Environ: []string{"PITOT_AUTH_CODE_SECRET=" + strings.Repeat("x", 32)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.SetCacheTTL(cfg.QueryCacheTTL)
 	req := RunRequest{Dashboard: cacheDashboard()}
 	first := runOne(t, e, req)
-	offset.Store(int64(7 * time.Second))
+	refresh := 30*time.Second + 10*time.Millisecond
+	offset.Store(int64(refresh))
 	calls := engine.calls.Load()
 	engine.release = make(chan struct{})
 	for range 3 {
@@ -165,7 +296,7 @@ func TestResultCacheServesStaleWhileRevalidating(t *testing.T) {
 		t.Fatalf("refresh read %d times", engine.calls.Load()-calls)
 	}
 	r := runOne(t, e, req)
-	if !r.Cached || r.ToMS != first.ToMS+7000 {
+	if !r.Cached || r.ToMS != first.ToMS+refresh.Milliseconds() {
 		t.Fatalf("refreshed entry not served: %+v (first to %d)", r, first.ToMS)
 	}
 }
@@ -735,36 +866,328 @@ func TestResultCacheFramesAreCopiedOnUse(t *testing.T) {
 	}
 }
 
-// Every RunRequest field either feeds panelCacheKey or provably does not
-// change a panel's result. Add a new field to one of the lists, and to the
-// key when it changes results.
+// Fields marked keyed may contribute only their effective values: the selected
+// panel, referenced variables, resolved interval, sparkline fields and window.
 func TestPanelCacheKeyCoversRequest(t *testing.T) {
-	keyed := map[string]string{
-		"Dashboard": "Spec (normalized dashboard hash)",
-		"Time":      "Time, Start, End",
-		"Vars":      "Vars (resolved)",
-		"Widths":    "Width",
-		"Compare":   "Compare",
-	}
-	unkeyed := map[string]string{
-		"Panels": "selects which panels run; a panel's result does not depend on its neighbours",
-	}
-	fields := reflect.TypeFor[RunRequest]()
-	for i := range fields.NumField() {
-		name := fields.Field(i).Name
-		if keyed[name] == "" && unkeyed[name] == "" {
-			t.Errorf("RunRequest.%s is new: add it to panelCacheKey if it changes a panel's result", name)
+	for _, tc := range []struct {
+		typ            reflect.Type
+		keyed, unkeyed string
+	}{
+		{reflect.TypeFor[RunRequest](), "Dashboard Time Vars Widths Compare", "Panels"},
+		{reflect.TypeFor[Dashboard](), "Time", "Version Name Description Annotations Variables Panels"},
+		{reflect.TypeFor[Panel](), "Viz Query SQL Unit XUnit Reduce Better Options Time", "ID Title Description Width Height Grid Thresholds Min Max Click Drill Content"},
+		{reflect.TypeFor[Spec](), "From Where Measures By Bucket Histogram Sort Limit", ""},
+		{reflect.TypeFor[Histogram](), "Field Buckets", ""},
+		{reflect.TypeFor[Options](), "Split Highlight Top Columns", "Style Scale Legend XScale YScale"},
+		{reflect.TypeFor[ColumnFormat](), "Field Format", "Unit Variable"},
+		{reflect.TypeFor[Time](), "Range From To Compare", "Refresh"},
+		{reflect.TypeFor[TimeOverride](), "Range Shift", ""},
+		{reflect.TypeFor[Value](), "All Values", ""},
+		{reflect.TypeFor[panelCacheKey](), "Viz Unit XUnit Reduce Better SQL Query Bucketed Split Highlight Top Sparklines Window Interval Compare Vars", ""},
+		{reflect.TypeFor[panelWindowKey](), "Fixed From To Span Shift", ""},
+		{reflect.TypeFor[panelSQLKey](), "Statement BucketTemplate WindowColumns", ""},
+		{reflect.TypeFor[panelCacheValue](), "All Values", ""},
+	} {
+		classified := append(strings.Fields(tc.keyed), strings.Fields(tc.unkeyed)...)
+		var fields []string
+		for i := range tc.typ.NumField() {
+			fields = append(fields, tc.typ.Field(i).Name)
+		}
+		slices.Sort(fields)
+		slices.Sort(classified)
+		if !slices.Equal(fields, classified) {
+			t.Errorf("%s fields %v, classified %v", tc.typ.Name(), fields, classified)
 		}
 	}
-	// The spec hash is the dashboard's JSON: a field that JSON omits would
-	// change results without changing the key.
-	for _, typ := range []reflect.Type{reflect.TypeFor[Dashboard](), reflect.TypeFor[Panel](), reflect.TypeFor[Spec](), reflect.TypeFor[Time](), reflect.TypeFor[Variable]()} {
-		for i := range typ.NumField() {
-			field := typ.Field(i)
-			if !field.IsExported() || strings.HasPrefix(field.Tag.Get("json"), "-") {
-				t.Errorf("%s.%s is not in the dashboard JSON the panel cache key hashes", typ.Name(), field.Name)
+
+	var checkJSONFields func(reflect.Type)
+	seen := map[reflect.Type]bool{reflect.TypeFor[time.Time](): true} // Encoded by time.Time.MarshalJSON.
+	checkJSONFields = func(typ reflect.Type) {
+		if seen[typ] {
+			return
+		}
+		seen[typ] = true
+		switch typ.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+			checkJSONFields(typ.Elem())
+		case reflect.Struct:
+			for field := range typ.Fields() {
+				if !field.IsExported() || field.Tag.Get("json") == "-" {
+					t.Errorf("%s.%s is omitted from the cache key JSON", typ.Name(), field.Name)
+				}
+				checkJSONFields(field.Type)
 			}
 		}
+	}
+	checkJSONFields(reflect.TypeFor[panelCacheKey]())
+}
+
+func TestPanelCacheDistinguishesBucketPresenceWithoutCheckedSpec(t *testing.T) {
+	e := &Executor{maxWindow: time.Hour}
+	window := Time{Range: "1h"}
+	p := Panel{ID: "count", Viz: "stat", Reduce: "window", Query: &Spec{From: "spans", Measures: []string{"count()"}}}
+	key := func() cacheKey {
+		t.Helper()
+		k, err := e.buildPanelCacheKey(&p, nil, window, fixtureStart, nil, 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	unbucketed := key()
+	// Both forms resolve the same interval, but only the first permits
+	// zeroCount to treat an empty ungrouped count as a real zero.
+	p.Query.Bucket = "auto"
+	if key() == unbucketed {
+		t.Fatal("bucketed and unbucketed counts share a key")
+	}
+}
+
+// A shared hit proves the public request produced the same key. Rerun the
+// second request at the same instant to independently check its entire result.
+func TestPanelCacheDisplayEditsShareIdenticalResults(t *testing.T) {
+	e, engine, _ := cachedExecutor(t)
+	for _, viz := range []string{"table", "scatter", "timeseries"} {
+		t.Run(viz, func(t *testing.T) {
+			req := RunRequest{Dashboard: cacheDashboard()}
+			p := &req.Dashboard.Panels[0]
+			p.Viz = viz
+			p.Query.By = []string{"operation"}
+			// Operations have equal counts but distinct mean durations. Give the
+			// uncached table a deterministic order for the full-frame comparison.
+			p.Query.Measures = []string{"avg(duration_ms)"}
+			if viz == "scatter" {
+				p.Query.Measures = []string{"count()", "avg(duration_ms)"}
+			}
+			req.Widths = map[string]int{p.ID: 640}
+			first := runOne(t, e, req)
+			if first.Status != StatusOK || first.Cached || first.Frame.Rows == 0 {
+				t.Fatalf("initial result: %+v", first)
+			}
+
+			d := &req.Dashboard
+			d.Version, d.Name, d.Description = 1, "Second dashboard", "New description"
+			d.Variables = []Variable{{Name: "unused", Kind: "custom", Options: []string{"one", "two"}}}
+			d.Annotations = &Annotations{Deploys: new(false), Anomalies: new(false)}
+			d.Time.Refresh = "5m"
+			if viz == "table" {
+				d.Time.Compare = "previous_period"
+			}
+			d.Time.Range, p.Time = "24h", &TimeOverride{Range: "1h"}
+			p.ID, p.Title, p.Description = "copy", "Copy $unused", "Help text"
+			p.Width, p.Height, p.Grid = 6, "l", &Grid{X: 1, Y: 1, W: 6, H: 3}
+			p.Thresholds = []Threshold{{Value: 5, Status: "warn"}}
+			p.Min, p.Max = new(0.0), new(10.0)
+			p.Click, p.Drill, p.Content = &Click{SetVariable: "unused"}, "traces", "Display text"
+			p.Options = &Options{Top: p.Top(), Scale: "log", Legend: "hidden"}
+			switch viz {
+			case "table":
+				p.Options.Columns = []ColumnFormat{{Field: "operation", Format: "service_link", Variable: "unused", Unit: "count"}}
+			case "scatter":
+				p.Options.XScale, p.Options.YScale = "log", "linear"
+			case "timeseries":
+				p.Options.Style = "area"
+				p.Query.Bucket = "30s"
+			}
+			req.Panels, req.Widths = []string{p.ID}, map[string]int{p.ID: 800}
+			req.Vars = map[string]Value{"unused": {Values: []string{"two"}}}
+			d.Panels = append(d.Panels, Panel{ID: "note", Title: "Notes", Viz: "text", Content: "New sibling"})
+			calls := engine.calls.Load()
+			hit := runOne(t, e, req)
+			if !hit.Cached || hit.ID != "copy" || engine.calls.Load() != calls {
+				t.Fatalf("shared result: %+v, reads %d -> %d", hit, calls, engine.calls.Load())
+			}
+			fresh, err := e.Run(WithoutCachedResults(t.Context()), req)
+			if err != nil || len(fresh) != 1 || fresh[0].Cached || engine.calls.Load() == calls {
+				t.Fatalf("uncached results=%+v err=%v", fresh, err)
+			}
+			first.ID, first.ElapsedMS = "copy", 0
+			hit.Cached, hit.ElapsedMS, fresh[0].ElapsedMS = false, 0, 0
+			if !reflect.DeepEqual(first, fresh[0]) || !reflect.DeepEqual(hit, fresh[0]) {
+				t.Fatalf("display edit changed the result: original=%+v hit=%+v uncached=%+v", first, hit, fresh[0])
+			}
+		})
+	}
+}
+
+func TestPanelCacheResultFieldsAndWindow(t *testing.T) {
+	e := &Executor{maxWindow: time.Hour}
+	now := fixtureStart.Add(time.Hour + 123*time.Nanosecond)
+	checked := &Checked{}
+	p := cacheDashboard().Panels[0]
+	base := Time{Range: "1h"}
+	key := func(p Panel, window Time, compare bool) cacheKey {
+		t.Helper()
+		k, err := e.buildPanelCacheKey(&p, checked, window, now, nil, 640, compare)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	original := key(p, base, false)
+	for _, edit := range []struct {
+		name   string
+		change func(*Panel)
+	}{
+		{"viz", func(p *Panel) { p.Viz = "bar" }},
+		{"query", func(p *Panel) { p.Query = &Spec{From: "logs"} }},
+		{"sql", func(p *Panel) { p.SQL = "SELECT 1" }},
+		{"unit", func(p *Panel) { p.Unit = "ms" }},
+		{"x_unit", func(p *Panel) { p.XUnit = "s" }},
+		{"reduce", func(p *Panel) { p.Reduce = "last" }},
+		{"better", func(p *Panel) { p.Better = "lower" }},
+		{"split", func(p *Panel) { p.Options.Split = "deploy" }},
+		{"highlight", func(p *Panel) { p.Options.Highlight = "warning" }},
+		{"top", func(p *Panel) { p.Options.Top = 3 }},
+		{"sparkline", func(p *Panel) { p.Options.Columns = []ColumnFormat{{Field: "count", Format: "sparkline"}} }},
+		{"shift", func(p *Panel) { p.Time = &TimeOverride{Shift: "1d"} }},
+		{"range", func(p *Panel) { p.Time = &TimeOverride{Range: "5m"} }},
+	} {
+		other := p
+		other.Options = &Options{}
+		edit.change(&other)
+		if key(other, base, false) == original {
+			t.Errorf("%s edit shared original key", edit.name)
+		}
+	}
+	from := now.Add(-time.Hour)
+	fixed := Time{From: &from, To: &now}
+	if key(p, fixed, false) == original {
+		t.Error("fixed window shared a sliding key")
+	}
+	if key(p, Time{Range: "24h"}, false) != original {
+		t.Error("retention-capped relative window missed")
+	}
+	earlier := now.Add(-24 * time.Hour)
+	if key(p, Time{From: &earlier, To: &now}, false) != key(p, fixed, false) {
+		t.Error("retention-capped fixed window missed")
+	}
+	later := now.Add(time.Nanosecond)
+	if key(p, Time{From: &from, To: &later}, false) == key(p, fixed, false) {
+		t.Error("different fixed nanosecond bounds collided")
+	}
+	for viz := range vizSpecs {
+		p.Viz = viz
+		if got := key(p, base, true) != key(p, base, false); got != (viz == "timeseries" || viz == "stat") {
+			t.Errorf("%s compare affected key=%v", viz, got)
+		}
+	}
+	p.Viz = "table"
+	a, b := ColumnFormat{Field: "a", Format: "sparkline"}, ColumnFormat{Field: "b", Format: "sparkline"}
+	p.Options = &Options{Columns: []ColumnFormat{a, b}}
+	trends := key(p, base, false)
+	p.Options.Columns = []ColumnFormat{b, a, b}
+	if key(p, base, false) != trends {
+		t.Error("equivalent sparkline sets missed")
+	}
+}
+
+func TestPanelCacheIntervalFloorsUseEffectiveFilters(t *testing.T) {
+	e := &Executor{maxWindow: time.Hour}
+	p := Panel{ID: "rate", Viz: "timeseries", Query: &Spec{From: "spans", Measures: []string{"count()"}, Bucket: "auto"}}
+	checked := &Checked{
+		Measures: map[string][]Measure{p.ID: {{Func: "count"}}},
+		Filters:  map[string][]Filter{p.ID: {{Columns: []string{"operation"}, Params: []string{"op"}}}},
+	}
+	for _, tc := range []struct {
+		source string
+		op     Value
+		want   time.Duration
+	}{
+		{"spans", Value{All: true}, time.Minute},
+		{"spans", Value{Values: []string{AllValue}}, 30 * time.Second},
+		{"metrics", Value{Values: []string{"get"}}, time.Minute},
+	} {
+		p.Query.From = tc.source
+		vars := map[string]Value{"op": tc.op}
+		key := func(width int) cacheKey {
+			t.Helper()
+			k, err := e.buildPanelCacheKey(&p, checked, Time{Range: "1h"}, fixtureStart, vars, width, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return k
+		}
+		if got := resolvePanelInterval(&p, checked, time.Hour, 800, vars); got != tc.want {
+			t.Errorf("%s op=%+v: interval=%s want %s", tc.source, tc.op, got, tc.want)
+		}
+		if shared := key(400) == key(800); shared != (tc.want == time.Minute) {
+			t.Errorf("%s op=%+v: shared=%v", tc.source, tc.op, shared)
+		}
+	}
+}
+
+func TestPanelCacheReferencedVariables(t *testing.T) {
+	e, _, _ := cachedExecutor(t)
+	d := shopDashboard()
+	d.Variables = append(d.Variables,
+		Variable{Name: "op", Kind: "query", From: "spans", Field: "operation", Where: []string{"attributes['http.route'] = $route"}, IncludeAll: true},
+		Variable{Name: "unused", Kind: "text"})
+	sql := "SELECT service FROM spans WHERE $__window(start_time) AND (service = $service OR operation = $op OR operation = $op) AND service <> '$unused'"
+	d.Panels = []Panel{
+		{ID: "structured", Title: "Operations", Viz: "table", Query: &Spec{From: "spans", Where: []string{"operation = $op"}, Measures: []string{"count()"}}},
+		{ID: "sql", Title: "Services", Viz: "table", SQL: sql},
+	}
+	Normalize(&d)
+	for range 2 { // The second Check must restore SQL metadata from the panel memo.
+		checked, problems, err := e.Check(t.Context(), &d)
+		if err != nil || len(problems) > 0 || !slices.Equal(checked.SQLParams["sql"], []string{"op", "service"}) {
+			t.Fatalf("checked=%+v problems=%v err=%v", checked, problems, err)
+		}
+		for _, p := range d.Panels {
+			vars := map[string]Value{}
+			for _, name := range []string{"service", "route", "op", "unused"} {
+				vars[name] = Value{Values: []string{"one"}}
+			}
+			key := func() cacheKey {
+				t.Helper()
+				k, err := e.buildPanelCacheKey(&p, checked, d.Time, e.now(), vars, 640, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return k
+			}
+			original := key()
+			for name, old := range vars {
+				vars[name] = Value{Values: []string{"two"}}
+				if got := key() != original; got != (name != "unused") {
+					t.Errorf("%s: changing $%s affected key=%v", p.ID, name, got)
+				}
+				vars[name] = old
+			}
+			vars["op"] = Value{All: true}
+			all := key()
+			vars["op"] = Value{Values: []string{AllValue}}
+			if all == original || all == key() {
+				t.Errorf("%s: All collides with a bound string", p.ID)
+			}
+		}
+	}
+}
+
+func TestPanelCacheSQLIdentity(t *testing.T) {
+	e, _, offset := cachedExecutor(t)
+	offset.Store(int64(1234*time.Millisecond + time.Nanosecond))
+	req := RunRequest{Dashboard: cacheDashboard()}
+	p := &req.Dashboard.Panels[0]
+	p.Query = nil
+	p.SQL = "SELECT $__bucket(start_time) AS t FROM spans WHERE $__window(start_time) ORDER BY 1"
+	dynamic := runOne(t, e, req)
+	if dynamic.ToMS != e.now().UnixMilli() || dynamic.FromMS != e.now().Add(-time.Hour).UnixMilli() {
+		t.Fatalf("bucketed SQL window was rounded: %+v", dynamic)
+	}
+	p.SQL = strings.Replace(p.SQL, "SELECT ", "select /* dynamic */ ", 1)
+	if r := runOne(t, e, req); !r.Cached || r.SQL != dynamic.SQL {
+		t.Fatalf("canonical bucket macro missed: %+v", r)
+	}
+	p.SQL = "SELECT time_bucket(INTERVAL '60 seconds', start_time::TIMESTAMP_NS) AS t FROM spans WHERE $__window(start_time) ORDER BY 1"
+	fixed := runOne(t, e, req)
+	if dynamic.Status != StatusOK || fixed.Status != StatusOK || fixed.Cached || dynamic.SQL == fixed.SQL {
+		t.Fatalf("dynamic=%+v fixed=%+v", dynamic, fixed)
+	}
+	p.SQL = strings.Replace(p.SQL, "SELECT ", "select  /* edited */ ", 1)
+	if r := runOne(t, e, req); !r.Cached || r.SQL != fixed.SQL {
+		t.Fatalf("canonical SQL missed: %+v", r)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -408,6 +409,7 @@ func TestRefusedRefreshEmitsNeitherCachedNorTextPanels(t *testing.T) {
 	d := cacheDashboard()
 	uncached := d.Panels[0]
 	uncached.ID = "uncached"
+	uncached.Query = &Spec{From: "spans", Measures: []string{"count()"}}
 	d.Panels = append(d.Panels, uncached, Panel{ID: "note", Title: "Note", Viz: "text", Content: "hi"})
 	if _, err := e.Run(t.Context(), RunRequest{Dashboard: d, Panels: []string{d.Panels[0].ID}}); err != nil {
 		t.Fatal(err)
@@ -535,6 +537,9 @@ func TestFullRefreshCoalescesWithoutAnotherExecutionTicket(t *testing.T) {
 	for i := 1; i < 15; i++ {
 		p := d.Panels[0]
 		p.ID = fmt.Sprint("panel_", i)
+		q := *p.Query
+		q.Limit = i
+		p.Query = &q
 		d.Panels = append(d.Panels, p)
 	}
 	type answer struct {
@@ -564,7 +569,13 @@ func TestFullRefreshCoalescesWithoutAnotherExecutionTicket(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	second := make(chan answer, 1)
-	go func() { r, err := e.Run(ctx, RunRequest{Dashboard: d}); second <- answer{r, err} }()
+	other := d
+	other.Name = "Second viewer"
+	other.Panels = slices.Clone(d.Panels)
+	for i := range other.Panels {
+		other.Panels[i].ID = fmt.Sprint("copy_", i)
+	}
+	go func() { r, err := e.Run(ctx, RunRequest{Dashboard: other}); second <- answer{r, err} }()
 	deadline = time.Now().Add(time.Second)
 	for {
 		e.cache.mu.Lock()
@@ -587,13 +598,14 @@ func TestFullRefreshCoalescesWithoutAnotherExecutionTicket(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	close(gate.release)
-	for _, done := range []chan answer{first, second} {
+	for viewer, done := range []chan answer{first, second} {
+		want := []Dashboard{d, other}[viewer]
 		a := <-done
 		if a.err != nil || len(a.results) != 15 {
 			t.Fatalf("results=%d err=%v", len(a.results), a.err)
 		}
-		for _, r := range a.results {
-			if r.Status != StatusOK {
+		for i, r := range a.results {
+			if r.Status != StatusOK || r.ID != want.Panels[i].ID {
 				t.Fatalf("panel=%+v", r)
 			}
 		}
