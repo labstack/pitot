@@ -140,8 +140,8 @@ type createIngestTokenResponse struct {
 }
 
 func suggestedIngestEndpoint(req *http.Request, cfg config.Config) string {
-	if cfg.PublicURL != "" {
-		return strings.TrimRight(cfg.PublicURL, "/")
+	if origin := cfg.EffectivePublicURL(); origin != "" {
+		return strings.TrimRight(origin, "/")
 	}
 	scheme := "http"
 	if cfg.TLSEnabled() || req.TLS != nil {

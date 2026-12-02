@@ -1,16 +1,21 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
 	"net"
+	"net/netip"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
+
+	"golang.org/x/net/idna"
 
 	appauth "github.com/labstack/pitot/internal/auth"
 	"github.com/labstack/pitot/internal/secret"
@@ -178,7 +183,7 @@ type Config struct {
 	// AuthMode selects local sign-in or oidc; each mode validates its prerequisites.
 	AuthMode string `group:"auth" env:"PITOT_AUTH_MODE" default:"local"`
 	// PublicURL sets the external browser origin, MCP token audience, and trusted MCP
-	// request origin. Required for OIDC; HTTPS is required with MCP.
+	// request origin. Defaults to HTTPS on the ACME domain. Required explicitly for OIDC; HTTPS is required with MCP.
 	PublicURL string `group:"server" env:"PITOT_PUBLIC_URL"`
 	// AuthCodeSecret signs sign-in codes and login links; needs at least 32 characters in local mode and to issue or redeem OIDC break-glass links.
 	AuthCodeSecret string `group:"auth" env:"PITOT_AUTH_CODE_SECRET" secret:"true"`
@@ -220,6 +225,10 @@ type Config struct {
 	MetricsPublic bool `group:"metrics" env:"PITOT_METRICS_PUBLIC" default:"false"`
 	// TrustedProxyCIDRs lists trusted proxy networks, separated by commas; empty trusts no forwarded client addresses.
 	TrustedProxyCIDRs string `group:"server" env:"PITOT_TRUSTED_PROXY_CIDRS"`
+	// TLSACMEDomain selects a single public DNS hostname for automatic HTTPS with Let's Encrypt on port 443. Excludes manual TLS and client certificates.
+	TLSACMEDomain string `group:"server" env:"PITOT_TLS_ACME_DOMAIN"`
+	// TLSACMEEmail sets an optional ACME account contact address. Requires PITOT_TLS_ACME_DOMAIN.
+	TLSACMEEmail string `group:"server" env:"PITOT_TLS_ACME_EMAIL"`
 	// TLSCertFile selects the TLS certificate file; requires PITOT_TLS_KEY_FILE.
 	TLSCertFile string `group:"server" env:"PITOT_TLS_CERT_FILE"`
 	// TLSKeyFile selects the TLS private key file; requires PITOT_TLS_CERT_FILE.
@@ -373,9 +382,19 @@ func (c Config) ControlSQLitePath() string {
 	return filepath.Join(c.ControlDir(), "pitot.sqlite")
 }
 
-// TLSEnabled reports whether a cert/key pair is configured. When true, HTTP
-// serves HTTPS and OTLP gRPC over TLS on PITOT_ADDR.
+func (c Config) ACMEDir() string {
+	return filepath.Join(c.DataDir, "acme")
+}
+
+func (c Config) ACMEEnabled() bool {
+	return strings.TrimSpace(c.TLSACMEDomain) != ""
+}
+
 func (c Config) TLSEnabled() bool {
+	return c.ManualTLSEnabled() || c.ACMEEnabled()
+}
+
+func (c Config) ManualTLSEnabled() bool {
 	return strings.TrimSpace(c.TLSCertFile) != "" &&
 		strings.TrimSpace(c.TLSKeyFile) != ""
 }
@@ -383,11 +402,60 @@ func (c Config) TLSEnabled() bool {
 // ClientCertificatesRequired reports whether the TLS listener requires and
 // verifies client certificates against PITOT_TLS_CLIENT_CA_FILE.
 func (c Config) ClientCertificatesRequired() bool {
-	return c.TLSEnabled() && strings.TrimSpace(c.TLSClientCAFile) != ""
+	return c.ManualTLSEnabled() && strings.TrimSpace(c.TLSClientCAFile) != ""
+}
+
+var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// ParseACMEDomain returns the canonical ASCII name shared by SNI, ACME and the cache.
+func ParseACMEDomain(raw string) (string, error) {
+	invalid := errors.New("PITOT_TLS_ACME_DOMAIN must be a single DNS hostname")
+	name, err := idna.Lookup.ToASCII(raw)
+	if err != nil || len(name) > 253 {
+		return "", invalid
+	}
+	name = strings.ToLower(name)
+	labels := strings.Split(name, ".")
+	if _, err := netip.ParseAddr(name); err == nil || len(labels) < 2 || strings.Trim(labels[len(labels)-1], "0123456789") == "" {
+		return "", invalid
+	}
+	for _, label := range labels {
+		if !dnsLabel.MatchString(label) {
+			return "", invalid
+		}
+	}
+	return name, nil
+}
+
+func (c Config) validateACME() error {
+	if c.TLSACMEDomain == "" && c.TLSACMEEmail == "" {
+		return nil
+	}
+	if anySet(c.TLSCertFile, c.TLSKeyFile, c.TLSClientCAFile) {
+		return errors.New("PITOT_TLS_ACME_DOMAIN and PITOT_TLS_ACME_EMAIL cannot be combined with PITOT_TLS_CERT_FILE, PITOT_TLS_KEY_FILE or PITOT_TLS_CLIENT_CA_FILE")
+	}
+	if c.TLSACMEEmail != "" && !c.ACMEEnabled() {
+		return errors.New("PITOT_TLS_ACME_EMAIL requires PITOT_TLS_ACME_DOMAIN")
+	}
+	if _, err := ParseACMEDomain(c.TLSACMEDomain); err != nil {
+		return err
+	}
+	if _, port, err := net.SplitHostPort(strings.TrimSpace(c.Addr)); err != nil || port != "443" {
+		return errors.New("PITOT_ADDR must use port 443 with PITOT_TLS_ACME_DOMAIN")
+	}
+	if c.TLSACMEEmail != "" {
+		if _, err := appauth.NormalizeEmail(c.TLSACMEEmail); err != nil || strings.Contains(c.TLSACMEEmail, ",") || strings.ContainsFunc(c.TLSACMEEmail, unicode.IsControl) {
+			return errors.New("PITOT_TLS_ACME_EMAIL must be a single email address")
+		}
+	}
+	return nil
 }
 
 // Validate checks that config values are sane.
 func (c Config) Validate() error {
+	if err := c.validateACME(); err != nil {
+		return err
+	}
 	if strings.TrimSpace(c.Addr) == "" {
 		return fmt.Errorf("PITOT_ADDR must not be empty")
 	}
@@ -546,10 +614,10 @@ func (c Config) Validate() error {
 			return fmt.Errorf("PITOT_TRUSTED_PROXY_CIDRS contains invalid CIDR %q", value)
 		}
 	}
-	if anySet(c.TLSCertFile, c.TLSKeyFile) && !c.TLSEnabled() {
+	if anySet(c.TLSCertFile, c.TLSKeyFile) && !c.ManualTLSEnabled() {
 		return fmt.Errorf("PITOT_TLS_CERT_FILE and PITOT_TLS_KEY_FILE must both be set")
 	}
-	if anySet(c.TLSClientCAFile) && !c.TLSEnabled() {
+	if anySet(c.TLSClientCAFile) && !c.ManualTLSEnabled() {
 		return fmt.Errorf("PITOT_TLS_CLIENT_CA_FILE requires PITOT_TLS_CERT_FILE and PITOT_TLS_KEY_FILE")
 	}
 	if anySet(c.HealthcheckCertFile, c.HealthcheckKeyFile) {
@@ -582,12 +650,25 @@ func (c Config) SecureCookies() bool {
 	return err == nil && u.Scheme == "https" && u.Host != ""
 }
 
+// EffectivePublicURL defaults to the certificate hostname when Pitot manages TLS.
+func (c Config) EffectivePublicURL() string {
+	if origin := strings.TrimSpace(c.PublicURL); origin != "" {
+		return origin
+	}
+	if c.ACMEEnabled() {
+		if domain, err := ParseACMEDomain(c.TLSACMEDomain); err == nil {
+			return "https://" + domain
+		}
+	}
+	return ""
+}
+
 // MCPResourceURL returns the canonical OAuth resource URI for the MCP route.
-// MCP is served by the main HTTP server, so it always shares PITOT_PUBLIC_URL.
+// MCP shares the effective public origin of the main HTTP server.
 // The localhost value preserves zero-configuration development when no public
 // origin is configured.
 func (c Config) MCPResourceURL() string {
-	publicURL := strings.TrimRight(strings.TrimSpace(c.PublicURL), "/")
+	publicURL := strings.TrimRight(c.EffectivePublicURL(), "/")
 	if publicURL == "" {
 		return "https://localhost:7520/mcp"
 	}

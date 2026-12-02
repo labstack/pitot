@@ -22,6 +22,10 @@ origin is the URL your MCP client connects to.
 
 ## Set the public URL first
 
+With automatic TLS, Pitot uses `https://` followed by `PITOT_TLS_ACME_DOMAIN`
+as the public origin. To set the origin explicitly, configure
+`PITOT_PUBLIC_URL` before issuing tokens.
+
 ```sh
 export PITOT_PUBLIC_URL=https://pitot.example.com
 ```
@@ -30,9 +34,6 @@ Pitot derives the MCP resource URI from this canonical, externally
 reachable origin that clients are issued tokens against. It must be HTTPS, and
 it must stay **stable across restarts**: tokens carry the derived resource as
 their audience, so changing it invalidates every one already issued.
-
-`PITOT_PUBLIC_URL` is the only public-origin setting; see
-[server settings](/docs/reference/configuration/server#pitot_public_url).
 
 Set `PITOT_MCP_ENABLED=false` to turn the endpoint off entirely; it defaults
 to `true`.
@@ -101,7 +102,7 @@ Versions `2025-03-26` and `2024-11-05` are not served. The browser's `/api/mcp`
 route uses only the modern protocol.
 
 On `/mcp` and `/api/mcp`, an `Origin` header must exactly match the RFC 6454
-serialization of `PITOT_PUBLIC_URL`. Malformed or untrusted origins receive
+serialization of the effective public origin. Malformed or untrusted origins receive
 `403` before authentication. Without a public URL, only same-authority loopback
 origins are accepted. Requests without `Origin` pass this check.
 

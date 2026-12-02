@@ -886,3 +886,49 @@ func TestOIDCScopesValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestACMEConfiguration(t *testing.T) {
+	const domain = "PITOT_TLS_ACME_DOMAIN"
+	const email = "PITOT_TLS_ACME_EMAIL"
+	load := func(settings ...string) (Config, error) {
+		return Load(LoadOptions{Environ: append(validEnvironment(), settings...)})
+	}
+	cfg, err := load(domain+"=BÜCHER.Example", "PITOT_ADDR=:443", email+"=OPS@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const origin = "https://xn--bcher-kva.example"
+	if !cfg.TLSEnabled() || !cfg.SecureCookies() || cfg.ClientCertificatesRequired() || cfg.ManualTLSEnabled() || cfg.EffectivePublicURL() != origin || cfg.MCPResourceURL() != origin+"/mcp" {
+		t.Fatal("ACME did not configure local TLS and the canonical public origin")
+	}
+	cfg.PublicURL = "https://explicit.example"
+	if cfg.MCPResourceURL() != cfg.PublicURL+"/mcp" {
+		t.Fatal("explicit origin did not take precedence")
+	}
+	for _, tc := range []struct{ settings, names []string }{
+		{[]string{email + "=private"}, []string{email, domain}},
+		{[]string{domain + "=private.example"}, []string{domain, "PITOT_ADDR"}},
+		{[]string{domain + "=private.example", "PITOT_ADDR=private"}, []string{domain, "PITOT_ADDR"}},
+		{[]string{domain + "=private.example", email + "=private@example.com", "PITOT_TLS_CLIENT_CA_FILE=private", "PITOT_TLS_KEY_FILE=private", "PITOT_TLS_CERT_FILE=private"}, []string{domain, email, "PITOT_TLS_CLIENT_CA_FILE", "PITOT_TLS_KEY_FILE", "PITOT_TLS_CERT_FILE"}},
+		{[]string{email + "=private", "PITOT_TLS_KEY_FILE=private"}, []string{email, "PITOT_TLS_KEY_FILE"}},
+	} {
+		_, err := load(tc.settings...)
+		for _, name := range tc.names {
+			if err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), "private") {
+				t.Fatalf("expected redacted error naming %s, got %v", name, err)
+			}
+		}
+	}
+	for _, value := range []string{"Name <private@example.com>", "a@private.example,b@private.example", "private@example.com\n"} {
+		_, err := load("PITOT_ADDR=:443", domain+"=pitot.example", email+"="+value)
+		if err == nil || !strings.Contains(err.Error(), email) || strings.Contains(err.Error(), "private") {
+			t.Errorf("invalid contact error = %v", err)
+		}
+	}
+	for _, name := range []string{"private.example ", " private.example", "private", "*.private.example", "private.example.", ".private.example", "private..example", "private.example:443", "private/example", "private,example", "private.123", "private.ｅ１２３-", "private.-test", "private_test.example", "127.0.0.1", "::1", strings.Repeat("a", 64) + ".private", strings.Repeat("aaaa.", 51) + "private"} {
+		_, err := load("PITOT_ADDR=:443", domain+"="+name)
+		if err == nil || !strings.Contains(err.Error(), domain) || strings.Contains(err.Error(), name) {
+			t.Errorf("invalid domain %q error = %v", name, err)
+		}
+	}
+}
