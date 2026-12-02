@@ -181,15 +181,15 @@ WHERE`
 
 // Audit the other raw-signal joins with both data-first and schema-first
 // estimates. Arrival repair must build incoming keys, messaging must aggregate
-// before joining, and service rollups must aggregate logs and metrics first.
+// before joining, and the canonical span and log aggregates must scan their inputs directly.
 func TestOtherRollupJoinsKeepHistoryOffHashBuildSide(t *testing.T) {
 	db := openTestDuck(t)
 	seedEdgeRollupFixture(t, db)
 	dir := t.TempDir()
-	for _, signal := range []string{"spans", "logs", "metrics"} {
+	for _, signal := range []string{"spans", "logs"} {
 		query := "SELECT * FROM spans"
 		if signal != "spans" {
-			query = "SELECT namespace,service,start_time AS time,'requests' AS name FROM spans"
+			query = "SELECT namespace,service,start_time AS time,'INFO' AS severity FROM spans"
 		}
 		for _, empty := range []bool{false, true} {
 			suffix := "data"
@@ -202,12 +202,12 @@ func TestOtherRollupJoinsKeepHistoryOffHashBuildSide(t *testing.T) {
 			}
 		}
 	}
-	if _, err := db.Exec(createServiceRollupTable); err != nil {
+	if _, err := db.Exec(createSpanRollupTable + createLogRollupTable); err != nil {
 		t.Fatal(err)
 	}
 	for _, schemaFirst := range []bool{false, true} {
 		t.Run(fmt.Sprint("schema first=", schemaFirst), func(t *testing.T) {
-			for _, signal := range []string{"spans", "logs", "metrics"} {
+			for _, signal := range []string{"spans", "logs"} {
 				files := sqlLiteral(filepath.Join(dir, signal+"-data.parquet"))
 				if schemaFirst {
 					files = sqlLiteral(filepath.Join(dir, signal+"-schema.parquet")) + "," + files
@@ -261,10 +261,8 @@ func TestOtherRollupJoinsKeepHistoryOffHashBuildSide(t *testing.T) {
 				t.Fatal(err)
 			}
 			requireRawScansNotHashed(t, plan(edgeRollupInsertSQL, lo, hi))
-			if _, err := tx.Exec("CREATE TEMP TABLE service_pass_affected AS SELECT namespace,date_trunc('minute',start_time::TIMESTAMP_NS) bucket,service FROM spans GROUP BY ALL"); err != nil {
-				t.Fatal(err)
-			}
-			requireRawScansNotHashed(t, plan(serviceRollupInsertSQL("true"), lo, hi, lo, hi, lo, hi))
+			requireRawScansNotHashed(t, plan(spanRollupInsertSQL("true"), lo, hi))
+			requireRawScansNotHashed(t, plan(logRollupInsertSQL("true"), lo, hi))
 		})
 	}
 }

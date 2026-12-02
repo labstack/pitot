@@ -101,8 +101,8 @@ func TestServiceRollupSpanScanIsNeverBuildSide(t *testing.T) {
 			if _, err := insertServiceRollup(t.Context(), plan, lo, hi); err != nil {
 				t.Fatal(err)
 			}
-			if len(plan.plans) != 2 {
-				t.Fatalf("span scan plans=%d want 2", len(plan.plans))
+			if len(plan.plans) != 1 {
+				t.Fatalf("span scan plans=%d want 1", len(plan.plans))
 			}
 			for _, scan := range plan.plans {
 				requireProbedSpans(t, scan)
@@ -303,17 +303,7 @@ func TestServiceRollupKeysMatchSemiJoin(t *testing.T) {
 		if _, err := db.Exec("CREATE OR REPLACE TABLE new_rollup AS SELECT * FROM service_rollup; DELETE FROM service_rollup"); err != nil {
 			t.Fatal(err)
 		}
-		semi := strings.Replace(serviceRollupInsertSQL("true"), "  FROM spans s\n  WHERE true\n", `  FROM spans s
-  SEMI JOIN service_pass_affected a
-    ON a.namespace = s.namespace
-   AND a.bucket = date_trunc('minute', s.start_time::TIMESTAMP_NS)
-   AND a.service = s.service
-  WHERE true
-`, 1)
-		if semi == serviceRollupInsertSQL("true") {
-			t.Fatal("span filter text not found")
-		}
-		if _, err := db.Exec(semi, lo, hi, lo, hi, lo, hi); err != nil {
+		if _, err := db.Exec(serviceCountsReferenceSQL, lo, hi); err != nil {
 			t.Fatal(err)
 		}
 		var diff, n int
@@ -408,63 +398,24 @@ func TestEdgeRollupKeysMatchConstantList(t *testing.T) {
 	}
 }
 
-// Unchunked, full-scan reference for differential tests of the bounded
-// implementation. span_agg comes from one bounded span scan; log_agg and
-// metric_agg scan logs and metrics directly over the same event-time range.
-// Production insertServiceRollup instead materializes all three per
-// affected-key chunk; these tests pin that both produce identical rows.
-func serviceRollupInsertSQL(keys string) string {
-	return serviceRollupSpanSQL(keys) + serviceRollupReferenceJoinSQL
+// Exercise the service-count portion of the analytical pass with sparse raw fixtures.
+func insertServiceRollup(ctx context.Context, tx rollupSQL, lo, hi time.Time) (sql.Result, error) {
+	if err := insertSpanAndLogRollups(ctx, tx, lo, hi); err != nil {
+		return nil, err
+	}
+	return tx.ExecContext(ctx, serviceRollupCountsSQL, lo, hi)
 }
 
-const serviceRollupReferenceJoinSQL = `,
-log_agg AS (
-  SELECT
-    l.namespace,
-    date_trunc('minute', l.time::TIMESTAMP_NS) AS bucket,
-    l.service,
-    COUNT(*) AS log_count
-  FROM logs l
-  WHERE l.time >= ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
-    AND l.time < ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
-  GROUP BY l.namespace, date_trunc('minute', l.time::TIMESTAMP_NS), l.service
-),
-metric_agg AS (
-  SELECT
-    m.namespace,
-    date_trunc('minute', m.time::TIMESTAMP_NS) AS bucket,
-    m.service,
-    COUNT(DISTINCT m.name) AS metric_count
-  FROM metrics m
-  WHERE m.time >= ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
-    AND m.time < ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
-  GROUP BY m.namespace, date_trunc('minute', m.time::TIMESTAMP_NS), m.service
-)
-INSERT INTO service_rollup (
-  namespace,
-  bucket,
-  service,
-  spans,
-  served_spans,
-  p50_ms,
-  p95_ms,
-  error_rate,
-  log_count,
-  metric_count
-)
-SELECT
-  a.namespace,
-  a.bucket,
-  a.service,
-  COALESCE(s.spans, 0),
-  COALESCE(s.served_spans, 0),
-  COALESCE(s.p50_ms, 0),
-  COALESCE(s.p95_ms, 0),
-  COALESCE(s.error_rate, 0),
-  COALESCE(l.log_count, 0),
-  COALESCE(m.metric_count, 0)
-FROM service_pass_affected a
-LEFT JOIN span_agg s USING (namespace, bucket, service)
-LEFT JOIN log_agg l USING (namespace, bucket, service)
-LEFT JOIN metric_agg m USING (namespace, bucket, service)
-WHERE a.service != '';`
+// An independent raw-event oracle for the complete affected service-minute rows.
+const serviceCountsReferenceSQL = `INSERT INTO service_rollup
+WITH spans_by_key AS (
+ SELECT namespace,date_trunc('minute',start_time::TIMESTAMP_NS) bucket,service,count(*) spans,
+ count(*) FILTER (WHERE coalesce(kind,'') NOT IN ('SPAN_KIND_CLIENT','SPAN_KIND_PRODUCER')) served_spans,
+ count(*) FILTER (WHERE status='STATUS_CODE_ERROR') error_spans FROM spans
+ WHERE start_time >= $1::TIMESTAMP_NS::TIMESTAMPTZ_NS AND start_time < $2::TIMESTAMP_NS::TIMESTAMPTZ_NS GROUP BY ALL
+), logs_by_key AS (
+ SELECT namespace,date_trunc('minute',time::TIMESTAMP_NS) bucket,service,count(*) logs FROM logs
+ WHERE time >= $1::TIMESTAMP_NS::TIMESTAMPTZ_NS AND time < $2::TIMESTAMP_NS::TIMESTAMPTZ_NS GROUP BY ALL
+) SELECT namespace,bucket,service,coalesce(spans,0),coalesce(served_spans,0),coalesce(error_spans,0),coalesce(logs,0)
+FROM service_pass_affected LEFT JOIN spans_by_key USING(namespace,bucket,service)
+LEFT JOIN logs_by_key USING(namespace,bucket,service) WHERE service<>''`

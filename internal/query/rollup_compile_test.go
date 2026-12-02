@@ -383,3 +383,65 @@ func TestHistogramPlanPreservesMultipleQuantilesTotalsAndFoldedGroups(t *testing
 		}
 	}
 }
+
+func TestStructuredSpanQuantilesMatchRawAcrossKinds(t *testing.T) {
+	d, repo := newTestEngine(t)
+	spans := shopSpans()
+	for i := range spans {
+		s := &spans[i]
+		s.Kind, s.DurationMS = "SPAN_KIND_CLIENT", 1000
+		if i == 0 {
+			s.Kind, s.DurationMS = "SPAN_KIND_SERVER", 10
+		}
+		if i == 3 {
+			s.Kind, s.DurationMS = "SPAN_KIND_INTERNAL", 20
+		}
+		s.EndUnixNanos = s.StartUnixNanos + int64(s.DurationMS)*int64(time.Millisecond)
+	}
+	commit(t, repo, spans, nil)
+	scope := Scope{Start: fixtureStart, End: fixtureStart.Add(time.Hour), Interval: time.Minute}
+	panel := &Panel{Viz: "stat", Query: &Spec{From: "spans"}}
+	measures := measuresOf(t, "spans", "p95(duration_ms)", "count()")
+	for _, where := range []string{"", "kind IN ('SPAN_KIND_CLIENT','SPAN_KIND_INTERNAL')"} {
+		var filters []Filter
+		if where != "" {
+			f, err := checkFilter(t.Context(), d, signals["spans"], nil, where)
+			if err != nil {
+				t.Fatal(err)
+			}
+			filters = []Filter{f}
+		}
+		rolled, err := compileQuery(panel, measures, filters, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := compileAggregateQuery(panel, measures, filters, scope, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, want := readCompiledFrame(t, d, rolled, scope), readCompiledFrame(t, d, raw, scope)
+		if !strings.Contains(rolled.SQL, "FROM span_rollup") || got.Rows != 60 || want.Rows != got.Rows || len(got.Totals) != 3 || len(want.Totals) != 3 {
+			t.Fatalf("rows and totals for %q: rollup=%+v raw=%+v", where, got, want)
+		}
+		compare := func(p95, rawP95, count, rawCount any) {
+			t.Helper()
+			if math.Abs(p95.(float64)/rawP95.(float64)-1) > math.Exp2(1.0/8)-1 || count != rawCount {
+				t.Fatalf("filter %q: p95=%v raw=%v count=%v raw=%v", where, p95, rawP95, count, rawCount)
+			}
+		}
+		compare(got.Totals[1], want.Totals[1], got.Totals[2], want.Totals[2])
+		// Top-N ranking computes a scalar quantile over this same population.
+		scalar := "SELECT " + rollupQuantileSQL(.95) + ",sum(spans)::DOUBLE FROM span_rollup"
+		if where != "" {
+			scalar += " WHERE " + where
+		}
+		var p95, count float64
+		if err := d.DB.QueryRow(scalar).Scan(&p95, &count); err != nil {
+			t.Fatal(err)
+		}
+		compare(p95, want.Totals[1], count, want.Totals[2])
+		for row := range got.Rows {
+			compare(got.Values[1][row], want.Values[1][row], got.Values[2][row], want.Values[2][row])
+		}
+	}
+}

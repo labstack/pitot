@@ -244,7 +244,7 @@ func TestPanelRollupKeysUpgradePreviousCacheOnReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for table, want := range map[string]int{"read_cache_version": 20, "rollup_schema_version": 5} {
+	for table, want := range map[string]int{"read_cache_version": 21, "rollup_schema_version": 6} {
 		var got int
 		if err := d.DB.QueryRowContext(t.Context(), "SELECT version FROM "+table).Scan(&got); err != nil || got != want {
 			t.Fatalf("reopened %s=%d want=%d: %v", table, got, want, err)
@@ -336,7 +336,7 @@ func refreshPanelRollupKeys(t *testing.T, d *Duck) {
 	}
 	// Independent raw populations check all keys, counts, duration statistics
 	// and every histogram bin, not only the number of persisted aggregates.
-	hist := `histogram(CASE WHEN duration_ms>0 THEN coalesce(try_cast(ceil(log2(duration_ms)*8) AS INTEGER),2147483647) ELSE -2147483648 END)`
+	hist := `histogram(CASE WHEN duration_ms>0 AND NOT isnan(duration_ms) THEN coalesce(try_cast(ceil(log2(duration_ms)*8) AS INTEGER),2147483647) ELSE -2147483648 END)`
 	expected := map[string]string{
 		"span_rollup": `SELECT namespace,date_trunc('minute',start_time::TIMESTAMP_NS) bucket,service,coalesce(kind,'') kind,coalesce(status,'') status,count(*) spans,sum(duration_ms) duration_sum,min(duration_ms) duration_min,max(duration_ms) duration_max,` + hist + ` hist FROM spans GROUP BY ALL`,
 		"log_rollup":  `SELECT namespace,date_trunc('minute',time::TIMESTAMP_NS) bucket,service,coalesce(severity,'') severity,count(*) logs FROM logs GROUP BY ALL`,

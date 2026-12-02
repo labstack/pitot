@@ -73,7 +73,7 @@ func projectedFilters(t *testing.T, parser Parser, sig *signal, vars map[string]
 func TestAnnotationScopeRunPanelAndAllSources(t *testing.T) {
 	engine, _ := newTestEngine(t)
 	at := fixtureStart
-	if _, err := engine.DB.Exec(`INSERT INTO service_rollup VALUES ('shop',?,'checkout',1,1,1,2,0,0,0)`, at); err != nil {
+	if _, err := engine.DB.Exec(`INSERT INTO service_rollup VALUES ('shop',?,'checkout',1,1,0,0)`, at); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := engine.DB.Exec(`INSERT INTO anomaly_log VALUES ('shop','anomalyonly','latency',?::TIMESTAMP_NS::TIMESTAMPTZ_NS,?::TIMESTAMP_NS::TIMESTAMPTZ_NS,'Slow','warn')`, at, at.Add(time.Minute)); err != nil {

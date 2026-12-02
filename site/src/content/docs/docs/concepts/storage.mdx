@@ -247,10 +247,34 @@ rollups process disjoint ingestion windows up to that horizon, recomputing each
 affected event-time bucket in full. Raw committed telemetry remains queryable
 before its next rollup pass.
 
-Error-rate, latency, and volume detectors read service-rollup minutes through
-the last completed minute before the service watermark. The baseline has the
-same length as the current period. Latency uses the span-weighted mean of the
-rollup's served-span minute p95 values; log-pattern detection still reads logs.
+The service-minute SQL relation keeps additive span, served-span, error-span
+and log counts. Overview, alerts and anomaly detection derive latency from merged
+scale-3 histogram bins. They prefer served spans across the whole window and
+use all spans for outbound-only services. The detector uses the same population
+for its five-minute baseline samples. Error rates and volumes count all spans.
+
+Overview's `metric_count` counts distinct `resource_rollup.resource` values for
+metrics in the selected service and time window. The rollup retains a subset of
+resource attributes, so two resources that differ only in `k8s.pod.name` count
+as one. Use `resource_inventory` for full resource identities.
+
+When updating a saved SQL panel that used `service_rollup.error_rate`, divide
+`sum(error_spans)::DOUBLE` by `nullif(sum(spans), 0)` for the window. Use
+structured `p50(duration_ms)` and `p95(duration_ms)` measures for the removed
+latency columns. Without a kind filter, both measures include client and producer
+spans. To match Overview for a service that served spans in the window, add
+`kind NOT IN ('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER')` to the panel's filters.
+For an outbound-only service, omit that filter so its spans contribute a latency value.
+
+The former `service_rollup.metric_count` summed distinct metric names per
+minute. To reproduce Overview's resource count over the window, use
+`count(DISTINCT resource)` on `resource_rollup` with `signal = 'metrics'`.
+
+Error-rate, latency and volume detectors read span-rollup minutes through the
+last completed minute before the service watermark. Each baseline has the same
+length as its current window. Latency compares the two whole-window p95s.
+Error detection compares whole-window error fractions. Both estimate baseline
+scatter from five-minute buckets. Log-pattern detection reads logs.
 
 Ingest admission starts adapting a rows-per-second cap at 512 batches of
 reclaimable generation-0 compaction debt. Rising debt decreases the cap by 15%

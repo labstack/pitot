@@ -85,6 +85,19 @@ error_rate > 0.02 && throughput > 10
 `throughput` is the total span count in the rollup window. A traffic floor
 prevents a single failure on a quiet service from triggering this rule.
 
+Both evaluation windows use the same service definition. `error_rate` is the
+fraction of all spans with error status. `p50` and `p95` merge latency bins
+across the whole window. They use served spans (all kinds except client and
+producer) when present, and use all spans for an outbound-only window.
+
+**Migrating existing thresholds.** Earlier versions averaged minute error rates
+and minute percentiles with equal weight. A busy minute now contributes in
+proportion to its traffic. Recheck latency, error-rate and delta rules against
+representative traffic using **Test against current data**. Scale-3 histogram
+interpolation can move a positive latency estimate by one bin width (about
+9.05%). The change from averaging minute percentiles to a whole-window quantile
+can be larger, especially when traffic volume varies.
+
 ## The lifecycle
 
 An alert moves through three states:

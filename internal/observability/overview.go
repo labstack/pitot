@@ -3,22 +3,22 @@ package observability
 import (
 	"context"
 	"fmt"
+
+	"github.com/labstack/pitot/internal/rollupsql"
 )
 
-var overviewQuery = `
-SELECT
-  service,
-  CAST(SUM(spans) AS BIGINT) AS spans,
-  COALESCE(SUM(error_rate * spans) / NULLIF(SUM(spans), 0), 0) AS error_rate,
-  ` + windowP50SQL + ` AS p50_ms,
-  ` + windowP95SQL + ` AS p95_ms,
-  CAST(SUM(log_count) AS BIGINT) AS log_count,
-  CAST(SUM(metric_count) AS BIGINT) AS metric_count
-FROM service_rollup
-WHERE bucket >= ? AND bucket < ? AND (? = '' OR namespace = ?) AND (? = '' OR service = ?)
-GROUP BY service
-ORDER BY error_rate DESC, p95_ms DESC, spans DESC, service ASC
-LIMIT ?`
+const overviewScope = `bucket >= $1::TIMESTAMP_NS AND bucket < $2::TIMESTAMP_NS
+ AND ($3='' OR namespace=$3) AND ($4='' OR service=$4)`
+
+var overviewQuery = `WITH latency AS (` + rollupsql.ServiceWindow(overviewScope, "") + `),
+ log_counts AS (SELECT service,sum(logs)::BIGINT AS logs FROM log_rollup
+ WHERE service<>'' AND ` + overviewScope + ` GROUP BY service),
+ metric_resources AS (SELECT service,count(DISTINCT resource) AS resources FROM resource_rollup
+ WHERE signal='metrics' AND service<>'' AND ` + overviewScope + ` GROUP BY service)
+ SELECT service,coalesce(spans,0) AS spans,coalesce(error_rate,0) AS error_rate,
+ coalesce(p50,0),coalesce(p95,0) AS p95_ms,coalesce(logs,0),coalesce(resources,0),coalesce(error_spans,0)
+ FROM latency FULL JOIN log_counts USING(service) FULL JOIN metric_resources USING(service)
+ ORDER BY error_rate DESC,p95_ms DESC,spans DESC,service LIMIT $5`
 
 func (s *Service) Overview(ctx context.Context, scope Scope, limit int) (Overview, error) {
 	scope, err := s.normalizeScope(scope)
@@ -30,16 +30,14 @@ func (s *Service) Overview(ctx context.Context, scope Scope, limit int) (Overvie
 		return Overview{}, err
 	}
 
-	services, err := s.serviceHealth(ctx, scope, limit)
+	services, errors, err := s.serviceHealth(ctx, scope, limit)
 	if err != nil {
 		return Overview{}, err
 	}
 
 	data := Overview{Services: services, ServiceCount: len(services)}
-	var weightedErrors float64
 	for _, service := range services {
 		data.TotalSpans += service.Spans
-		weightedErrors += service.ErrorRate * float64(service.Spans)
 		switch service.Health {
 		case HealthUnhealthy:
 			data.Counts.Unhealthy++
@@ -50,23 +48,25 @@ func (s *Service) Overview(ctx context.Context, scope Scope, limit int) (Overvie
 		}
 	}
 	if data.TotalSpans > 0 {
-		data.ErrorRate = weightedErrors / float64(data.TotalSpans)
+		data.ErrorRate = float64(errors) / float64(data.TotalSpans)
 	}
 	data.Health = overallHealth(data.Counts)
 
 	return data, nil
 }
 
-func (s *Service) serviceHealth(ctx context.Context, scope Scope, limit int) ([]ServiceHealth, error) {
-	rows, err := s.db.QueryContext(ctx, overviewQuery, scope.Start, scope.End, scope.Namespace, scope.Namespace, scope.Service, scope.Service, limit)
+func (s *Service) serviceHealth(ctx context.Context, scope Scope, limit int) ([]ServiceHealth, int64, error) {
+	rows, err := s.db.QueryContext(ctx, overviewQuery, scope.Start, scope.End, scope.Namespace, scope.Service, limit)
 	if err != nil {
-		return nil, fmt.Errorf("query service health: %w", err)
+		return nil, 0, fmt.Errorf("query service health: %w", err)
 	}
 	defer rows.Close()
 
+	var totalErrors int64
 	services := make([]ServiceHealth, 0)
 	for rows.Next() {
 		var service ServiceHealth
+		var errorSpans int64
 		if err := rows.Scan(
 			&service.Service,
 			&service.Spans,
@@ -75,14 +75,16 @@ func (s *Service) serviceHealth(ctx context.Context, scope Scope, limit int) ([]
 			&service.P95MS,
 			&service.LogCount,
 			&service.MetricCount,
+			&errorSpans,
 		); err != nil {
-			return nil, fmt.Errorf("scan service health: %w", err)
+			return nil, 0, fmt.Errorf("scan service health: %w", err)
 		}
+		totalErrors += errorSpans
 		service.Health = classify(service.ErrorRate, service.P95MS)
 		services = append(services, service)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate service health: %w", err)
+		return nil, 0, fmt.Errorf("iterate service health: %w", err)
 	}
-	return services, nil
+	return services, totalErrors, nil
 }

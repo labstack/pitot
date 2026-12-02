@@ -2,9 +2,12 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/labstack/pitot/internal/rollupsql"
 )
 
 func logRollupInsertSQL(keys string) string {
@@ -36,43 +39,40 @@ func endpointRollupInsertSQL(keys string) string {
  folded AS (SELECT e.* EXCLUDE(route),CASE WHEN r.r<=%d THEN e.route ELSE 'Other routes (overflow)' END route,r.r>%d overflow
  FROM eligible e JOIN routes r USING(namespace,bucket,service,route))
  SELECT namespace,bucket,service,kind,status,route,overflow,count(*),sum(duration_ms),min(duration_ms),max(duration_ms),
- histogram(CASE WHEN duration_ms>0 THEN coalesce(try_cast(ceil(log2(duration_ms)*8) AS INTEGER),2147483647) ELSE %d END)
- FROM folded GROUP BY namespace,bucket,service,kind,status,route,overflow`, keys, endpointRouteLimit, endpointRouteLimit, spanHistogramZero)
+ histogram(%s)
+ FROM folded GROUP BY namespace,bucket,service,kind,status,route,overflow`, keys, endpointRouteLimit, endpointRouteLimit, rollupsql.Bin("duration_ms"))
 }
 
-func insertDashboardRollups(ctx context.Context, tx rollupSQL, lo, hi time.Time) error {
+func insertDashboardRollups(ctx context.Context, tx rollupSQL, lo, hi time.Time) (sql.Result, error) {
+	if err := insertSpanAndLogRollups(ctx, tx, lo, hi); err != nil {
+		return nil, err
+	}
 	for _, signal := range []string{"spans", "logs", "metrics"} {
-		alias, clock := "m", "start_time"
-		if signal != "spans" {
-			alias, clock = "m", "time"
+		clock := "m.time"
+		if signal == "spans" {
+			clock = "m.start_time"
 		}
-		err := forAffectedKeys(ctx, tx,
-			`SELECT DISTINCT namespace,epoch_ns(bucket),service FROM service_pass_affected WHERE namespace IS NOT NULL AND bucket IS NOT NULL AND service IS NOT NULL`, nil,
-			fmt.Sprintf(`struct_pack(namespace := %[1]s.namespace,bucket := date_trunc('minute',%[1]s.%[2]s::TIMESTAMP_NS),service := %[1]s.service)`, alias, clock),
-			`struct_pack(namespace := ?::VARCHAR,bucket := make_timestamp_ns(?::BIGINT),service := ?::VARCHAR)`,
+		minute := "date_trunc('minute'," + clock + "::TIMESTAMP_NS)"
+		err := forAffectedKeys(ctx, tx, serviceRollupAffectedKeysSQL, nil,
+			"struct_pack(namespace := m.namespace,bucket := "+minute+",service := m.service)", serviceRollupAffectedKeyExpr,
 			func(keys string, args []any) error {
-				resourceKeys := keys
-				if _, err := tx.ExecContext(ctx, resourceRollupInsertSQL(signal, alias+"."+clock, resourceKeys), append(args, lo, hi)...); err != nil {
-					return err
+				statements := []string{resourceRollupInsertSQL(signal, clock, keys)}
+				switch signal {
+				case "spans":
+					statements = append(statements, endpointRollupInsertSQL(strings.ReplaceAll(keys, "m.", "s.")))
+				case "metrics":
+					statements = append(statements, receiverRollupInsertSQL(keys), receiverEntityRollupInsertSQL(strings.ReplaceAll(keys, minute, "m.bucket")))
 				}
-				query := endpointRollupInsertSQL(strings.ReplaceAll(keys, "m.", "s."))
-				if signal == "logs" {
-					query = logRollupInsertSQL(strings.ReplaceAll(keys, "m.", "l."))
+				for _, statement := range statements {
+					if _, err := tx.ExecContext(ctx, statement, append(args, lo, hi)...); err != nil {
+						return err
+					}
 				}
-				if signal == "metrics" {
-					query = receiverRollupInsertSQL(keys)
-				}
-				_, err := tx.ExecContext(ctx, query, append(args, lo, hi)...)
-				if err != nil || signal != "metrics" {
-					return err
-				}
-				entityKeys := strings.ReplaceAll(keys, "date_trunc('minute',m.time::TIMESTAMP_NS)", "m.bucket")
-				_, err = tx.ExecContext(ctx, receiverEntityRollupInsertSQL(entityKeys), append(args, lo, hi)...)
-				return err
+				return nil
 			})
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return tx.ExecContext(ctx, serviceRollupCountsSQL, lo, hi)
 }

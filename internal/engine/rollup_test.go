@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/labstack/pitot/internal/config"
+	"github.com/labstack/pitot/internal/rollupsql"
 )
 
 func TestRollupOnceRebuildsAffectedServiceBuckets(t *testing.T) {
@@ -115,7 +116,7 @@ func TestServiceRollupLatencyExcludesDependencyWaits(t *testing.T) {
 	p95 := func(service string) float64 {
 		t.Helper()
 		var value float64
-		if err := db.QueryRow(`SELECT p95_ms FROM service_rollup WHERE namespace = 'ns' AND bucket = ? AND service = ?`, bucket, service).Scan(&value); err != nil {
+		if err := db.QueryRow("SELECT p95 FROM ("+rollupsql.ServiceWindow("namespace='ns' AND bucket=? AND service=?", "")+")", bucket, service).Scan(&value); err != nil {
 			t.Fatalf("query p95 for %s: %v", service, err)
 		}
 		return value

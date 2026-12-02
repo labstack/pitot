@@ -50,13 +50,13 @@
             "unhealthy": 1
           },
           "total_spans": 30,
-          "error_rate": 10,
+          "error_rate": 100,
           "service_count": 1,
           "error_trend_times": [
             1791400500000
           ],
           "error_trend": [
-            10
+            100
           ]
         },
         "columns": [
@@ -118,13 +118,13 @@
             30
           ],
           [
-            10
-          ],
-          [
             100
           ],
           [
-            100
+            103.16811698929183
+          ],
+          [
+            107.1880787361571
           ],
           [
             30
@@ -138,7 +138,8 @@
       "sql": "observability.Service.Overview",
       "elapsed_ms": 0,
       "from_ms": 1791398700000,
-      "to_ms": 1791402300000
+      "to_ms": 1791402300000,
+      "fresh_to_ms": 1791402300000
     }
   ]
 }

@@ -1,7 +1,7 @@
 {
   "view": {
     "kind": "preset",
-    "key": "0846eaf4f61296fe9f69480ca33825c793559cd8ea88426af183ae245646c9db"
+    "key": "94e1c24eb73eda10e09d381342ae019a0dcf9724ee5529ed7fc8148b459abf2c"
   },
   "dashboard": {
     "version": 1,
@@ -125,7 +125,7 @@
             100
           ],
           [
-            10,
+            100,
             10
           ],
           [
@@ -133,7 +133,7 @@
             ""
           ],
           [
-            100,
+            107.1880787361571,
             null
           ],
           [
@@ -146,7 +146,8 @@
       "sql": "observability.Service.Topology",
       "elapsed_ms": 0,
       "from_ms": 1791398700000,
-      "to_ms": 1791402300000
+      "to_ms": 1791402300000,
+      "fresh_to_ms": 1791402300000
     }
   ]
 }

@@ -123,7 +123,7 @@ func TestDetectorRefreshesPatternsAtStalledAndZeroWatermarks(t *testing.T) {
 			at := time.Now().UTC().Add(-time.Minute)
 			e.commitFailures(t, at)
 			// Changing rollup data must not change the cached anomaly evaluation.
-			if _, err := e.DB.Exec(`UPDATE service_rollup SET error_rate=0,p95_ms=0,spans=1`); err != nil {
+			if _, err := e.DB.Exec(`DELETE FROM span_rollup`); err != nil {
 				t.Fatal(err)
 			}
 			d.runCheck(t.Context())

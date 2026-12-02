@@ -13,6 +13,7 @@ import (
 
 	"github.com/labstack/pitot/internal/engine"
 	"github.com/labstack/pitot/internal/intelligence"
+	"github.com/labstack/pitot/internal/rollupsql"
 )
 
 const pruneHistDays = 7
@@ -503,6 +504,24 @@ func (e *Engine) fireWebhookAsync(rule Rule, alert Alert, env Env, event string)
 	}()
 }
 
+const currentAlertWindow = `bucket >= (SELECT bucket FROM latest) - INTERVAL '5 minutes' AND bucket <= now()::TIMESTAMP_NS`
+const previousAlertWindow = `bucket >= (SELECT bucket FROM latest) - INTERVAL '10 minutes' AND bucket < (SELECT bucket FROM latest) - INTERVAL '5 minutes'`
+
+var envSQL = `WITH latest AS (
+   SELECT max(bucket) AS bucket FROM service_rollup WHERE service<>'' AND bucket<=now()::TIMESTAMP_NS
+  ), current_spans AS (` + rollupsql.ServiceWindow(currentAlertWindow, "") + `),
+  current_services AS (SELECT service,coalesce(sum(log_count),0)::DOUBLE AS log_count FROM service_rollup
+   WHERE service<>'' AND ` + currentAlertWindow + ` GROUP BY service),
+  current AS (SELECT service,coalesce(error_rate,0) AS error_rate,coalesce(p50,0) AS p50,
+   coalesce(p95,0) AS p95,coalesce(spans,0)::DOUBLE AS throughput,log_count
+   FROM current_services LEFT JOIN current_spans USING(service)),
+  previous AS (` + rollupsql.ServiceWindow(previousAlertWindow, "") + `)
+  SELECT c.service,c.error_rate,c.p50,c.p95,c.throughput,c.log_count,
+   coalesce((c.error_rate-p.error_rate)/nullif(p.error_rate,0)*100,0),
+   coalesce((c.p95-p.p95)/nullif(p.p95,0)*100,0),
+   coalesce((c.throughput-p.spans)/nullif(p.spans,0)*100,0)
+  FROM current c LEFT JOIN previous p USING(service)`
+
 // buildEnvs returns Env keyed by service name. If envOverride is set it
 // is returned directly (for tests). Otherwise DuckDB is queried.
 func (e *Engine) buildEnvs(ctx context.Context) map[string]Env {
@@ -512,39 +531,6 @@ func (e *Engine) buildEnvs(ctx context.Context) map[string]Env {
 	if e.duck == nil {
 		return map[string]Env{}
 	}
-
-	const envSQL = `
-WITH latest AS (
-    SELECT max(bucket) AS bucket FROM service_rollup WHERE bucket <= now()::TIMESTAMP_NS
-),
-current AS (
-    SELECT service,
-           avg(error_rate) as error_rate,
-           COALESCE(avg(p50_ms) FILTER (WHERE served_spans > 0), avg(p50_ms)) as p50,
-           COALESCE(avg(p95_ms) FILTER (WHERE served_spans > 0), avg(p95_ms)) as p95,
-           sum(spans)::DOUBLE as throughput, sum(log_count)::DOUBLE as log_count
-    FROM service_rollup
-    WHERE bucket >= (SELECT bucket FROM latest) - INTERVAL '5 minutes'
-      AND bucket <= now()::TIMESTAMP_NS
-    GROUP BY service
-),
-previous AS (
-    SELECT service,
-           avg(error_rate) as error_rate,
-           COALESCE(avg(p95_ms) FILTER (WHERE served_spans > 0), avg(p95_ms)) as p95,
-           sum(spans)::DOUBLE as throughput
-    FROM service_rollup
-    WHERE bucket >= (SELECT bucket FROM latest) - INTERVAL '10 minutes'
-      AND bucket < (SELECT bucket FROM latest) - INTERVAL '5 minutes'
-    GROUP BY service
-)
-SELECT c.service, coalesce(c.error_rate, 0), coalesce(c.p50, 0), coalesce(c.p95, 0),
-    coalesce(c.throughput, 0), coalesce(c.log_count, 0),
-    coalesce(((c.error_rate - p.error_rate) / NULLIF(p.error_rate, 0)) * 100, 0),
-    coalesce(((c.p95 - p.p95) / NULLIF(p.p95, 0)) * 100, 0),
-    coalesce(((c.throughput - p.throughput) / NULLIF(p.throughput, 0)) * 100, 0)
-FROM current c LEFT JOIN previous p ON c.service = p.service
-WHERE c.service <> ''`
 
 	// A fixed statement over the rollup cache: the typed read path, not the
 	// untrusted-SQL one.
