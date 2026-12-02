@@ -35,8 +35,8 @@ func TestAdmittedRefreshRunsEveryPanelOutsideQueueDeadline(t *testing.T) {
 	e.timeout = 100 * time.Millisecond
 	e.parallel = 1
 	d := Dashboard{Name: "Deadline", Panels: []Panel{{ID: "fast", Title: "Fast", Viz: "text", Content: "done"}}}
-	for _, id := range []string{"slow", "queued"} {
-		d.Panels = append(d.Panels, Panel{ID: id, Title: id, Viz: "table", Query: &Spec{From: "spans", Measures: []string{"count()"}}})
+	for i, id := range []string{"slow", "queued"} {
+		d.Panels = append(d.Panels, Panel{ID: id, Title: id, Viz: "table", Query: &Spec{From: "spans", Measures: []string{"count()"}, Limit: i + 1}})
 	}
 	started := time.Now()
 	results, err := e.Run(t.Context(), RunRequest{Dashboard: d})
@@ -85,8 +85,8 @@ func TestQueuedPanelsKeepTheirWholeTimeout(t *testing.T) {
 	e.admission = newReadAdmission(1, 0, 8)
 	e.timeout = 200 * time.Millisecond
 	d := Dashboard{Name: "Queue"}
-	for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
-		d.Panels = append(d.Panels, Panel{ID: id, Title: id, Viz: "table", Query: &Spec{From: "spans", Measures: []string{"count()"}, By: []string{"service"}}})
+	for i, id := range []string{"a", "b", "c", "d", "e", "f"} {
+		d.Panels = append(d.Panels, Panel{ID: id, Title: id, Viz: "table", Query: &Spec{From: "spans", Measures: []string{"count()"}, By: []string{"service"}, Limit: i + 1}})
 	}
 	started := time.Now()
 	results, err := e.Run(t.Context(), RunRequest{Dashboard: d})

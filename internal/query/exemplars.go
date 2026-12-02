@@ -153,7 +153,7 @@ func (e *Executor) exemplars(ctx context.Context, req ExemplarRequest, now time.
 	defer cancel()
 	d := req.Dashboard
 	Normalize(&d)
-	checked, _, invalid, err := e.checkRun(ctx, &d)
+	checked, invalid, err := e.checkRun(ctx, &d)
 	if err != nil {
 		return out, err
 	}

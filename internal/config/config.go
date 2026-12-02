@@ -103,7 +103,7 @@ type Config struct {
 	// an older one is rerun. A request with Cache-Control: no-cache, such as
 	// a dashboard's manual refresh, always reruns. Zero disables the cache;
 	// concurrent identical requests still share one execution.
-	QueryCacheTTL time.Duration `group:"server" env:"PITOT_QUERY_CACHE_TTL" default:"10s"`
+	QueryCacheTTL time.Duration `group:"server" env:"PITOT_QUERY_CACHE_TTL" default:"1m"`
 	// The DuckDB knobs below self-size where possible and otherwise default to
 	// values validated on the reference deployment target, a small shared VM
 	// (Hetzner CPX32: 4 vCPU, 8 GB RAM, 160 GB disk). There the self-sizing

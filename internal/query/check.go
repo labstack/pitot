@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -25,10 +26,20 @@ type Parser interface {
 
 // Checked is what the database-backed checks produced.
 type Checked struct {
+	SQL               map[string]checkedPanelSQL    // panel id → SQL identity from validation
+	SQLParams         map[string][]string           // panel id → referenced dashboard variables
 	AnnotationFilters map[string][]AnnotationFilter // panel id → projected annotation filters
 	Filters           map[string][]Filter           // panel id → filters
 	VarFilters        map[string][]Filter           // variable name → filters
 	Measures          map[string][]Measure          // panel id → measures
+}
+
+// Canonical is the validated one-minute expansion. BucketTemplate preserves
+// the positions where a different execution step changes the SQL.
+type checkedPanelSQL struct {
+	Canonical      string
+	WindowColumns  []string
+	BucketTemplate string
 }
 
 // isOperational reports whether err is the engine's or the caller's failure
@@ -62,6 +73,8 @@ type checkMemo struct {
 }
 
 type memoEntry struct {
+	sql        checkedPanelSQL
+	sqlParams  []string
 	vars       map[string][]Filter
 	annotation []AnnotationFilter
 	filters    []Filter
@@ -130,7 +143,11 @@ func checkWith(ctx context.Context, parser Parser, d *Dashboard, memo *checkMemo
 // no panels after isolating invalid ones, but must still check variables.
 func checkValidated(ctx context.Context, parser Parser, d *Dashboard, memo *checkMemo) (*Checked, Problems, error) {
 	var problems Problems
-	checked := &Checked{AnnotationFilters: map[string][]AnnotationFilter{}, Filters: map[string][]Filter{}, VarFilters: map[string][]Filter{}, Measures: map[string][]Measure{}}
+	checked := &Checked{
+		SQL: map[string]checkedPanelSQL{}, SQLParams: map[string][]string{},
+		AnnotationFilters: map[string][]AnnotationFilter{}, Filters: map[string][]Filter{},
+		VarFilters: map[string][]Filter{}, Measures: map[string][]Measure{},
+	}
 	earlier := map[string]Variable{}
 	vars := varsHash(d.Variables)
 	varsKey := memoKey(vars, nil)
@@ -169,6 +186,9 @@ func checkValidated(ctx context.Context, parser Parser, d *Dashboard, memo *chec
 		path := fmt.Sprintf("panels[%d]", i)
 		key := memoKey(vars, p)
 		if entry, ok := memo.get(key); ok {
+			if entry.sql.Canonical != "" {
+				checked.SQL[p.ID], checked.SQLParams[p.ID] = entry.sql, entry.sqlParams
+			}
 			if entry.annotation != nil {
 				checked.AnnotationFilters[p.ID] = entry.annotation
 			}
@@ -267,7 +287,7 @@ func checkValidated(ctx context.Context, parser Parser, d *Dashboard, memo *chec
 			}
 
 		case p.SQL != "":
-			if err := checkSQLPanel(ctx, parser, p, earlier); err != nil {
+			if err := checkSQLPanel(ctx, parser, p, earlier, checked); err != nil {
 				if isOperational(err) {
 					return nil, nil, err
 				}
@@ -275,14 +295,17 @@ func checkValidated(ctx context.Context, parser Parser, d *Dashboard, memo *chec
 			}
 		}
 		if len(problems) == before {
-			memo.put(key, memoEntry{annotation: checked.AnnotationFilters[p.ID], filters: checked.Filters[p.ID], measures: checked.Measures[p.ID]})
+			memo.put(key, memoEntry{
+				sql: checked.SQL[p.ID], sqlParams: checked.SQLParams[p.ID],
+				annotation: checked.AnnotationFilters[p.ID], filters: checked.Filters[p.ID], measures: checked.Measures[p.ID],
+			})
 		}
 	}
 	return checked, problems, nil
 }
 
-func checkSQLPanel(ctx context.Context, parser Parser, p *Panel, vars map[string]Variable) error {
-	expanded, _, err := expandMacros(p.SQL, time.Minute)
+func checkSQLPanel(ctx context.Context, parser Parser, p *Panel, vars map[string]Variable, checked *Checked) error {
+	expanded, windowColumns, err := expandMacros(p.SQL, time.Minute)
 	if err != nil {
 		return err
 	}
@@ -290,6 +313,7 @@ func checkSQLPanel(ctx context.Context, parser Parser, p *Panel, vars map[string
 	if err != nil {
 		return err
 	}
+	var params []string
 	query, describe, _, err := bindParams(canonical, func(name string) ([]any, bool, error) {
 		if name == "__from" || name == "__to" {
 			return []any{time.Time{}}, false, nil
@@ -297,11 +321,28 @@ func checkSQLPanel(ctx context.Context, parser Parser, p *Panel, vars map[string
 		if _, ok := vars[name]; !ok {
 			return nil, false, fmt.Errorf("$%s is not a dashboard variable", name)
 		}
+		params = append(params, name)
 		return []any{""}, false, nil
 	})
 	if err != nil {
 		return err
 	}
+	slices.Sort(params)
+	checked.SQLParams[p.ID] = slices.Compact(params)
+	identity := checkedPanelSQL{Canonical: canonical, WindowColumns: windowColumns}
+	if bucketMacro.MatchString(p.SQL) {
+		// Keep a symbolic step for keying only. The one-minute rendering
+		// alone would alias a literal interval at every other width.
+		template, _, err := expandPanelMacros(p.SQL, "pitot_panel_bucket_step")
+		if err == nil {
+			identity.BucketTemplate, err = canonicalSQL(ctx, parser, template)
+		}
+		if err != nil {
+			// A key-only rendering cannot invalidate an executable statement.
+			identity.BucketTemplate = p.SQL
+		}
+	}
+	checked.SQL[p.ID] = identity
 	_, _, err = parser.PrepareTelemetrySQL(ctx, query, describe, 1)
 	if err != nil || p.Viz != "state_timeline" {
 		return err
