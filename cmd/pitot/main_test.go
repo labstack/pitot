@@ -35,6 +35,55 @@ import (
 	telemetrystore "github.com/labstack/pitot/internal/telemetry/store"
 )
 
+func TestStartupRejectsBadTLSFilesBeforeCreatingStorage(t *testing.T) {
+	if os.Getenv("TEST_PITOT_STARTUP") == "1" {
+		os.Args = os.Args[:1]
+		main()
+		return
+	}
+	cert := newHealthcheckCertificate(t, &x509.Certificate{SerialNumber: big.NewInt(1)})
+	certFile := writeHealthcheckCertificate(t, cert.Certificate[0])
+	otherKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(otherKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const marker = "private-input-marker"
+	for _, tc := range []struct {
+		name string
+		key  *pem.Block
+	}{
+		{"missing key", nil},
+		{"invalid key", &pem.Block{Type: marker, Bytes: []byte(marker)}},
+		{"mismatched key", &pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			keyFile, dataDir := filepath.Join(dir, "key.pem"), filepath.Join(dir, "data")
+			if tc.key != nil {
+				if err := os.WriteFile(keyFile, pem.EncodeToMemory(tc.key), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestStartupRejectsBadTLSFilesBeforeCreatingStorage$")
+			cmd.Env = []string{"TEST_PITOT_STARTUP=1", "PITOT_AUTH_CODE_SECRET=" + strings.Repeat("x", 32),
+				"PITOT_TLS_CERT_FILE=" + certFile, "PITOT_TLS_KEY_FILE=" + keyFile, "PITOT_DATA_DIR=" + dataDir}
+			out, err := cmd.CombinedOutput()
+			if err == nil || !bytes.Contains(out, []byte(certFile)) || !bytes.Contains(out, []byte(keyFile)) || bytes.Contains(out, []byte(marker)) {
+				t.Fatal("expected startup to fail with both TLS paths and no PEM contents")
+			}
+			if _, err := os.Stat(dataDir); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("data directory already created or inaccessible: %v", err)
+			}
+		})
+	}
+}
+
 func TestParseCommandLine(t *testing.T) {
 	t.Setenv("PITOT_ADDR", "invalid")
 	t.Setenv("PITOT_TLS_CERT_FILE", "cert.pem")

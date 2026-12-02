@@ -23,6 +23,14 @@ export PITOT_TLS_KEY_FILE=/etc/pitot/tls/key.pem
 That enables TLS 1.3 on the shared listener. Browser traffic and OTLP/HTTP
 use HTTPS; gRPC uses HTTP/2 negotiated through ALPN.
 
+Pitot validates the server certificate and key at startup. To renew them,
+replace the files at the configured paths or update their symlink targets.
+New TLS handshakes check for changes at most once per second and automatically
+use the renewed pair. Existing connections and active gRPC streams continue
+without a restart. If a file is unreadable or the pair is incomplete,
+malformed, or mismatched, Pitot logs an error with the file paths and keeps
+serving the last valid pair. Later handshakes retry the renewal.
+
 ### Require client certificates
 
 To accept connections only from clients holding a certificate from a CA you
@@ -39,8 +47,8 @@ before any request is read. The setting requires `PITOT_TLS_CERT_FILE` and
 `PITOT_TLS_KEY_FILE`; an unreadable bundle, or one with no certificates, a
 non-certificate block or an invalid certificate, fails startup and names the path.
 
-The bundle is read once at startup, so restart Pitot after changing it. To
-rotate a CA without rejecting clients, list both the old and new CA in the
+Pitot reads `PITOT_TLS_CLIENT_CA_FILE` once at startup. Restart Pitot after
+changing it. To rotate a CA without rejecting clients, list both the old and new CA in the
 bundle until every client has a certificate from the new one, then remove the
 old CA and restart again.
 
