@@ -12,7 +12,6 @@ import (
 
 	"github.com/labstack/pitot/internal/config"
 	"github.com/labstack/pitot/internal/engine"
-	"github.com/labstack/pitot/internal/engine/querytest"
 	"github.com/labstack/pitot/internal/ingest"
 	"github.com/labstack/pitot/internal/query"
 	"github.com/labstack/pitot/internal/telemetry"
@@ -103,7 +102,7 @@ func TestTruthTable(t *testing.T) {
 	if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: "truth-table", Spans: spans}); err != nil {
 		t.Fatal(err)
 	}
-	if err := querytest.RefreshSpanRollup(d.DB); err != nil {
+	if _, err := d.RefreshDashboardRollups(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	executor := query.NewExecutor(d, 30)
@@ -184,7 +183,7 @@ func TestVariablesUnderAllPerConstruct(t *testing.T) {
 	if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: "all-constructs", Spans: spans}); err != nil {
 		t.Fatal(err)
 	}
-	if err := querytest.RefreshSpanRollup(d.DB); err != nil {
+	if _, err := d.RefreshDashboardRollups(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	executor := query.NewExecutor(d, 30)
@@ -268,7 +267,7 @@ func TestSeverityBandsEndToEnd(t *testing.T) {
 	if !reflect.DeepEqual(submitter.bands, wantBands) {
 		t.Fatalf("ingress bands %v, want %v", submitter.bands, wantBands)
 	}
-	if err := querytest.RefreshSpanRollup(d.DB); err != nil {
+	if _, err := d.RefreshDashboardRollups(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	executor := query.NewExecutor(d, 30)
@@ -420,7 +419,7 @@ func TestWorkloadsEndToEnd(t *testing.T) {
 	if err := repo.Commit(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}
-	if err := querytest.RefreshSpanRollup(d.DB); err != nil {
+	if _, err := d.RefreshDashboardRollups(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	executor := query.NewExecutor(d, 30)
@@ -483,7 +482,7 @@ func TestStandardKeysCompareByType(t *testing.T) {
 	if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: "typed", Spans: spans}); err != nil {
 		t.Fatal(err)
 	}
-	if err := querytest.RefreshSpanRollup(d.DB); err != nil {
+	if _, err := d.RefreshDashboardRollups(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	executor := query.NewExecutor(d, 30)

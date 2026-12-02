@@ -9,12 +9,12 @@ import (
 )
 
 func TestHealthErrorTrendWeightsScopedServicesAndPreservesEmptyScope(t *testing.T) {
-	d, _, svc := newCompletedReadTest(t)
+	_, repo, svc := newCompletedReadTest(t)
 	at := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
-	querytest.SeedSpanRollup(t, d.DB, at, "shop", "checkout", "", 10, 1, 100)
-	querytest.SeedSpanRollup(t, d.DB, at.Add(time.Minute), "shop", "checkout", "", 30, 0, 200)
-	querytest.SeedSpanRollup(t, d.DB, at, "other", "checkout", "", 100, 100, 1)
-	querytest.SeedSpanRollup(t, d.DB, at, "shop", "payment", "", 100, 100, 1)
+	querytest.CommitSpans(t, repo, at, "shop", "checkout", "", 10, 1, 100)
+	querytest.CommitSpans(t, repo, at.Add(time.Minute), "shop", "checkout", "", 30, 0, 200)
+	querytest.CommitSpans(t, repo, at, "other", "checkout", "", 100, 100, 1)
+	querytest.CommitSpans(t, repo, at, "shop", "payment", "", 100, 100, 1)
 	scope := Scope{Namespace: "shop", Service: "checkout", Start: at, End: at.Add(time.Hour)}
 	trend, err := svc.HealthErrorTrend(t.Context(), scope)
 	if err != nil || len(trend.Values) != 1 || math.Abs(trend.Values[0]-2.5) > 1e-9 || len(trend.Times) != 1 || trend.Times[0] != at.UnixMilli() {
@@ -36,10 +36,10 @@ func TestHealthErrorTrendWeightsScopedServicesAndPreservesEmptyScope(t *testing.
 }
 
 func TestHealthErrorTrendRetainsSparseBucketTimes(t *testing.T) {
-	d, _, svc := newCompletedReadTest(t)
+	_, repo, svc := newCompletedReadTest(t)
 	at := time.Date(2026, 10, 1, 12, 1, 17, 0, time.UTC)
 	for i, offset := range []time.Duration{time.Minute, 23 * time.Minute} {
-		querytest.SeedSpanRollup(t, d.DB, at.Add(offset), "shop", "checkout", "", 10, i, 100)
+		querytest.CommitSpans(t, repo, at.Add(offset), "shop", "checkout", "", 10, i, 100)
 	}
 	trend, err := svc.HealthErrorTrend(t.Context(), Scope{Namespace: "shop", Start: at, End: at.Add(time.Hour)})
 	if err != nil || len(trend.Times) != 2 || len(trend.Values) != 2 || trend.Times[0] != time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC).UnixMilli() || trend.Times[1] != time.Date(2026, 10, 1, 12, 20, 0, 0, time.UTC).UnixMilli() || trend.Values[0] != 0 || trend.Values[1] != 10 {

@@ -80,10 +80,10 @@ func TestNewDuckUsesUTCForEveryConnection(t *testing.T) {
 		t.Fatalf("roll up timezone fixture: %v", err)
 	}
 	var spans int64
-	if err := d.DB.QueryRowContext(ctx, `
+	if err := d.QueryRowScan(ctx, []any{&spans}, `
 SELECT COALESCE(SUM(spans), 0)::BIGINT
 FROM service_rollup
-WHERE bucket >= ? AND bucket < ?`, eventTime.Add(-time.Minute), eventTime.Add(time.Minute)).Scan(&spans); err != nil {
+WHERE bucket >= ? AND bucket < ?`, eventTime.Add(-time.Minute), eventTime.Add(time.Minute)); err != nil {
 		t.Fatalf("query UTC rollup window: %v", err)
 	}
 	if spans != 1 {
@@ -316,27 +316,10 @@ func TestRollupAdmissionDoesNotCancelAdmittedWork(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"watermark"}).AddRow(100))
 	mock.ExpectBegin()
 	mock.ExpectExec("CREATE OR REPLACE TEMP TABLE service_pass_affected").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery("SELECT epoch_ns").WillReturnRows(sqlmock.NewRows([]string{"lo", "hi"}).AddRow(0, 60_000_000_000))
-	mock.ExpectExec("DELETE FROM service_rollup").WillDelayFor(20 * time.Millisecond).WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("DELETE FROM span_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("DELETE FROM log_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("DELETE FROM endpoint_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("DELETE FROM receiver_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("DELETE FROM resource_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("DELETE FROM receiver_entity_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("FROM service_pass_affected").WillReturnRows(sqlmock.NewRows([]string{"namespace", "bucket", "service"}).AddRow("ns", int64(0), "api"))
-	mock.ExpectExec("INSERT INTO span_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("INSERT INTO log_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery("FROM service_pass_affected").WillReturnRows(sqlmock.NewRows([]string{"namespace", "bucket", "service"}).AddRow("ns", int64(0), "api"))
-	mock.ExpectExec("INSERT INTO resource_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("INSERT INTO endpoint_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery("FROM service_pass_affected").WillReturnRows(sqlmock.NewRows([]string{"namespace", "bucket", "service"}).AddRow("ns", int64(0), "api"))
-	mock.ExpectExec("INSERT INTO resource_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery("FROM service_pass_affected").WillReturnRows(sqlmock.NewRows([]string{"namespace", "bucket", "service"}).AddRow("ns", int64(0), "api"))
-	mock.ExpectExec("INSERT INTO resource_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("INSERT INTO receiver_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("INSERT INTO receiver_entity_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("INSERT INTO service_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("DELETE FROM endpoint_rollup").WillDelayFor(20 * time.Millisecond).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("INSERT INTO endpoint_rollup").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("FROM service_pass_affected").WillReturnRows(sqlmock.NewRows([]string{"namespace", "bucket", "service"}))
 	mock.ExpectExec("DROP TABLE service_pass_affected").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("INSERT INTO rollup_state").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
@@ -365,12 +348,8 @@ func TestRepositoryPublicationDoesNotWaitForReadersOrDuckDBWrites(t *testing.T) 
 	if err := commitRestoredFixture(repository, context.Background(), telemetrystore.Batch{ID: "expired", Spans: []telemetry.Span{{TraceID: "trace", IngestedAt: 1}}}); err != nil {
 		t.Fatal(err)
 	}
-	mock.ExpectExec("DELETE FROM service_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("DELETE FROM span_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("DELETE FROM log_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("DELETE FROM endpoint_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("DELETE FROM receiver_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectExec("DELETE FROM resource_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("DELETE FROM receiver_entity_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("DELETE FROM edge_rollup").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("CHECKPOINT").WillReturnResult(sqlmock.NewResult(0, 0))
@@ -472,12 +451,8 @@ func TestCheckpointTracksConsecutiveFailures(t *testing.T) {
 
 func TestRollupPruningHonorsPastAndFutureBoundsIndependently(t *testing.T) {
 	tables := []struct{ name, dimensions string }{
-		{"service_rollup", ", 'svc' AS service"},
-		{"span_rollup", ", 'svc' AS service, 'server' AS kind, 'ok' AS status"},
-		{"log_rollup", ", 'svc' AS service, 'info' AS severity"},
 		{"endpoint_rollup", ", 'svc' AS service, 'server' AS kind, 'ok' AS status, '/' AS route, false AS overflow"},
 		{"receiver_rollup", ""},
-		{"resource_rollup", ""},
 		{"receiver_entity_rollup", ""},
 		{"edge_rollup", ", 'client' AS caller, 'svc' AS callee"},
 	}
@@ -542,9 +517,9 @@ func TestRetentionFailureDegradesMaintenance(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for _, table := range []string{"service_rollup", "span_rollup", "log_rollup", "endpoint_rollup", "receiver_rollup", "resource_rollup", "receiver_entity_rollup", "edge_rollup"} {
+	for _, table := range []string{"endpoint_rollup", "receiver_rollup", "receiver_entity_rollup", "edge_rollup"} {
 		e := mock.ExpectExec("DELETE FROM " + table)
-		if table == "service_rollup" {
+		if table == "endpoint_rollup" {
 			e.WillReturnError(errors.New("injected retention failure"))
 		} else {
 			e.WillReturnResult(sqlmock.NewResult(0, 0))
@@ -584,7 +559,7 @@ func TestMaintenanceRecoversCompactionBeforeRetention(t *testing.T) {
 	defer repository.Close()
 	db := openTestDuck(t)
 	defer db.Close()
-	for _, table := range []string{"service_rollup", "span_rollup", "log_rollup", "endpoint_rollup", "receiver_rollup", "resource_rollup", "receiver_entity_rollup", "edge_rollup"} {
+	for _, table := range []string{"endpoint_rollup", "receiver_rollup", "receiver_entity_rollup", "edge_rollup"} {
 		if _, err := db.Exec("CREATE TABLE " + table + " (bucket TIMESTAMP)"); err != nil {
 			t.Fatal(err)
 		}

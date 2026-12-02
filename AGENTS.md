@@ -95,7 +95,9 @@
   or globally rewritten scope indexes; uncached batches union in ranked the same
   way. Windows within one minute read footer-pruned Parquet, and compaction
   derives output lists from cached inputs. Body search matches redacted text.
-  Analytical service/edge watermark lag is separate. Completed-batch writes
+  Span, log, resource and service minute summaries share this batch lifecycle.
+  Fold counts, extrema and histogram bins over the pinned active IDs. Endpoint,
+  receiver and edge summaries retain their analytical watermarks. Completed-batch writes
   have their own gate and write-pool slot; analytical writes use disjoint tables.
   Maintenance must hold both gates for checkpointing.
 - Batch format 6, including its physical schema and sidecars, is the only

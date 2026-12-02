@@ -126,7 +126,7 @@ func BenchmarkPanelQueries24Hours(b *testing.B) {
 	}
 	panelBenchWarmDashboard(b, engine, horizon)
 	var rolledSpans, rolledLogs int64
-	if err := engine.DB.QueryRowContext(b.Context(), "SELECT coalesce(sum(spans),0),coalesce(sum(log_count),0) FROM service_rollup").Scan(&rolledSpans, &rolledLogs); err != nil {
+	if err := engine.QueryRowScan(b.Context(), []any{&rolledSpans, &rolledLogs}, "SELECT coalesce(sum(spans),0),coalesce(sum(log_count),0) FROM service_rollup"); err != nil {
 		b.Fatal(err)
 	}
 	if rolledSpans != data.Spans || rolledLogs != data.Logs {

@@ -82,7 +82,7 @@ func TestServiceWindowAgreesAcrossOverviewAlertsDetectorAndDashboards(t *testing
 			}
 			// The preceding window contains one 8ms population, with 10 errors in 100 spans.
 			var previous float64
-			if err := d.DB.QueryRow("SELECT "+rollupQuantileSQL(.95)+" FROM span_rollup WHERE service=? AND bucket<?", svc.Service, start).Scan(&previous); err != nil {
+			if err := d.QueryRowScan(t.Context(), []any{&previous}, "SELECT "+rollupQuantileSQL(.95)+" FROM span_rollup WHERE service=? AND bucket<?", svc.Service, start); err != nil {
 				t.Fatal(err)
 			}
 			if math.Abs(env.P95Delta-(svc.P95MS-previous)/previous*100) > 1e-10 || math.Abs(env.ErrorRateDelta-150) > 1e-10 || env.ThroughputDelta != 100 {
@@ -118,7 +118,7 @@ func TestServiceWindowAgreesAcrossOverviewAlertsDetectorAndDashboards(t *testing
 					t.Fatal(err)
 				}
 				var service string
-				if err := d.DB.QueryRow("SELECT * FROM ("+compiled.SQL+") WHERE service=?", append(compiled.Args, svc.Service)...).Scan(append([]any{&service}, values...)...); err != nil {
+				if err := d.QueryRowScan(t.Context(), append([]any{&service}, values...), "SELECT * FROM ("+compiled.SQL+") WHERE service=?", append(compiled.Args, svc.Service)...); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -128,7 +128,7 @@ func TestServiceWindowAgreesAcrossOverviewAlertsDetectorAndDashboards(t *testing
 			if p50 != svc.P50MS || p95 != svc.P95MS || rate != svc.ErrorRate*100 {
 				t.Fatalf("dashboard %g/%g/%g, overview %+v", p50, p95, rate, svc)
 			}
-			if err := d.DB.QueryRow("SELECT "+rollupQuantileSQL(.5)+","+rollupQuantileSQL(.95)+" FROM span_rollup WHERE service=? AND bucket>=? AND bucket<?"+selectKinds, svc.Service, start, end).Scan(&p50, &p95); err != nil {
+			if err := d.QueryRowScan(t.Context(), []any{&p50, &p95}, "SELECT "+rollupQuantileSQL(.5)+","+rollupQuantileSQL(.95)+" FROM span_rollup WHERE service=? AND bucket>=? AND bucket<?"+selectKinds, svc.Service, start, end); err != nil {
 				t.Fatal(err)
 			}
 			if p50 != svc.P50MS || p95 != svc.P95MS {

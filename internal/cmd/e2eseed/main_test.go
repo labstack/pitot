@@ -17,7 +17,6 @@ import (
 	"github.com/labstack/pitot/internal/config"
 	"github.com/labstack/pitot/internal/dashboard"
 	"github.com/labstack/pitot/internal/engine"
-	"github.com/labstack/pitot/internal/engine/querytest"
 	"github.com/labstack/pitot/internal/ingest"
 	"github.com/labstack/pitot/internal/observability"
 	"github.com/labstack/pitot/internal/query"
@@ -81,7 +80,7 @@ func TestAllPanelsFixtureValidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = engine.Close() })
-	if err := querytest.RefreshSpanRollup(engine.DB); err != nil {
+	if _, err := engine.RefreshDashboardRollups(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if _, problems, err := query.NewExecutor(engine, 30).Check(t.Context(), &spec); err != nil || len(problems) != 0 {
@@ -451,7 +450,7 @@ func TestPerformanceFixtureValidatesAndExecutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = engine.Close() })
-	if err := querytest.RefreshSpanRollup(engine.DB); err != nil {
+	if _, err := engine.RefreshDashboardRollups(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if _, problems, err := query.NewExecutor(engine, 30).Check(t.Context(), &spec); err != nil || len(problems) != 0 {

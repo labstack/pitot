@@ -19,11 +19,15 @@ import (
 // timed out does.
 type detectorEngine struct {
 	*engine.Duck
-	repo *telemetrystore.Repository
-	fail string
-	logs int
+	repo      *telemetrystore.Repository
+	completed time.Time
+	fail      string
+	logs      int
 }
 
+func (e *detectorEngine) CompletedServiceRollupMinute(context.Context) (time.Time, error) {
+	return e.completed.Truncate(time.Minute), nil
+}
 func (e *detectorEngine) QueryContext(ctx context.Context, statement string, args ...any) (queryrows.Rows, error) {
 	if e.fail != "" && strings.Contains(statement, e.fail) {
 		return nil, context.DeadlineExceeded
@@ -112,7 +116,7 @@ func TestDetectorRefreshesPatternsAtStalledAndZeroWatermarks(t *testing.T) {
 			e := newDetectorEngine(t)
 			end := time.Now().UTC().Truncate(time.Minute).Add(-time.Hour)
 			if completed {
-				seedDetectorRecoveryRollup(t, e.DB, end)
+				seedDetectorRecoveryRollup(t, e, end)
 			}
 			d := NewDetector(e, DefaultDetectorConfig())
 			d.runCheck(t.Context())
@@ -123,7 +127,7 @@ func TestDetectorRefreshesPatternsAtStalledAndZeroWatermarks(t *testing.T) {
 			at := time.Now().UTC().Add(-time.Minute)
 			e.commitFailures(t, at)
 			// Changing rollup data must not change the cached anomaly evaluation.
-			if _, err := e.DB.Exec(`DELETE FROM span_rollup`); err != nil {
+			if _, err := e.DB.Exec(`DELETE FROM read_span_rollup`); err != nil {
 				t.Fatal(err)
 			}
 			d.runCheck(t.Context())

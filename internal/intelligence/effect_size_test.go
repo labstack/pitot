@@ -1,6 +1,7 @@
 package intelligence
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"math"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/labstack/pitot/internal/engine"
 	"github.com/labstack/pitot/internal/engine/querytest"
+	"github.com/labstack/pitot/internal/queryrows"
 )
 
 func TestLatencyAnomaliesRequireStatisticalAndPracticalSignificance(t *testing.T) {
@@ -44,7 +46,7 @@ func TestLatencyAnomaliesRequireStatisticalAndPracticalSignificance(t *testing.T
 			querytest.SeedSpanRollup(t, db, start.Add(time.Duration(i-3)*5*time.Minute), "default", tt.name, "", 100, 0, p95)
 		}
 	}
-	d := NewDetector(&engine.Duck{DB: db}, DefaultDetectorConfig())
+	d := newEffectSizeDetector(db, start, end)
 	anomalies, err := d.detectLatencyAnomalies(t.Context(), start, end)
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +116,7 @@ func TestVolumeAnomaliesRequireStatisticalAndPracticalSignificance(t *testing.T)
 			querytest.SeedSpanRollup(t, db, start.Add(time.Duration(i-3)*5*time.Minute), "default", tt.name, "", count, 0, 10)
 		}
 	}
-	d := NewDetector(&engine.Duck{DB: db}, DefaultDetectorConfig())
+	d := newEffectSizeDetector(db, start, end)
 	anomalies, err := d.detectVolumeAnomalies(t.Context(), start, end)
 	if err != nil {
 		t.Fatal(err)
@@ -184,6 +186,24 @@ func TestAnomalyScatterFloorsRetainFlatAndSingleBucketBaselines(t *testing.T) {
 	}
 }
 
+// These fixtures seed logical summary tables directly. Check the detector's
+// requested read window and execute its SQL against those tables.
+type effectSizeEngine struct {
+	*engine.Duck
+	window queryrows.Window
+}
+
+func (e effectSizeEngine) QueryContext(ctx context.Context, statement string, args ...any) (queryrows.Rows, error) {
+	if w, ok := queryrows.ReadWindow(ctx); !ok || w != e.window {
+		return nil, fmt.Errorf("anomaly query window %v, want %v", w, e.window)
+	}
+	return e.DB.QueryContext(ctx, statement, args...)
+}
+func newEffectSizeDetector(db *sql.DB, start, end time.Time) *Detector {
+	window := queryrows.Window{Start: start.Add(-end.Sub(start)), End: end}
+	return NewDetector(effectSizeEngine{&engine.Duck{DB: db}, window}, DefaultDetectorConfig())
+}
+
 func effectSizeDB(t *testing.T) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("duckdb", "")
@@ -194,6 +214,7 @@ func effectSizeDB(t *testing.T) *sql.DB {
 	if err := engine.CreateCacheTables(db); err != nil {
 		t.Fatal(err)
 	}
+	querytest.CreateSummaryFixtures(t, db)
 	return db
 }
 
@@ -247,7 +268,7 @@ func TestLatencyScatterUsesWholeBaselinePopulation(t *testing.T) {
 		querytest.SeedSpanRollup(t, db, start.Add(-5*time.Minute), "default", service, kind, 100, 0, 20)
 		querytest.SeedSpanRollup(t, db, start, "default", service, kind, 100, 0, 60)
 	}
-	d := NewDetector(&engine.Duck{DB: db}, DefaultDetectorConfig())
+	d := newEffectSizeDetector(db, start, end)
 	rows, err := d.readWindowAnomalies(t.Context(), start, end, latencyAnomalySQL)
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("rows=%+v err=%v", rows, err)

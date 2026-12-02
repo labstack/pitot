@@ -15,8 +15,10 @@ func TestEmptyAffectedServiceSetAdvancesOnlyWatermark(t *testing.T) {
 	defer db.Close()
 	mock.ExpectQuery("FROM rollup_state").WithArgs(serviceRollupStateKey).WillReturnRows(sqlmock.NewRows([]string{"watermark"}).AddRow(100))
 	mock.ExpectBegin()
-	mock.ExpectExec("CREATE OR REPLACE TEMP TABLE service_pass_affected").WithArgs(int64(100), int64(200), int64(100), int64(200), int64(100), int64(200)).WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery("SELECT epoch_ns").WillReturnRows(sqlmock.NewRows([]string{"lo", "hi"}).AddRow(nil, nil))
+	mock.ExpectExec("CREATE OR REPLACE TEMP TABLE service_pass_affected").WithArgs(int64(100), int64(200), int64(100), int64(200)).WillReturnResult(sqlmock.NewResult(0, 0))
+	for range 2 {
+		mock.ExpectQuery("FROM service_pass_affected").WillReturnRows(sqlmock.NewRows([]string{"namespace", "bucket", "service"}))
+	}
 	mock.ExpectExec("DROP TABLE service_pass_affected").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("INSERT INTO rollup_state").WithArgs(serviceRollupStateKey, int64(200)).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
@@ -51,17 +53,26 @@ func TestServiceBoundsRebuildSignedBoundaryMinutes(t *testing.T) {
 		}
 	}
 	insert("signed-first", base, 100)
-	insert("signed-last", base.Add(time.Minute-time.Microsecond), 100)
+	insert("signed-last", base.Add(time.Minute-time.Nanosecond), 100)
 	insert("upper-edge", base.Add(time.Minute), 100)
 	if _, err := d.refreshServiceRollup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	requireServiceRollupSpans(t, db, "ns", base, "api", 2)
-	requireServiceRollupSpans(t, db, "ns", base.Add(time.Minute), "api", 1)
+	requireEndpointRollupSpans(t, db, "ns", base, "api", 2)
+	requireEndpointRollupSpans(t, db, "ns", base.Add(time.Minute), "api", 1)
 	insert("late", base.Add(time.Nanosecond), 200)
+	for id, ns := range map[string]int64{"beginning": firstFiniteNanos, "end": allTime.End.UnixNano() - 1} {
+		insert(id, base, 200)
+		if _, err := db.Exec("UPDATE telemetry.spans SET start_time=make_timestamp_ns(?) WHERE span_id=?", ns, id); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := d.refreshServiceRollup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	requireServiceRollupSpans(t, db, "ns", base, "api", 3)
-	requireServiceRollupSpans(t, db, "ns", base.Add(time.Minute), "api", 1)
+	for _, ns := range []int64{firstFiniteNanos, allTime.End.UnixNano() - 1} {
+		requireRowCount(t, db, "SELECT count(*) FROM endpoint_rollup WHERE epoch_ns(bucket)=? AND spans=1", floorMinute(ns), 1)
+	}
+	requireEndpointRollupSpans(t, db, "ns", base, "api", 3)
+	requireEndpointRollupSpans(t, db, "ns", base.Add(time.Minute), "api", 1)
 }

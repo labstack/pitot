@@ -33,6 +33,9 @@ func TestNativeTimestampPredicatesPruneParquetAndPreserveNanoseconds(t *testing.
 	if err := CreateParquetViews(db, store.Dir()); err != nil {
 		t.Fatal(err)
 	}
+	if err := CreateCacheTables(db); err != nil {
+		t.Fatal(err)
+	}
 	if err := CreateViews(db); err != nil {
 		t.Fatal(err)
 	}

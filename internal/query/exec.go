@@ -710,7 +710,7 @@ func (e *Executor) runPanel(ctx context.Context, p *Panel, checked *Checked, t T
 		scope.RollupSource = rollupSource(p)
 		if reader, ok := e.engine.(interface {
 			RollupWatermark(context.Context) (time.Time, error)
-		}); ok {
+		}); ok && scope.RollupSource == "endpoint_rollup" {
 			fresh, err := reader.RollupWatermark(ctx)
 			if err != nil {
 				return failed(res, err, parent.Err())

@@ -26,6 +26,7 @@ func TestOverviewPrefersBucketsWhereTheServiceServedSomething(t *testing.T) {
 	if err := engine.CreateCacheTables(db); err != nil {
 		t.Fatal(err)
 	}
+	querytest.CreateSummaryFixtures(t, db)
 
 	now := time.Now().UTC().Truncate(time.Minute)
 	querytest.SeedSpanRollup(t, db, now.Add(-3*time.Minute), "", "reviews", "SPAN_KIND_CLIENT", 1, 0, 600000)

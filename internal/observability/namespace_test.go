@@ -10,6 +10,8 @@ import (
 
 	"github.com/labstack/pitot/internal/engine"
 	"github.com/labstack/pitot/internal/engine/querytest"
+	"github.com/labstack/pitot/internal/telemetry"
+	telemetrystore "github.com/labstack/pitot/internal/telemetry/store"
 )
 
 func TestOverviewEmptyNamespaceIncludesAllNamespaces(t *testing.T) {
@@ -22,6 +24,7 @@ func TestOverviewEmptyNamespaceIncludesAllNamespaces(t *testing.T) {
 	if err := engine.CreateCacheTables(db); err != nil {
 		t.Fatal(err)
 	}
+	querytest.CreateSummaryFixtures(t, db)
 
 	stamp := time.Date(2026, 8, 23, 20, 0, 0, 0, time.UTC)
 	querytest.SeedSpanRollup(t, db, stamp, "prod", "checkout", "", 2, 0, 20)
@@ -38,12 +41,17 @@ func TestOverviewEmptyNamespaceIncludesAllNamespaces(t *testing.T) {
 }
 
 func TestOverviewCountsDistinctMetricResourcesAcrossMinutes(t *testing.T) {
-	d, _, svc := newCompletedReadTest(t)
+	_, repo, svc := newCompletedReadTest(t)
 	at := time.Now().UTC().Truncate(time.Minute).Add(-time.Hour)
-	if _, err := d.DB.Exec(`INSERT INTO resource_rollup (namespace,bucket,service,signal,resource) VALUES
- ('ns',$1,'agent','metrics',{'host.name':'a'}),('ns',$2,'agent','metrics',{'host.name':'a'}),
- ('ns',$2,'agent','metrics',{'host.name':'b'}),('ns',$2,'agent','logs',{'host.name':'c'}),
- ('other',$2,'agent','metrics',{'host.name':'d'}),('ns',$3,'agent','metrics',{'host.name':'e'})`, at, at.Add(time.Minute), at.Add(2*time.Minute)); err != nil {
+	batch := telemetrystore.Batch{ID: "resources"}
+	for _, point := range []struct {
+		ns, host string
+		minute   int
+	}{{"ns", "a", 0}, {"ns", "a", 1}, {"ns", "b", 1}, {"other", "d", 1}, {"ns", "e", 2}} {
+		batch.Metrics = append(batch.Metrics, telemetry.Metric{Namespace: point.ns, ServiceName: "agent", Resource: map[string]any{"host.name": point.host}, TimeUnixNanos: at.Add(time.Duration(point.minute) * time.Minute).UnixNano()})
+	}
+	batch.Logs = []telemetry.Log{{Namespace: "ns", ServiceName: "agent", TimeUnixNanos: at.Add(time.Minute).UnixNano(), Resource: map[string]any{"host.name": "c"}}}
+	if err := repo.Commit(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}
 	o, err := svc.Overview(t.Context(), Scope{Start: at, End: at.Add(2 * time.Minute), Namespace: "ns"}, 10)
@@ -57,10 +65,18 @@ func TestOverviewCountsDistinctMetricResourcesAcrossMinutes(t *testing.T) {
 }
 
 func TestOverviewIncludesLogOnlyService(t *testing.T) {
-	d, _, svc := newCompletedReadTest(t)
+	_, repo, svc := newCompletedReadTest(t)
 	at := time.Now().UTC().Truncate(time.Minute).Add(-time.Hour)
-	if _, err := d.DB.Exec(`INSERT INTO log_rollup VALUES
-      ('ns',$1,'collector','INFO',4),('ns',$1,'collector','WARN',2),('other',$1,'collector','INFO',10)`, at); err != nil {
+	batch := telemetrystore.Batch{ID: "logs"}
+	for _, group := range []struct {
+		ns, severity string
+		n            int
+	}{{"ns", "INFO", 4}, {"ns", "WARN", 2}, {"other", "INFO", 10}} {
+		for range group.n {
+			batch.Logs = append(batch.Logs, telemetry.Log{Namespace: group.ns, ServiceName: "collector", Severity: group.severity, TimeUnixNanos: at.UnixNano()})
+		}
+	}
+	if err := repo.Commit(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}
 	o, err := svc.Overview(t.Context(), Scope{Start: at, End: at.Add(time.Minute), Namespace: "ns"}, 10)

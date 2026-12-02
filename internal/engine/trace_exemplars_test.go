@@ -678,3 +678,20 @@ func TestCompletedTraceQueryTailPruningMatchesBruteForce(t *testing.T) {
 		})
 	}
 }
+
+func TestCachedExemplarsIncludeFirstWholeMinute(t *testing.T) {
+	d, repo := newBatchCacheTest(t)
+	at := time.Unix(0, firstWholeMinute).UTC()
+	b := rollupSnapshotBatch("first-whole", at, at, 1)
+	if err := repo.Commit(t.Context(), b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	w := queryrows.Window{Start: time.Unix(0, firstFiniteNanos+1).UTC(), End: at.Add(time.Minute), Kind: queryrows.TraceCandidateRead}
+	var n int
+	if err := d.QueryRowScan(queryrows.WithWindow(t.Context(), w), []any{&n}, "SELECT count(*) FROM trace_exemplars WHERE trace_id='first-whole'"); err != nil || n != 1 {
+		t.Fatalf("cached exemplars in the first whole minute: got %d want 1: %v", n, err)
+	}
+}

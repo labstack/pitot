@@ -37,7 +37,7 @@ func TestRollupSnapshotWindowRepairsOldMinuteFromAllCapturedFiles(t *testing.T) 
 		t.Fatal("late publication did not advance the analytical watermark")
 	}
 	var spans, logs int
-	if err := d.DB.QueryRowContext(t.Context(), `SELECT spans,log_count FROM service_rollup WHERE bucket=?::TIMESTAMP_NS AND service='svc'`, at).Scan(&spans, &logs); err != nil || spans != 1 || logs != 2 {
+	if err := d.QueryRowScan(t.Context(), []any{&spans, &logs}, `SELECT spans,log_count FROM service_rollup WHERE bucket=?::TIMESTAMP_NS AND service='svc'`, at); err != nil || spans != 1 || logs != 2 {
 		t.Fatalf("repaired old minute spans/logs=%d/%d: %v", spans, logs, err)
 	}
 	var first, last, increase, seconds float64
@@ -45,7 +45,7 @@ func TestRollupSnapshotWindowRepairsOldMinuteFromAllCapturedFiles(t *testing.T) 
 		t.Fatalf("receiver repair first/last/increase/seconds=%g/%g/%g/%g: %v", first, last, increase, seconds, err)
 	}
 	var resources, entities int
-	if err := d.DB.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM resource_rollup WHERE bucket=?::TIMESTAMP_NS),(SELECT count(*) FROM receiver_entity_rollup WHERE bucket=?::TIMESTAMP_NS)`, at, at).Scan(&resources, &entities); err != nil || resources != 3 || entities != 1 {
+	if err := d.QueryRowScan(t.Context(), []any{&resources, &entities}, `SELECT (SELECT count(*) FROM resource_rollup WHERE bucket=?::TIMESTAMP_NS),(SELECT count(*) FROM receiver_entity_rollup WHERE bucket=?::TIMESTAMP_NS)`, at, at); err != nil || resources != 3 || entities != 1 {
 		t.Fatalf("repaired resource/entity summaries=%d/%d: %v", resources, entities, err)
 	}
 }

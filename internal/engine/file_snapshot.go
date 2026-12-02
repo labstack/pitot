@@ -18,7 +18,7 @@ import (
 )
 
 // summaryRelations are the rollup summary tables a snapshot read can name.
-var summaryRelations = []string{"receiver_rollup", "receiver_points", "resource_rollup", "receiver_entity_rollup"}
+var summaryRelations = []string{"receiver_rollup", "receiver_points", "endpoint_rollup", "receiver_entity_rollup"}
 
 type snapshotSQL interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -34,17 +34,12 @@ func overlapping(b telemetry.BatchMetadata, signal string, w queryrows.Window) b
 	return count > 0 && (!bounds.Known || bounds.MaxNanos >= w.Start.UnixNano() && bounds.MinNanos < w.End.UnixNano())
 }
 
-// signalWindowBounded reports whether a windowed column from a trusted SQL
-// panel bounds this signal's own event-time clock, so that pruning files to the
-// read window is sound. A bare column must equal the clock; a qualified column
-// must name the signal's own relation (alias qualifiers we cannot resolve stay
-// unbounded, which binds every file — correct, if slower). Columns come only
-// from the validated macro expansion, never from unvalidated statement text.
-func signalWindowBounded(columns []string, s *telemetry.Signal) bool {
-	clock := s.Clock()
+// windowBoundsColumn recognizes a trusted panel's window on a raw signal clock
+// or a rollup bucket. Unresolved qualifiers keep the full catalog bound.
+func windowBoundsColumn(columns []string, relation, clock string) bool {
 	for _, column := range columns {
 		if dot := strings.LastIndexByte(column, '.'); dot >= 0 {
-			if column[dot+1:] == clock && strings.EqualFold(column[:dot], s.Name) {
+			if column[dot+1:] == clock && strings.EqualFold(column[:dot], relation) {
 				return true
 			}
 			continue
@@ -147,6 +142,12 @@ func (d *Duck) bindSnapshot(ctx context.Context, db snapshotSQL, query string, w
 	if err != nil {
 		return "", err
 	}
+	if usesAdditive(compiled) {
+		horizon, published, _ := d.publicationBounds()
+		if published != 0 {
+			queryrows.RecordCoverage(ctx, time.Unix(0, horizon))
+		}
+	}
 	batches := d.repository.Parquet.BatchMetadata()
 	sources := map[string]string{}
 	summaries := false
@@ -185,7 +186,7 @@ func (d *Duck) bindSnapshot(ctx context.Context, db snapshotSQL, query string, w
 		// on another column (or joins this signal unwindowed), pruning by the
 		// clock would drop rows the statement keeps, so bind every captured file.
 		selectWindow := w
-		if scopedColumns && !signalWindowBounded(windowColumns, s) {
+		if scopedColumns && !windowBoundsColumn(windowColumns, signal, s.Clock()) {
 			selectWindow = allTime
 		}
 		selected := []telemetry.BatchMetadata{}
@@ -212,8 +213,8 @@ func (d *Duck) bindSnapshot(ctx context.Context, db snapshotSQL, query string, w
 	_, inventory := compiled.names["resource_inventory"]
 	_, traces := compiled.names["trace_exemplars"]
 	traces = traces && w.Kind != queryrows.RawRead
-	if traces || inventory {
-		if err := d.aggregateSources(ctx, db, batches, w, inventory, traces, sources); err != nil {
+	if traces || inventory || usesAdditive(compiled) {
+		if err := d.aggregateSources(ctx, db, batches, w, inventory, traces, compiled, sources); err != nil {
 			return "", err
 		}
 	}
@@ -434,6 +435,7 @@ func (d *Duck) compileSnapshot(ctx context.Context, db snapshotSQL, query string
 	d.snapshotMisses.Add(1)
 	aliases := map[string]string{}
 	names := append([]string{"trace_exemplars", "resource_inventory"}, summaryRelations...)
+	names = append(names, additiveRollups...)
 	for _, s := range telemetry.Signals {
 		names = append(names, "telemetry."+s.Name, s.Name)
 	}
@@ -467,7 +469,7 @@ func bindCompiledSnapshot(compiled compiledSnapshot, sources map[string]string) 
 			return "", fmt.Errorf("missing snapshot relation %s", name)
 		}
 		materialization := " AS ("
-		if name == "trace_exemplars" || slices.Contains(summaryRelations, name) {
+		if name == "trace_exemplars" || slices.Contains(summaryRelations, name) || slices.Contains(additiveRollups, name) {
 			// These sources can have several consumers. Inline them so their
 			// time/key predicates reach scans instead of copying every retained
 			// exemplar or receiver payload into a temporary relation.

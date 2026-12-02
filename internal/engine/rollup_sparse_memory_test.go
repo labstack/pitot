@@ -49,14 +49,14 @@ func peakRSS(t *testing.T) int64 {
 	return r.Maxrss
 }
 
-func TestServiceLateSpanQuantileMemory(t *testing.T) {
-	serviceSpanRollupMemory(t, true)
+func TestEndpointLateSpanQuantileMemory(t *testing.T) {
+	endpointSpanRollupMemory(t, true)
 }
-func TestServiceActiveSpanRollupMemory(t *testing.T) {
-	serviceSpanRollupMemory(t, false)
+func TestEndpointActiveSpanRollupMemory(t *testing.T) {
+	endpointSpanRollupMemory(t, false)
 }
 
-func serviceSpanRollupMemory(t *testing.T, late bool) {
+func endpointSpanRollupMemory(t *testing.T, late bool) {
 	if !rollupMemoryProcess(t) {
 		return
 	}
@@ -70,12 +70,12 @@ func serviceSpanRollupMemory(t *testing.T, late bool) {
 	dir := t.TempDir()
 	schema, data := filepath.Join(dir, "schema.parquet"), filepath.Join(dir, "data.parquet")
 
-	rows, perMinute, minutes, services := 552960, 384, 1440, 24
+	rows, perMinute, services := 552960, 384, 24
 	affected := `SELECT 'ns' AS namespace,TIMESTAMP '1970-01-01' AS bucket,'svc-0' AS service
     UNION ALL SELECT 'ns',TIMESTAMP '1970-01-01 23:59:00','svc-0'`
 	wantGroups, wantSpans := 2, 32
 	if !late {
-		rows, perMinute, minutes, services = 1000800, 33360, 30, 12
+		rows, perMinute, services = 1000800, 33360, 12
 		affected = `SELECT 'ns' AS namespace,TIMESTAMP '1970-01-01 00:29:00' AS bucket,'svc-'||i::VARCHAR AS service FROM range(12) t(i)`
 		wantGroups, wantSpans = 12, 33360
 	}
@@ -83,12 +83,12 @@ func serviceSpanRollupMemory(t *testing.T, late bool) {
 		"SET memory_limit='1GB'", "SET threads=4",
 		fmt.Sprintf(`CREATE VIEW span_fixture AS SELECT 'ns' AS namespace,'svc-'||(i%%%d)::VARCHAR AS service,
     make_timestamp_ns((i//%d)*60000000000)::TIMESTAMPTZ_NS AS start_time,
-    'SPAN_KIND_SERVER' AS kind,'STATUS_CODE_OK' AS status,5.0::DOUBLE AS duration_ms
+    'SPAN_KIND_SERVER' AS kind,'STATUS_CODE_OK' AS status,'/route' _a_http_route,5.0::DOUBLE AS duration_ms
     FROM range(%d) t(i)`, services, perMinute, rows),
 		"COPY (SELECT * FROM span_fixture WHERE false) TO " + sqlLiteral(schema) + " (FORMAT PARQUET)",
 		"COPY span_fixture TO " + sqlLiteral(data) + " (FORMAT PARQUET)",
 		"CREATE OR REPLACE VIEW spans AS SELECT * FROM read_parquet([" + sqlLiteral(schema) + "," + sqlLiteral(data) + "],union_by_name=false,hive_partitioning=false)",
-		"CREATE TEMP TABLE service_pass_affected AS " + affected,
+		"CREATE TEMP TABLE service_pass_affected AS SELECT *,'endpoint' family FROM (" + affected + ")",
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -96,25 +96,21 @@ func serviceSpanRollupMemory(t *testing.T, late bool) {
 	}
 	before := peakRSS(t)
 	started := time.Now()
-	lo, hi := time.Unix(0, 0).UTC(), time.Unix(int64(minutes*60), 0).UTC()
-	if !late {
-		lo = hi.Add(-time.Minute)
-	}
-	if _, err := insertServiceRollup(t.Context(), db, lo, hi); err != nil {
+	if _, err := refreshFixtureDashboardRollups(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 	growth := peakRSS(t) - before
-	t.Logf("service rollup (late=%v): %s, peak RSS growth %.1f MiB", late, time.Since(started), float64(growth)/(1<<20))
+	t.Logf("endpoint rollup (late=%v): %s, peak RSS growth %.1f MiB", late, time.Since(started), float64(growth)/(1<<20))
 	if growth > 96<<20 {
 		t.Errorf("quantiles for %d affected keys grew RSS by %d, want <=96 MiB", wantGroups, growth)
 	}
 	var count, spans, served int
 	var errors int
-	if err := db.QueryRow("SELECT count(*),sum(spans),sum(served_spans),sum(error_spans) FROM service_rollup").Scan(&count, &spans, &served, &errors); err != nil {
+	if err := db.QueryRow("SELECT count(*),sum(spans),sum(spans) FILTER (WHERE kind='SPAN_KIND_SERVER'),coalesce(sum(spans) FILTER (WHERE status='STATUS_CODE_ERROR'),0) FROM endpoint_rollup").Scan(&count, &spans, &served, &errors); err != nil {
 		t.Fatal(err)
 	}
 	var histogramSpans int
-	if err := db.QueryRow("SELECT sum(list_sum(map_values(hist))) FROM span_rollup").Scan(&histogramSpans); err != nil || histogramSpans != wantSpans {
+	if err := db.QueryRow("SELECT sum(list_sum(map_values(hist))) FROM endpoint_rollup").Scan(&histogramSpans); err != nil || histogramSpans != wantSpans {
 		t.Fatalf("histogram spans=%d want=%d: %v", histogramSpans, wantSpans, err)
 	}
 	if count != wantGroups || spans != wantSpans || served != wantSpans || errors != 0 {

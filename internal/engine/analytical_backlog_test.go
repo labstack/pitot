@@ -191,13 +191,13 @@ func TestServiceRollupBacklogDrainsWithoutDroppingLateBuckets(t *testing.T) {
 				t.Fatalf("unexpected drain passes=%d", passes)
 			}
 			var mismatches int
-			if err := d.DB.QueryRowContext(ctx, `WITH raw AS (
+			if err := d.QueryRowScan(ctx, []any{&mismatches}, `WITH raw AS (
  SELECT namespace,date_trunc('minute',start_time::TIMESTAMP_NS) AS bucket,service,count(*) AS spans,0::BIGINT AS logs FROM spans GROUP BY ALL
  UNION ALL
  SELECT namespace,date_trunc('minute',time::TIMESTAMP_NS),service,0::BIGINT,count(*) FROM logs GROUP BY ALL
 ), expected AS (SELECT namespace,bucket,service,sum(spans) AS spans,sum(logs) AS logs FROM raw GROUP BY ALL)
 SELECT count(*) FROM expected e FULL JOIN service_rollup r USING(namespace,bucket,service)
-WHERE coalesce(e.spans,0)<>coalesce(r.spans,0) OR coalesce(e.logs,0)<>coalesce(r.log_count,0)`).Scan(&mismatches); err != nil || mismatches != 0 {
+WHERE coalesce(e.spans,0)<>coalesce(r.spans,0) OR coalesce(e.logs,0)<>coalesce(r.log_count,0)`); err != nil || mismatches != 0 {
 				t.Fatalf("raw/rollup bucket mismatches=%d err=%v", mismatches, err)
 			}
 			if n, err := d.refreshServiceRollup(ctx); err != nil || n != 0 {

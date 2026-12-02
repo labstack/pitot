@@ -180,7 +180,7 @@ func TestColdStartupCompactsOversizedCacheOutput(t *testing.T) {
 		}
 	}
 	var candidateRows, rolledSpans int
-	if err := d.DB.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM read_trace_exemplars),(SELECT coalesce(sum(spans),0) FROM span_rollup)`).Scan(&candidateRows, &rolledSpans); err != nil || candidateRows == 0 || rolledSpans != want {
+	if err := d.QueryRowScan(ctx, []any{&candidateRows, &rolledSpans}, `SELECT (SELECT count(*) FROM read_trace_exemplars),(SELECT coalesce(sum(spans),0) FROM span_rollup)`); err != nil || candidateRows == 0 || rolledSpans != want {
 		t.Fatalf("cache candidates=%d rollup spans=%d want=%d error=%v", candidateRows, rolledSpans, want, err)
 	}
 	stop()

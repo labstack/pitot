@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/labstack/pitot/internal/queryrows"
 	"github.com/labstack/pitot/internal/rollupsql"
 )
 
@@ -30,6 +31,7 @@ func (s *Service) Overview(ctx context.Context, scope Scope, limit int) (Overvie
 		return Overview{}, err
 	}
 
+	ctx = queryrows.WithWindow(ctx, queryrows.Window{Start: scope.Start, End: scope.End, Namespace: scope.Namespace})
 	services, errors, err := s.serviceHealth(ctx, scope, limit)
 	if err != nil {
 		return Overview{}, err

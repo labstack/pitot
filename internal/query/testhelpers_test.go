@@ -13,7 +13,6 @@ import (
 
 	"github.com/labstack/pitot/internal/config"
 	"github.com/labstack/pitot/internal/engine"
-	"github.com/labstack/pitot/internal/engine/querytest"
 	"github.com/labstack/pitot/internal/queryrows"
 	"github.com/labstack/pitot/internal/telemetry"
 	telemetrystore "github.com/labstack/pitot/internal/telemetry/store"
@@ -55,7 +54,7 @@ func commit(t *testing.T, repo *telemetrystore.Repository, spans []telemetry.Spa
 	}
 	if value, ok := testDucks.Load(repo); ok {
 		d := value.(*engine.Duck)
-		if err := querytest.RefreshSpanRollup(d.DB); err != nil {
+		if _, err := d.RefreshDashboardRollups(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 	}

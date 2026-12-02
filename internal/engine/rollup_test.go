@@ -3,15 +3,15 @@ package engine
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"testing"
 	"time"
 
 	"github.com/labstack/pitot/internal/config"
+	"github.com/labstack/pitot/internal/engine/querytest"
 	"github.com/labstack/pitot/internal/rollupsql"
 )
 
-func TestRollupOnceRebuildsAffectedServiceBuckets(t *testing.T) {
+func TestRollupOnceRebuildsAffectedEndpointBuckets(t *testing.T) {
 	db := openTestDuck(t)
 	if err := CreateTables(db); err != nil {
 		t.Fatalf("CreateTables failed: %v", err)
@@ -67,56 +67,27 @@ func TestRollupOnceRebuildsAffectedServiceBuckets(t *testing.T) {
 		t.Fatalf("second rollupOnce failed: %v", err)
 	}
 
-	requireServiceRollupSpans(t, db, "ns-a", bucket, "checkout", 2)
-	requireServiceRollupSpans(t, db, "ns-b", bucket, "checkout", 1)
+	requireEndpointRollupSpans(t, db, "ns-a", bucket, "checkout", 2)
+	requireEndpointRollupSpans(t, db, "ns-b", bucket, "checkout", 1)
 	requireRowCount(t, db, `
 SELECT count(*)
-FROM service_rollup
+FROM endpoint_rollup
 WHERE bucket = ?
   AND service = 'checkout'`, bucket, 2)
 }
 
 func TestServiceRollupLatencyExcludesDependencyWaits(t *testing.T) {
-	db := openTestDuck(t)
-	if err := CreateTables(db); err != nil {
-		t.Fatalf("CreateTables failed: %v", err)
-	}
-	if err := CreateViews(db); err != nil {
-		t.Fatalf("CreateViews failed: %v", err)
-	}
-	d := &Duck{DB: db, writeDB: db, publicationBounds: tablePublicationBounds(db), cfg: config.Config{RetentionDays: 30}}
+	d, repo := newBatchCacheTest(t)
 	ctx := context.Background()
 	bucket := time.Now().UTC().Truncate(time.Minute).Add(-2 * time.Minute)
 
-	// A subscriber holding a ten-minute stream open while serving fast
-	// requests: the CLIENT spans are the wait, the SERVER spans are the work.
-	for i := range 3 {
-		insertRollupTestSpan(t, db, rollupTestSpan{
-			namespace: "ns", traceID: "t-sub", spanID: fmt.Sprintf("stream-%d", i), service: "reviews",
-			operation: "flagd.evaluation.v1.Service/EventStream", kind: "SPAN_KIND_CLIENT",
-			start: bucket.Add(time.Duration(i) * time.Second), duration: 10 * time.Minute, ingested: int64(100 + i),
-		})
-		insertRollupTestSpan(t, db, rollupTestSpan{
-			namespace: "ns", traceID: "t-req", spanID: fmt.Sprintf("serve-%d", i), service: "reviews",
-			operation: "GET /reviews", kind: "SPAN_KIND_SERVER",
-			start: bucket.Add(time.Duration(i) * time.Second), duration: 40 * time.Millisecond, ingested: int64(200 + i),
-		})
-	}
-	// A service that only ever calls out still needs a number.
-	insertRollupTestSpan(t, db, rollupTestSpan{
-		namespace: "ns", traceID: "t-gen", spanID: "gen-1", service: "load-generator",
-		operation: "GET /", kind: "SPAN_KIND_CLIENT",
-		start: bucket.Add(4 * time.Second), duration: 250 * time.Millisecond, ingested: 300,
-	})
-
-	if _, err := tableRollupOnce(d, ctx); err != nil {
-		t.Fatalf("rollupOnce failed: %v", err)
-	}
-
+	querytest.CommitSpans(t, repo, bucket, "ns", "reviews", "SPAN_KIND_CLIENT", 3, 0, 600000)
+	querytest.CommitSpans(t, repo, bucket, "ns", "reviews", "SPAN_KIND_SERVER", 3, 0, 40)
+	querytest.CommitSpans(t, repo, bucket, "ns", "load-generator", "SPAN_KIND_CLIENT", 1, 0, 250)
 	p95 := func(service string) float64 {
 		t.Helper()
 		var value float64
-		if err := db.QueryRow("SELECT p95 FROM ("+rollupsql.ServiceWindow("namespace='ns' AND bucket=? AND service=?", "")+")", bucket, service).Scan(&value); err != nil {
+		if err := d.QueryRowScan(ctx, []any{&value}, "SELECT p95 FROM ("+rollupsql.ServiceWindow("namespace='ns' AND bucket=? AND service=?", "")+")", bucket, service); err != nil {
 			t.Fatalf("query p95 for %s: %v", service, err)
 		}
 		return value
@@ -281,10 +252,10 @@ VALUES ('ns-a', NULL, 0, 'cpu.usage', 'gauge', 'checkout', 1.0, now(), 300)`); e
 		t.Fatalf("rollupOnce failed: %v", err)
 	}
 
-	requireServiceRollupSpans(t, db, "ns-a", bucket, "checkout", 1)
+	requireEndpointRollupSpans(t, db, "ns-a", bucket, "checkout", 1)
 	requireRowCount(t, db, `
 SELECT count(*)
-FROM service_rollup
+FROM endpoint_rollup
 WHERE namespace = 'ns-a'`, nil, 1)
 }
 
@@ -570,13 +541,13 @@ WHERE namespace = ?
 		t.Fatalf("first rollupOnce failed: %v", err)
 	}
 
-	requireServiceRollupSpans(t, db, "ns-old", bucket, "checkout", 1)
+	requireEndpointRollupSpans(t, db, "ns-old", bucket, "checkout", 1)
 	if got := edgeCount("ns-old"); got != 1 {
 		t.Fatalf("ns-old call edges after first pass = %d, want 1", got)
 	}
 	requireRowCount(t, db, `
 SELECT count(*)
-FROM service_rollup
+FROM endpoint_rollup
 WHERE namespace = 'ns-new'`, nil, 0)
 	if got := edgeCount("ns-new"); got != 0 {
 		t.Fatalf("ns-new call edges after first pass = %d, want 0", got)
@@ -588,7 +559,7 @@ WHERE namespace = 'ns-new'`, nil, 0)
 	if _, err := tableRollupOnce(d, ctx); err != nil {
 		t.Fatalf("third rollupOnce failed: %v", err)
 	}
-	requireServiceRollupSpans(t, db, "ns-new", bucket, "checkout", 1)
+	requireEndpointRollupSpans(t, db, "ns-new", bucket, "checkout", 1)
 	if got := edgeCount("ns-new"); got != 1 {
 		t.Fatalf("ns-new call edges after catch-up = %d, want 1", got)
 	}
@@ -632,6 +603,7 @@ INSERT INTO telemetry.spans (
   operation,
   kind,
   attributes,
+  _a_http_route,
   start_time,
   end_time,
   start_unix_nano,
@@ -641,7 +613,7 @@ INSERT INTO telemetry.spans (
   ingested_at,
   ingested_unix_nano
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?::VARCHAR::JSON::VARIANT, ?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?::VARCHAR::JSON::VARIANT, '/route', ?, ?, ?, ?, ?, ?, ?, ?)`,
 		span.namespace,
 		span.traceID,
 		span.spanID,
@@ -663,21 +635,21 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?::VARCHAR::JSON::VARIANT, ?, ?, ?, ?, ?, ?, ?, ?)`
 	}
 }
 
-func requireServiceRollupSpans(t *testing.T, db *sql.DB, namespace string, bucket time.Time, service string, want int64) {
+func requireEndpointRollupSpans(t *testing.T, db *sql.DB, namespace string, bucket time.Time, service string, want int64) {
 	t.Helper()
 
 	var got int64
 	err := db.QueryRow(`
-SELECT spans
-FROM service_rollup
+SELECT sum(spans)
+FROM endpoint_rollup
 WHERE namespace = ?
   AND bucket = ?
   AND service = ?`, namespace, bucket, service).Scan(&got)
 	if err != nil {
-		t.Fatalf("query service_rollup failed: %v", err)
+		t.Fatalf("query endpoint_rollup failed: %v", err)
 	}
 	if got != want {
-		t.Fatalf("service_rollup spans = %d, want %d", got, want)
+		t.Fatalf("endpoint_rollup spans = %d, want %d", got, want)
 	}
 }
 
@@ -710,7 +682,7 @@ func nullIfEmpty(v string) any {
 // rollup only rebuilds what its watermark says is missing. Leaving the
 // watermark in place after emptying the table loses every historical bucket
 // permanently, and every query over that window then reports no data.
-func TestRecreatingAServiceRollupClearsItsWatermark(t *testing.T) {
+func TestRecreatingEndpointRollupClearsItsWatermark(t *testing.T) {
 	db := openTestDuck(t)
 	if err := CreateTables(db); err != nil {
 		t.Fatalf("CreateTables failed: %v", err)
@@ -730,7 +702,7 @@ func TestRecreatingAServiceRollupClearsItsWatermark(t *testing.T) {
 	if _, err := tableRollupOnce(d, ctx); err != nil {
 		t.Fatalf("rollupOnce failed: %v", err)
 	}
-	requireServiceRollupSpans(t, db, "ns", bucket, "checkout", 1)
+	requireEndpointRollupSpans(t, db, "ns", bucket, "checkout", 1)
 
 	// Stand in for the upgrade: the stored caches carry an older version, so
 	// the rollup and its progress are dropped together.
@@ -740,14 +712,14 @@ func TestRecreatingAServiceRollupClearsItsWatermark(t *testing.T) {
 	if err := CreateTables(db); err != nil {
 		t.Fatalf("CreateTables after the version change: %v", err)
 	}
-	requireRowCount(t, db, `SELECT count(*) FROM service_rollup`, nil, 0)
+	requireRowCount(t, db, `SELECT count(*) FROM endpoint_rollup`, nil, 0)
 	requireRowCount(t, db, `SELECT count(*) FROM rollup_state`, nil, 0)
 	d.rollupWatermarks = nil
 
 	if _, err := tableRollupOnce(d, ctx); err != nil {
 		t.Fatalf("rollupOnce after recreate failed: %v", err)
 	}
-	requireServiceRollupSpans(t, db, "ns", bucket, "checkout", 1)
+	requireEndpointRollupSpans(t, db, "ns", bucket, "checkout", 1)
 }
 
 // Mutable-table fixtures have no Repository. Their source is explicit and is

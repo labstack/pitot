@@ -555,6 +555,8 @@ type serviceAnomalyRow struct {
 // readWindowAnomalies builds a detector statement for [start, end) in the
 // rollups and reads one row per namespace and service.
 func (d *Detector) readWindowAnomalies(ctx context.Context, start, end time.Time, build func(startNano, endNano int64, scope string) string) ([]serviceAnomalyRow, error) {
+	baselineStart := start.Add(-end.Sub(start))
+	ctx = queryrows.WithWindow(ctx, queryrows.Window{Start: baselineStart, End: end})
 	return d.readServiceAnomalies(ctx, build(start.UnixNano(), end.UnixNano(), ""))
 }
 

@@ -32,6 +32,7 @@ func TestAlertRulesMeasureOnlyTheirNamespaceInTheCurrentWindow(t *testing.T) {
 	if err := engine.CreateCacheTables(db); err != nil {
 		t.Fatal(err)
 	}
+	querytest.CreateSummaryFixtures(t, db)
 	at := time.Now().UTC().Truncate(time.Minute).Add(-time.Minute)
 	querytest.SeedSpanRollup(t, db, at, "acme", "api", "", 100, 90, 20)
 	querytest.SeedSpanRollup(t, db, at.Add(-time.Minute), "globex", "api", "", 1000, 0, 200)

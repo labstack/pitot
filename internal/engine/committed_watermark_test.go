@@ -69,7 +69,7 @@ func TestCommittedWatermarkPublishesOnlySuccessfulRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	commitWatermarkSpan(t, repo, "second")
-	if _, err := d.DB.ExecContext(t.Context(), `ALTER TABLE span_rollup ADD COLUMN incompatible BOOLEAN`); err != nil {
+	if _, err := d.DB.ExecContext(t.Context(), `ALTER TABLE endpoint_rollup ADD COLUMN incompatible BOOLEAN`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := d.refreshServiceRollup(t.Context()); err == nil {
@@ -78,7 +78,7 @@ func TestCommittedWatermarkPublishesOnlySuccessfulRefresh(t *testing.T) {
 	if got := assertCommittedWatermarkParity(t, d); !got.Equal(before) {
 		t.Fatalf("failed refresh changed watermark: %v -> %v", before, got)
 	}
-	if _, err := d.DB.ExecContext(t.Context(), `ALTER TABLE span_rollup DROP COLUMN incompatible`); err != nil {
+	if _, err := d.DB.ExecContext(t.Context(), `ALTER TABLE endpoint_rollup DROP COLUMN incompatible`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := d.refreshServiceRollup(t.Context()); err != nil {
@@ -148,7 +148,7 @@ func TestCommittedWatermarkInitializesSkipToLatest(t *testing.T) {
 		t.Fatalf("skip horizon=%v want=%d", got, horizon)
 	}
 	var rows int
-	if err := d.DB.QueryRowContext(t.Context(), `SELECT count(*) FROM span_rollup`).Scan(&rows); err != nil || rows != 0 {
+	if err := d.DB.QueryRowContext(t.Context(), `SELECT count(*) FROM read_span_rollup`).Scan(&rows); err != nil || rows != 0 {
 		t.Fatalf("skip unexpectedly aggregated rows=%d: %v", rows, err)
 	}
 }
@@ -202,7 +202,7 @@ func TestCommittedWatermarkConcurrentReadersAndRefreshes(t *testing.T) {
 func commitWatermarkSpan(t *testing.T, repo *telemetrystore.Repository, id string) {
 	t.Helper()
 	at := time.Now().UTC().Truncate(time.Minute).Add(-time.Hour)
-	if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: id, Spans: []telemetry.Span{{Namespace: "ns", ServiceName: "svc", TraceID: id, SpanID: id, StartUnixNanos: at.UnixNano(), EndUnixNanos: at.Add(time.Millisecond).UnixNano(), DurationMS: 1}}}); err != nil {
+	if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: id, Spans: []telemetry.Span{{Namespace: "ns", ServiceName: "svc", TraceID: id, SpanID: id, StartUnixNanos: at.UnixNano(), EndUnixNanos: at.Add(time.Millisecond).UnixNano(), DurationMS: 1, Attributes: map[string]any{"http.route": "/route"}}}}); err != nil {
 		t.Fatal(err)
 	}
 }

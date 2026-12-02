@@ -7,10 +7,8 @@ import (
 	"time"
 
 	"github.com/labstack/pitot/internal/annotations"
-	"github.com/labstack/pitot/internal/config"
 	"github.com/labstack/pitot/internal/engine"
 	"github.com/labstack/pitot/internal/engine/querytest"
-	telemetrystore "github.com/labstack/pitot/internal/telemetry/store"
 )
 
 func TestServiceDetectorsWeightMinutesBySpanCount(t *testing.T) {
@@ -22,6 +20,7 @@ func TestServiceDetectorsWeightMinutesBySpanCount(t *testing.T) {
 	if err := engine.CreateCacheTables(db); err != nil {
 		t.Fatal(err)
 	}
+	querytest.CreateSummaryFixtures(t, db)
 	start := time.Date(2026, 10, 1, 12, 15, 0, 0, time.UTC)
 	end := start.Add(15 * time.Minute)
 	for bucket := 0; bucket < 6; bucket++ {
@@ -74,15 +73,12 @@ func TestServiceDetectorsWeightMinutesBySpanCount(t *testing.T) {
 }
 func TestDetectorsStopBeforeTheServiceWatermarkMinute(t *testing.T) {
 	e := newDetectorEngine(t)
-	db := e.DB
+
 	base := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 	for i, rate := range []float64{0, .5, 1} {
-		querytest.SeedSpanRollup(t, db, base.Add(time.Duration(i)*5*time.Minute), "prod", "api", "", 100, int(100*rate), 10)
+		querytest.CommitSpans(t, e.repo, base.Add(time.Duration(i)*5*time.Minute), "prod", "api", "", 100, int(100*rate), 10)
 	}
-	watermark := base.Add(10*time.Minute + 30*time.Second).UnixNano()
-	if _, err := db.Exec(`INSERT INTO rollup_state VALUES ('service_rollup_v3',?,now())`, watermark); err != nil {
-		t.Fatal(err)
-	}
+	e.completed = base.Add(10*time.Minute + 30*time.Second)
 	cfg := DefaultDetectorConfig()
 	cfg.LookbackWindow = 5 * time.Minute
 	detector := NewDetector(e, cfg)
@@ -94,26 +90,14 @@ func TestDetectorsStopBeforeTheServiceWatermarkMinute(t *testing.T) {
 	if len(anomalies) != 1 || anomalies[0].Type != AnomalyErrorRateChange || anomalies[0].Current != 50 || anomalies[0].Baseline != 0 {
 		t.Fatalf("incomplete minute or wrong baseline: %#v", anomalies)
 	}
-	if _, err := db.Exec(`DELETE FROM rollup_state`); err != nil {
-		t.Fatal(err)
-	}
+	e.completed = time.Time{}
 	if result, err := detector.GenerateSnapshot(t.Context()); err != nil || len(result.Anomalies) != 0 {
 		t.Fatalf("unbuilt rollup graded: %#v, %v", result, err)
 	}
 }
 
 func TestDetectorPersistsEvaluatedWindowWhilePatternsRefresh(t *testing.T) {
-	cfg := config.Config{DataDir: t.TempDir(), DuckDBMemory: "256MB", DuckDBThreads: 2, DuckDBMaxConns: 2}
-	repo, err := telemetrystore.Open(cfg.TelemetryDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer repo.Close()
-	duck, err := engine.NewDuck(t.Context(), cfg, repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer duck.Close()
+	duck := newDetectorEngine(t)
 	end := time.Now().UTC().Truncate(time.Minute).Add(-2 * time.Hour)
 	start := end.Add(-15 * time.Minute)
 	for i := -3; i < 3; i++ {
@@ -121,10 +105,10 @@ func TestDetectorPersistsEvaluatedWindowWhilePatternsRefresh(t *testing.T) {
 		if i >= 0 {
 			rate = .5
 		}
-		querytest.SeedSpanRollup(t, duck.DB, start.Add(time.Duration(i)*5*time.Minute), "default", "api", "", 100, int(100*rate), 10)
+		querytest.CommitSpans(t, duck.repo, start.Add(time.Duration(i)*5*time.Minute), "default", "api", "", 100, int(100*rate), 10)
 	}
-	watermark := end.Add(30 * time.Second).UnixNano()
-	if _, err := duck.DB.Exec(`INSERT INTO rollup_state VALUES ('service_rollup_v3',?,now())`, watermark); err != nil {
+	duck.completed = end.Add(30 * time.Second)
+	if _, err := duck.RefreshReadCaches(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	detector := NewDetector(duck, DefaultDetectorConfig())
@@ -155,7 +139,7 @@ func TestDetectorPersistsEvaluatedWindowWhilePatternsRefresh(t *testing.T) {
 	}
 	// A recheck would see different values; an unchanged completed minute must
 	// retain the anomaly evaluation while rebuilding the live snapshot.
-	if _, err := duck.DB.Exec(`UPDATE span_rollup SET status='STATUS_CODE_ERROR' WHERE bucket >= ?`, start); err != nil {
+	if _, err := duck.DB.Exec(`UPDATE read_span_rollup SET status='STATUS_CODE_ERROR' WHERE bucket >= ?`, start); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -173,16 +157,12 @@ func TestDetectorPersistsEvaluatedWindowWhilePatternsRefresh(t *testing.T) {
 		t.Fatalf("stalled interval changed: %+v", after)
 	}
 	// Crossing only seconds in the same minute still skips anomaly evaluation.
-	if _, err := duck.DB.Exec(`UPDATE rollup_state SET last_ingested_unix_nano=? WHERE cache_key='service_rollup_v3'`, end.Add(59*time.Second).UnixNano()); err != nil {
-		t.Fatal(err)
-	}
+	duck.completed = end.Add(59 * time.Second)
 	detector.runCheck(t.Context())
 	if detector.LatestSnapshot().Anomalies[0] != a {
 		t.Fatal("incomplete minute triggered evaluation")
 	}
-	if _, err := duck.DB.Exec(`UPDATE rollup_state SET last_ingested_unix_nano=? WHERE cache_key='service_rollup_v3'`, end.Add(time.Minute).UnixNano()); err != nil {
-		t.Fatal(err)
-	}
+	duck.completed = end.Add(time.Minute)
 	detector.runCheck(t.Context())
 	if detector.LatestSnapshot() == previous || len(detector.annotationBatches) != 1 {
 		t.Fatal("advanced minute did not trigger evaluation")
@@ -199,8 +179,8 @@ func TestAnomalyScoresUseTheBaselineOfTheAffectedNamespace(t *testing.T) {
 		if i >= 0 {
 			errors, latency, count = 400, 100., 400
 		}
-		querytest.SeedSpanRollup(t, e.DB, at, "acme", "api", "", count, errors, latency)
-		querytest.SeedSpanRollup(t, e.DB, at, "globex", "api", "", 10000, 0, 10)
+		querytest.CommitSpans(t, e.repo, at, "acme", "api", "", count, errors, latency)
+		querytest.CommitSpans(t, e.repo, at, "globex", "api", "", 10000, 0, 10)
 	}
 	d := NewDetector(e, DefaultDetectorConfig())
 	found, err := d.detectAnomalies(t.Context(), start, end)

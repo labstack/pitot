@@ -26,7 +26,7 @@ import (
 // anomaly_log is not one of them: it holds detector output that nothing can
 // rebuild, so the drop keeps it. Its table is created once; any change to its
 // schema must be a separate, explicit migration step.
-const readCacheVersion = 21
+const readCacheVersion = 22
 
 const (
 	readCacheBatchLimit = 64
@@ -52,7 +52,16 @@ func CreateCacheTables(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	if version != readCacheVersion {
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS rollup_schema_version (version INTEGER)`); err != nil {
+		return err
+	}
+	var rollupVersion int
+	if err := tx.QueryRow(`SELECT coalesce(max(version),0) FROM rollup_schema_version`).Scan(&rollupVersion); err != nil {
+		return err
+	}
+	if version != readCacheVersion || rollupVersion != rollup_schema_version {
+		// Enumerate physical tables first. Older caches used the public rollup
+		// names as tables. After their removal those names can only be views.
 		rows, err := tx.Query(`SELECT table_name FROM duckdb_tables() WHERE database_name=current_database() AND schema_name='main' AND NOT temporary AND table_name NOT IN ('read_cache_version','anomaly_log')`)
 		if err != nil {
 			return err
@@ -75,6 +84,17 @@ func CreateCacheTables(db *sql.DB) error {
 			if _, err := tx.Exec(`DROP TABLE "` + strings.ReplaceAll(name, `"`, `""`) + `"`); err != nil {
 				return err
 			}
+		}
+		for _, name := range additiveRollups {
+			if _, err := tx.Exec("DROP VIEW IF EXISTS " + name); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(`CREATE TABLE rollup_schema_version (version INTEGER)`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO rollup_schema_version VALUES (?)`, rollup_schema_version); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(`DELETE FROM read_cache_version`); err != nil {
 			return err
@@ -99,26 +119,6 @@ func CreateCacheTables(db *sql.DB) error {
 		createTraceExemplarsTable,
 	} {
 		if _, err := tx.Exec(stmt); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS rollup_schema_version (version INTEGER)`); err != nil {
-		return err
-	}
-	var rollupVersion int
-	if err := tx.QueryRow(`SELECT coalesce(max(version),0) FROM rollup_schema_version`).Scan(&rollupVersion); err != nil {
-		return err
-	}
-	if rollupVersion != rollup_schema_version {
-		for _, stmt := range []string{`DROP TABLE service_rollup`, `DROP TABLE span_rollup`, `DROP TABLE log_rollup`, `DROP TABLE endpoint_rollup`, `DROP TABLE edge_rollup`, `DROP TABLE receiver_rollup`, `DROP TABLE resource_rollup`, `DROP TABLE receiver_entity_rollup`, createEdgeRollupTable, createServiceRollupTable, createSpanRollupTable, createLogRollupTable, createEndpointRollupTable, createReceiverRollupTable, createResourceRollupTable, createReceiverEntityRollupTable,
-			`DELETE FROM rollup_state WHERE cache_key = '` + serviceRollupStateKey + `'`,
-			`DELETE FROM rollup_state WHERE cache_key IN ('` + edgeRollupStateKey + `','` + edgeRollupSubCursorKey + `','` + edgeRollupSubWindowKey + `')`,
-			`DELETE FROM rollup_schema_version`} {
-			if _, err := tx.Exec(stmt); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec(`INSERT INTO rollup_schema_version VALUES (?)`, rollup_schema_version); err != nil {
 			return err
 		}
 	}
@@ -413,46 +413,34 @@ func (d *Duck) cacheBatches(ctx context.Context, batches []telemetry.BatchMetada
 		return err
 	}
 	if len(stale) > 0 {
-		for _, table := range []string{"read_resource_inventory", "read_resource_seconds", "read_metric_names", "read_trace_exemplars", "read_batches"} {
+		for _, table := range []string{"read_service_rollup", "read_resource_rollup", "read_span_rollup", "read_log_rollup", "read_resource_inventory", "read_resource_seconds", "read_metric_names", "read_trace_exemplars", "read_batches"} {
 			if err := exec("DELETE FROM " + table + " WHERE batch_id IN (" + idsSQL(stale) + ")"); err != nil {
 				return 0, err
 			}
 		}
 	}
 	// Each aggregation scans only the pass's new files.
-	source := func(signal string) string {
-		var selected []telemetry.BatchMetadata
-		for _, b := range batches {
-			_, count := batchTime(b, signal)
-			if count == 0 {
-				continue
-			}
-			selected = append(selected, b)
-		}
-		if len(selected) == 0 {
-			return ""
-		}
-		// One Parquet scan binds the pass's files. The virtual filename column
-		// identifies each contribution without a separate UNION branch per file.
-		physical := strings.Replace(d.physicalSource(signal, selected), "SELECT ", "SELECT filename AS __pitot_filename,", 1)
-		return strings.Replace(cleanSource(signal, physical), "SELECT\n", "SELECT "+d.batchIDColumn(signal, "__pitot_filename")+" AS batch_id,\n", 1)
-	}
 	sources := make(map[string]string, len(telemetry.Signals))
 	for _, s := range telemetry.Signals {
-		rows := source(s.Name)
+		rows := d.batchSource(s.Name, batches)
 		sources[s.Name] = rows
 		if rows != "" {
 			clock := s.Clock()
+			if s.Name != "metrics" {
+				if err := exec("INSERT INTO read_resource_rollup " + resourcePartial(s.Name, clock, rows)); err != nil {
+					return 0, err
+				}
+			}
 			// Materialize only this pass's resource-seconds once. Inventory can
 			// fold their exact extrema without decoding every raw point again.
 			// The temporary table avoids scanning retained cache contributions.
-			if err := exec(`CREATE OR REPLACE TEMP TABLE cache_new_resource_seconds AS SELECT batch_id,` + sqlLiteral(s.Name) + ` AS signal,namespace,service,resource,date_trunc('second',` + clock + `::TIMESTAMP_NS) AS bucket,min(` + clock + `) AS first_seen,max(` + clock + `) AS last_seen FROM (` + rows + `) GROUP BY ALL`); err != nil {
+			if err := exec(`CREATE OR REPLACE TEMP TABLE cache_new_resource_seconds AS SELECT batch_id,` + sqlLiteral(s.Name) + ` AS signal,namespace,service,resource,date_trunc('second',` + clock + `::TIMESTAMP_NS) AS bucket,min(` + clock + `) AS first_seen,max(` + clock + `) AS last_seen FROM (` + rows + `) GROUP BY batch_id,namespace,service,resource,bucket`); err != nil {
 				return 0, err
 			}
 			if err := exec(`INSERT INTO read_resource_seconds SELECT * FROM cache_new_resource_seconds`); err != nil {
 				return 0, err
 			}
-			if err := exec(`INSERT INTO read_resource_inventory SELECT batch_id,signal,namespace,service,resource,min(first_seen),max(last_seen) FROM cache_new_resource_seconds GROUP BY ALL`); err != nil {
+			if err := exec(`INSERT INTO read_resource_inventory SELECT batch_id,signal,namespace,service,resource,min(first_seen),max(last_seen) FROM cache_new_resource_seconds GROUP BY batch_id,signal,namespace,service,resource`); err != nil {
 				return 0, err
 			}
 			if err := exec(`DROP TABLE cache_new_resource_seconds`); err != nil {
@@ -482,6 +470,9 @@ func (d *Duck) cacheBatches(ctx context.Context, batches []telemetry.BatchMetada
 		}
 	}
 	if len(batches) > 0 {
+		if err := insertBatchSummaries(sources, exec); err != nil {
+			return 0, err
+		}
 		var values []string
 		for _, b := range batches {
 			values = append(values, "("+sqlLiteral(b.ID)+")")
@@ -495,8 +486,21 @@ func (d *Duck) cacheBatches(ctx context.Context, batches []telemetry.BatchMetada
 	}
 	return written, nil
 }
+
+// The catalog uses the int64 endpoints as open bounds. DuckDB reserves
+// those values, so spell infinity explicitly when constructing SQL.
+func timestampNSLiteral(t time.Time) string {
+	switch {
+	case t.Equal(allTime.End):
+		return "'infinity'::TIMESTAMP_NS"
+	case t.Equal(allTime.Start):
+		return "'-infinity'::TIMESTAMP_NS"
+	default:
+		return "make_timestamp_ns(" + fmt.Sprint(t.UnixNano()) + ")"
+	}
+}
 func timeLiteral(t time.Time) string {
-	return "make_timestamp_ns(" + fmt.Sprint(t.UnixNano()) + ")::TIMESTAMPTZ_NS"
+	return timestampNSLiteral(t) + "::TIMESTAMPTZ_NS"
 }
 func windowPredicate(column string, w queryrows.Window) string {
 	return column + ">=" + timeLiteral(w.Start) + " AND " + column + "<" + timeLiteral(w.End)
@@ -513,10 +517,24 @@ func scopePredicate(w queryrows.Window) string {
 	}
 	return scope
 }
-func (d *Duck) aggregateSources(ctx context.Context, db snapshotSQL, batches []telemetry.BatchMetadata, w queryrows.Window, inventory, traces bool, sources map[string]string) error {
+func (d *Duck) aggregateSources(ctx context.Context, db snapshotSQL, batches []telemetry.BatchMetadata, w queryrows.Window, inventory, traces bool, compiled compiledSnapshot, sources map[string]string) error {
 	markers, err := batchMarkers(ctx, db)
 	if err != nil {
 		return err
+	}
+	if usesAdditive(compiled) {
+		columns, scoped := queryrows.ReadWindowColumns(ctx)
+		now := time.Now()
+		for _, name := range additiveRollups {
+			if _, used := compiled.names[name]; !used {
+				continue
+			}
+			window := allTime
+			if w != allTime && (!scoped || windowBoundsColumn(columns, name, "bucket")) {
+				window = rollupMinuteWindow(w)
+			}
+			sources[name] = d.additiveSource(name, batches, markers, window, now)
+		}
 	}
 	if inventory {
 		window, ok := queryrows.ReadInventoryWindow(ctx)
@@ -651,6 +669,12 @@ func (d *Duck) transferBatchCacheLocked(ctx context.Context, output string, inpu
 		return nil
 	}
 	where := " WHERE batch_id IN (" + idsSQL(inputs) + ")"
+	for _, name := range additiveRollups {
+		merged := mergeRollup(name, "SELECT * FROM read_"+name+where)
+		if _, err := tx.ExecContext(ctx, "INSERT INTO read_"+name+" SELECT "+sqlLiteral(output)+",* FROM ("+merged+") folded"); err != nil {
+			return err
+		}
+	}
 	for _, stmt := range []string{
 		`INSERT INTO read_resource_inventory SELECT ` + sqlLiteral(output) + `,signal,namespace,service,resource,min(first_seen),max(last_seen) FROM read_resource_inventory` + where + ` GROUP BY signal,namespace,service,resource`,
 		`INSERT INTO read_resource_seconds SELECT ` + sqlLiteral(output) + `,signal,namespace,service,resource,bucket,min(first_seen),max(last_seen) FROM read_resource_seconds` + where + ` GROUP BY signal,namespace,service,resource,bucket`,
@@ -658,7 +682,6 @@ func (d *Duck) transferBatchCacheLocked(ctx context.Context, output string, inpu
 		// The inputs' rows hold every span the output's partitions keep, so
 		// ranking their union again derives the output's rows exactly.
 		`CREATE OR REPLACE TEMP TABLE cache_transfer_exemplar_spans AS SELECT row_number() OVER () AS id,` + sqlLiteral(output) + ` AS batch_id,namespace,service,minute,trace_id,start_unix_nano,duration,has_error FROM read_trace_exemplars` + where,
-		`INSERT INTO read_batches(batch_id) VALUES (` + sqlLiteral(output) + `)`,
 	} {
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
 			return err
@@ -668,6 +691,9 @@ func (d *Duck) transferBatchCacheLocked(ctx context.Context, output string, inpu
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DROP TABLE cache_transfer_exemplar_spans`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO read_batches(batch_id) VALUES (?)", output); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -202,6 +202,9 @@ func TestFragmentNamedToolsMCPSeededGoldens(t *testing.T) {
 		}
 		for i := range f.Results {
 			f.Results[i].ElapsedMS = 0
+			if f.Results[i].FreshToMS != 0 {
+				f.Results[i].FreshToMS = now.UnixMilli()
+			}
 		}
 		if f.Trace != nil {
 			f.Trace.Provenance.Generated = now

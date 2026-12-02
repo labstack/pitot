@@ -68,7 +68,7 @@ func TestStartupMaintenanceProgressesBeforeInitialRollup(t *testing.T) {
 			}
 			assertInventoryOracle(t, d, window, 3)
 			var rolled int
-			if err := d.DB.QueryRowContext(t.Context(), `SELECT coalesce(sum(spans),0) FROM span_rollup`).Scan(&rolled); err != nil || rolled != 9 {
+			if err := d.QueryRowScan(t.Context(), []any{&rolled}, `SELECT coalesce(sum(spans),0) FROM span_rollup`); err != nil || rolled != 9 {
 				t.Fatalf("retained rollup spans=%d want9: %v", rolled, err)
 			}
 			stop()

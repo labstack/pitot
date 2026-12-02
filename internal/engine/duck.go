@@ -24,7 +24,6 @@ import (
 	"github.com/labstack/pitot/internal/metrics"
 	"github.com/labstack/pitot/internal/queryrows"
 	"github.com/labstack/pitot/internal/readpressure"
-	"github.com/labstack/pitot/internal/rollupsql"
 	"github.com/labstack/pitot/internal/telemetry"
 	telemetrystore "github.com/labstack/pitot/internal/telemetry/store"
 )
@@ -272,7 +271,7 @@ const (
 	// Rollup progress keys in rollup_state. readCacheVersion drops that table
 	// with the rollups, so a version change also restarts their backfill; the
 	// keys need no version of their own.
-	rollup_schema_version         = 6
+	rollup_schema_version         = 7
 	serviceRollupStateKey         = "service_rollup_v3"
 	edgeRollupStateKey            = "edge_rollup_v2"
 	edgeRollupSubCursorKey        = "edge_rollup_v2_substart"
@@ -1169,7 +1168,9 @@ func (d *Duck) pruneRollupCache(ctx context.Context) error {
 	}
 	where := strings.Join(predicates, " OR ")
 	var errs []error
-	for _, table := range []string{"service_rollup", "span_rollup", "log_rollup", "endpoint_rollup", "receiver_rollup", "resource_rollup", "receiver_entity_rollup", "edge_rollup"} {
+	// Additive partials stay complete for the lifetime of their batch marker.
+	// Their read predicates enforce the current retention and skew bounds.
+	for _, table := range []string{"endpoint_rollup", "receiver_rollup", "receiver_entity_rollup", "edge_rollup"} {
 		if _, err := d.writer().ExecContext(ctx, "DELETE FROM "+table+" WHERE "+where, args...); err != nil {
 			errs = append(errs, fmt.Errorf("prune %s: %w", table, err))
 		}
@@ -1355,42 +1356,15 @@ func (d *Duck) refreshServiceRollup(ctx context.Context) (affected int64, err er
 	d.servicePending = windowEnd < horizon
 	newWatermark := windowEnd
 
-	args := []any{windowStart, windowEnd, windowStart, windowEnd, windowStart, windowEnd}
-	if _, err := tx.ExecContext(ctx, createServicePassAffectedSQL, args...); err != nil {
+	if _, err := tx.ExecContext(ctx, createServicePassAffectedSQL, windowStart, windowEnd, windowStart, windowEnd); err != nil {
 		return 0, fmt.Errorf("service_rollup/affected: %w", err)
 	}
-	var lower, upper sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT epoch_ns(min(bucket)), epoch_ns(max(bucket) + INTERVAL 1 MINUTE) FROM service_pass_affected`).Scan(&lower, &upper); err != nil {
-		return 0, fmt.Errorf("service_rollup/bounds: %w", err)
-	}
-	var rows int64
-	// An empty ingestion window still advances its watermark, but cannot
-	// delete or insert any buckets. Keep exact signed nanoseconds in Go.
-	if lower.Valid && upper.Valid {
-		lo, hi := time.Unix(0, lower.Int64).UTC(), time.Unix(0, upper.Int64).UTC()
-		// Every recomputation below reads this event interval. Avoid repeatedly
-		// preparing unrelated retained files after affected-key discovery, while
-		// keeping the original captured catalog and complete affected buckets.
-		window := queryrows.Window{Start: lo, End: hi}
-		if _, err := d.bindRollupSnapshotFiles(ctx, tx, captured, &window); err != nil {
-			return 0, fmt.Errorf("service_rollup/affected_snapshot: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx, serviceRollupDeleteSQL, lo, hi); err != nil {
-			return 0, fmt.Errorf("service_rollup/delete: %w", err)
-		}
-		for _, table := range []string{"span_rollup", "log_rollup", "endpoint_rollup", "receiver_rollup", "resource_rollup", "receiver_entity_rollup"} {
-			if _, err := tx.ExecContext(ctx, strings.ReplaceAll(serviceRollupDeleteSQL, "service_rollup", table), lo, hi); err != nil {
-				return 0, fmt.Errorf("%s/delete: %w", table, err)
-			}
-		}
-		res, err := insertDashboardRollups(ctx, tx, lo, hi)
-		if err != nil {
-			return 0, fmt.Errorf("service_rollup/insert: %w", err)
-		}
-		rows, err = res.RowsAffected()
-		if err != nil {
-			slog.Warn("service rollup rows affected unavailable", "err", err)
-		}
+	rows, err := refreshDashboardRollups(ctx, tx, func(w queryrows.Window) error {
+		_, err := d.bindRollupSnapshotFiles(ctx, tx, captured, &w)
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("service_rollup/reaggregate: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DROP TABLE service_pass_affected`); err != nil {
 		return 0, fmt.Errorf("service_rollup/drop_affected: %w", err)
@@ -1814,68 +1788,15 @@ SET last_ingested_unix_nano = excluded.last_ingested_unix_nano,
 	return err
 }
 
-const createServicePassAffectedSQL = `
+var createServicePassAffectedSQL = `
 CREATE OR REPLACE TEMP TABLE service_pass_affected AS
-  SELECT DISTINCT namespace, date_trunc('minute', start_time::TIMESTAMP_NS) AS bucket, service
-  FROM spans
-  WHERE ingested_unix_nano > ?
-    AND ingested_unix_nano <= ?
-    AND start_time IS NOT NULL
-    AND service IS NOT NULL
-  UNION
-  SELECT DISTINCT namespace, date_trunc('minute', time::TIMESTAMP_NS) AS bucket, service
-  FROM logs
-  WHERE ingested_unix_nano > ?
-    AND ingested_unix_nano <= ?
-    AND time IS NOT NULL
-    AND service IS NOT NULL
-  UNION
-  SELECT DISTINCT namespace, date_trunc('minute', time::TIMESTAMP_NS) AS bucket, service
-  FROM metrics
-  WHERE ingested_unix_nano > ?
-    AND ingested_unix_nano <= ?
-    AND time IS NOT NULL
-    AND service IS NOT NULL;`
-
-const serviceRollupDeleteSQL = `
-DELETE FROM service_rollup
-WHERE bucket >= ?::TIMESTAMP_NS
-  AND bucket < ?::TIMESTAMP_NS
-  AND EXISTS (
-    SELECT 1 FROM service_pass_affected a
-    WHERE a.namespace = service_rollup.namespace
-      AND a.bucket = service_rollup.bucket
-      AND a.service = service_rollup.service
-);`
-
-// Build the canonical span and log summaries once per affected key. The public
-// service counts join only those summaries, including zeroes for metric-only keys.
-func insertSpanAndLogRollups(ctx context.Context, tx rollupSQL, lo, hi time.Time) error {
-	return forAffectedKeys(ctx, tx, serviceRollupAffectedKeysSQL, nil,
-		`struct_pack(namespace := s.namespace, bucket := date_trunc('minute', s.start_time::TIMESTAMP_NS), service := s.service)`,
-		serviceRollupAffectedKeyExpr, func(keys string, args []any) error {
-			bounds := append(args, lo, hi)
-			if _, err := tx.ExecContext(ctx, spanRollupInsertSQL(keys), bounds...); err != nil {
-				return err
-			}
-			logKeys := strings.NewReplacer("s.", "l.", "start_time", "time").Replace(keys)
-			_, err := tx.ExecContext(ctx, logRollupInsertSQL(logKeys), bounds...)
-			return err
-		})
-}
-
-const serviceRollupCountsSQL = `INSERT INTO service_rollup
- WITH affected AS (SELECT * FROM service_pass_affected WHERE service<>'' AND bucket >= $1::TIMESTAMP_NS AND bucket < $2::TIMESTAMP_NS),
- span_counts AS (
- SELECT namespace,bucket,service,sum(spans) spans,sum(spans) FILTER (WHERE ` + rollupsql.Served + `) served_spans,
- ` + rollupsql.ErrorSpans + ` error_spans FROM span_rollup SEMI JOIN affected USING(namespace,bucket,service)
- WHERE bucket >= $1::TIMESTAMP_NS AND bucket < $2::TIMESTAMP_NS GROUP BY ALL
- ), log_counts AS (
- SELECT namespace,bucket,service,sum(logs) log_count FROM log_rollup SEMI JOIN affected USING(namespace,bucket,service)
- WHERE bucket >= $1::TIMESTAMP_NS AND bucket < $2::TIMESTAMP_NS GROUP BY ALL
- )
- SELECT namespace,bucket,service,coalesce(spans,0),coalesce(served_spans,0),coalesce(error_spans,0),coalesce(log_count,0)
- FROM affected LEFT JOIN span_counts USING(namespace,bucket,service) LEFT JOIN log_counts USING(namespace,bucket,service)`
+  SELECT DISTINCT namespace, ` + minuteBucketSQL("start_time") + ` AS bucket, service,'endpoint' family
+  FROM spans WHERE ingested_unix_nano > ? AND ingested_unix_nano <= ?
+  AND _a_http_route<>'' AND start_time IS NOT NULL AND namespace IS NOT NULL AND service IS NOT NULL
+  UNION ALL
+  SELECT DISTINCT namespace,` + minuteBucketSQL("time") + ` bucket,service,'receiver' family
+  FROM metrics WHERE ingested_unix_nano > ? AND ingested_unix_nano <= ?
+  AND name IN (` + receiverNames + `) AND time IS NOT NULL AND namespace IS NOT NULL AND service IS NOT NULL`
 
 // rollupSQL is a rollup pass's transaction, or a test's database.
 type rollupSQL interface {
@@ -1937,28 +1858,8 @@ func forAffectedKeys(ctx context.Context, tx rollupSQL, query string, queryArgs 
 	return nil
 }
 
-// serviceRollupAffectedKeysSQL lists the distinct affected service-minutes, and
-// serviceRollupAffectedKeyExpr is the constant each scan probes against. Both
-// are shared by the span, log and metric aggregates so every signal is filtered
-// to the same keys.
-const serviceRollupAffectedKeysSQL = `SELECT DISTINCT namespace, epoch_ns(bucket), service FROM service_pass_affected
- WHERE namespace IS NOT NULL AND bucket IS NOT NULL AND service IS NOT NULL`
-
+const serviceRollupAffectedKeysSQL = `SELECT namespace,epoch_ns(bucket),service FROM service_pass_affected WHERE family=? ORDER BY bucket,namespace,service`
 const serviceRollupAffectedKeyExpr = `struct_pack(namespace := ?::VARCHAR, bucket := make_timestamp_ns(?::BIGINT), service := ?::VARCHAR)`
-
-// Aggregate after probing the constant affected-key list, never by hashing raw
-// spans into a join against service_pass_affected. The histogram is O(buckets).
-func spanRollupInsertSQL(keys string) string {
-	return `INSERT INTO span_rollup
- SELECT s.namespace, date_trunc('minute', s.start_time::TIMESTAMP_NS), s.service,
-   coalesce(s.kind, ''), coalesce(s.status, ''), count(*),
-   sum(s.duration_ms), min(s.duration_ms), max(s.duration_ms),
-   histogram(` + rollupsql.Bin("s.duration_ms") + `)
- FROM spans s WHERE ` + keys + `
-   AND s.start_time >= ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
-   AND s.start_time < ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
- GROUP BY s.namespace, date_trunc('minute', s.start_time::TIMESTAMP_NS), s.service, coalesce(s.kind, ''), coalesce(s.status, '')`
-}
 
 // edgeArrivalGap bounds recent-arrival repair behind the completed ingest
 // watermark. Older relationships are not guaranteed to be repaired.
@@ -2377,12 +2278,16 @@ func (d *Duck) retirementWaiting(pin telemetry.SnapshotPin) bool {
 var allTime = queryrows.Window{Start: time.Unix(0, math.MinInt64).UTC(), End: time.Unix(0, math.MaxInt64).UTC()}
 
 // unboundTelemetry is a cheap filter before parsing a statement that carries
-// no read window: only text naming resource_inventory can reference it, and
-// only text naming a signal can need binding to the captured catalog.
+// no read window. Signal and additive summary reads both need the catalog.
 func (d *Duck) unboundTelemetry(query string) bool {
 	lower := strings.ToLower(query)
 	if strings.Contains(lower, "resource_inventory") {
 		return true
+	}
+	for _, name := range additiveRollups {
+		if strings.Contains(lower, name) {
+			return d.repository != nil && d.repository.Parquet != nil
+		}
 	}
 	for _, s := range telemetry.Signals {
 		if strings.Contains(lower, s.Name) {
@@ -2449,13 +2354,8 @@ func (d *Duck) QueryContext(ctx context.Context, query string, args ...any) (que
 		if compileErr != nil {
 			return nil, compileErr
 		}
-		for _, s := range telemetry.Signals {
-			_, raw := compiled.names["telemetry."+s.Name]
-			_, clean := compiled.names[s.Name]
-			if raw || clean {
-				window, windowed = allTime, true
-				break
-			}
+		if len(compiled.names) > 0 {
+			window, windowed = allTime, true
 		}
 	}
 	if windowed {
@@ -2644,9 +2544,9 @@ func (d *Duck) PublishParquet(ctx context.Context, publish func(context.Context)
 
 // ---- Queries for API ----
 
-// RollupWatermark is the committed ingest horizon shared by service_rollup and
-// span_rollup. This standalone preflight precedes the panel's data snapshot;
-// snapshot-bound coverage checks read persisted state in their own transaction.
+// RollupWatermark reports the analytical endpoint/receiver ingest horizon.
+// Panels use it for preflight. Snapshot-bound coverage reads persisted state
+// in the query transaction.
 func (d *Duck) RollupWatermark(ctx context.Context) (time.Time, error) {
 	if err := ctx.Err(); err != nil {
 		return time.Time{}, err
@@ -2659,16 +2559,17 @@ func (d *Duck) RollupWatermark(ctx context.Context) (time.Time, error) {
 }
 
 // CompletedServiceRollupMinute is the exclusive end of detector input. The
-// minute containing the ingest watermark may still be incomplete.
+// additive summaries include all published files, even before either worker runs.
+// Stop at the publication horizon so an in-flight earlier ingest stays incomplete.
 func (d *Duck) CompletedServiceRollupMinute(ctx context.Context) (time.Time, error) {
-	var stamp int64
-	if err := d.QueryRowScan(ctx, []any{&stamp}, `SELECT coalesce((SELECT last_ingested_unix_nano FROM rollup_state WHERE cache_key=?),0)`, serviceRollupStateKey); err != nil {
+	if err := ctx.Err(); err != nil {
 		return time.Time{}, err
 	}
-	if stamp == 0 {
+	horizon, published, _ := d.publicationBounds()
+	if published == 0 {
 		return time.Time{}, nil
 	}
-	return time.Unix(0, stamp).UTC().Truncate(time.Minute), nil
+	return time.Unix(0, horizon).UTC().Truncate(time.Minute), nil
 }
 
 // WithReadTransaction keeps derived annotation rows and completeness flags in

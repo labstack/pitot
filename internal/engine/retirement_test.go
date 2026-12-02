@@ -140,7 +140,7 @@ func TestRollupsDoNotCountRetiredInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	var spans int64
-	if err := d.DB.QueryRow(`SELECT sum(spans) FROM service_rollup WHERE service='svc'`).Scan(&spans); err != nil || spans != inputs {
+	if err := d.QueryRowScan(t.Context(), []any{&spans}, `SELECT sum(spans) FROM service_rollup WHERE service='svc'`); err != nil || spans != inputs {
 		t.Fatalf("service rollup spans = %d, want %d: %v", spans, inputs, err)
 	}
 	if _, err := d.refreshEdgeRollup(t.Context()); err != nil {

@@ -34,14 +34,12 @@ func BenchmarkResourceMinuteSummary(b *testing.B) {
 					b.Fatal(err)
 				}
 			}
-			lo := time.Unix(1699999980, 0).UTC()
-			hi := lo.Add(time.Minute)
 			b.ResetTimer()
 			for b.Loop() {
-				if _, err := db.Exec("DELETE FROM resource_rollup"); err != nil {
+				if _, err := db.Exec("DELETE FROM read_resource_rollup"); err != nil {
 					b.Fatal(err)
 				}
-				if _, err := db.Exec(resourceRollupInsertSQL("metrics", "time", "true"), lo, hi); err != nil {
+				if _, err := db.Exec("INSERT INTO read_resource_rollup " + resourcePartial("metrics", "time", "SELECT 'batch' batch_id,* FROM metrics")); err != nil {
 					b.Fatal(err)
 				}
 			}

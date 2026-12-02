@@ -61,7 +61,7 @@ func TestAffectedKeysYieldsEveryChunk(t *testing.T) {
 
 func TestBackgroundLanesAdmitIndependentWriters(t *testing.T) {
 	d, repo := newBatchCacheTest(t)
-	commitCurrentBatches(t, repo, "input", 1, time.Now().Add(-time.Minute))
+	commitWatermarkSpan(t, repo, "input")
 	checkBlocked := func(t *testing.T, refresh func(context.Context) (int64, error)) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
@@ -142,9 +142,9 @@ func TestCacheTransferCommitsDuringServiceRollup(t *testing.T) {
 	const inputs = 8
 	// Force a second affected-key chunk so the service pass yields with its
 	// first chunk written and the transaction still open on the first connection.
-	logs := make([]telemetry.Log, affectedKeyChunkSize+1)
-	for i := range logs {
-		logs[i] = telemetry.Log{ServiceName: fmt.Sprintf("service-%d", i), TimeUnixNanos: at, IngestedAt: at}
+	points := make([]telemetry.Metric, affectedKeyChunkSize+1)
+	for i := range points {
+		points[i] = telemetry.Metric{Name: "system.memory.usage", Type: "gauge", ServiceName: fmt.Sprintf("service-%d", i), TimeUnixNanos: at, IngestedAt: at}
 	}
 	// All inputs belong to the same compaction hour.
 	for i := range inputs {
@@ -153,7 +153,7 @@ func TestCacheTransferCommitsDuringServiceRollup(t *testing.T) {
 			TraceID: id, SpanID: id, ServiceName: "api", StartUnixNanos: at, EndUnixNanos: at + 1, IngestedAt: at,
 		}}}
 		if i == 0 {
-			batch.Logs = logs
+			batch.Metrics = points
 		}
 		if err := commitRestoredFixture(repo, t.Context(), batch); err != nil {
 			t.Fatal(err)
@@ -216,9 +216,9 @@ func TestCacheTransferCommitsDuringServiceRollup(t *testing.T) {
 	if ok, _, failures, err := d.CheckpointHealth(); ok.IsZero() || failures != 0 || err != nil {
 		t.Fatalf("checkpoint last success=%v failures=%d: %v", ok, failures, err)
 	}
-	var spans, logCount, exemplars, owners, cached int
-	if err := d.DB.QueryRowContext(ctx, `SELECT sum(spans),sum(log_count) FROM service_rollup`).Scan(&spans, &logCount); err != nil || spans != inputs || logCount != len(logs) {
-		t.Fatalf("committed rollup spans=%d logs=%d: %v", spans, logCount, err)
+	var spans, metricOnly, exemplars, owners, cached int
+	if err := d.QueryRowScan(ctx, []any{&spans, &metricOnly}, `SELECT sum(spans),count(*) FILTER(WHERE spans=0) FROM service_rollup`); err != nil || spans != inputs || metricOnly != len(points) {
+		t.Fatalf("committed rollup spans=%d metric-only=%d: %v", spans, metricOnly, err)
 	}
 	if err := d.DB.QueryRowContext(ctx, exemplarOwnersQuery).Scan(&exemplars, &owners, &cached); err != nil || exemplars != inputs || owners != 1 || cached != 1 {
 		t.Fatalf("committed cache exemplars=%d owners=%d markers=%d: %v", exemplars, owners, cached, err)

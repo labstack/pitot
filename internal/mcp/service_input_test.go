@@ -12,7 +12,6 @@ import (
 
 	"github.com/labstack/pitot/internal/config"
 	"github.com/labstack/pitot/internal/engine"
-	"github.com/labstack/pitot/internal/engine/querytest"
 	"github.com/labstack/pitot/internal/observability"
 	"github.com/labstack/pitot/internal/query"
 	"github.com/labstack/pitot/internal/telemetry"
@@ -50,7 +49,7 @@ func serviceInputFixture(t testing.TB) (*Server, *engine.Duck, *telemetrystore.R
 	if err := repo.Commit(t.Context(), batch); err != nil {
 		t.Fatal(err)
 	}
-	if err := querytest.RefreshSpanRollup(duck.DB); err != nil {
+	if _, err := duck.RefreshDashboardRollups(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	executor := query.NewExecutor(duck, 30)
@@ -401,9 +400,6 @@ func BenchmarkServiceInput(b *testing.B) {
 		batch.Spans = append(batch.Spans, telemetry.Span{Namespace: "shop", ServiceName: services[i%len(services)], TraceID: fmt.Sprint(i), SpanID: fmt.Sprint(i), Name: "orders process", Kind: "SPAN_KIND_CONSUMER", StartUnixNanos: n, EndUnixNanos: n + 1000000, DurationMS: 1, IngestedAt: n, Attributes: map[string]any{"messaging.system": "kafka"}})
 	}
 	if err := repo.Commit(b.Context(), batch); err != nil {
-		b.Fatal(err)
-	}
-	if _, err := duck.DB.Exec(`INSERT INTO service_rollup VALUES ('shop',?,'checkout',6,6,0,0)`, from.Add(time.Minute)); err != nil {
 		b.Fatal(err)
 	}
 	if _, err := duck.RefreshReadCaches(b.Context()); err != nil {
