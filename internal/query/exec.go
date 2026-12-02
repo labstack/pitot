@@ -83,16 +83,17 @@ type Result struct {
 }
 
 type Executor struct {
-	engine              Engine
-	sqlPanels           map[string]sqlPanelPlan
-	rollups             RollupReader
-	maxWindow           time.Duration
-	now                 func() time.Time
-	timeout             time.Duration
-	batchTimeout        time.Duration
-	parallel            int
-	admission           *readAdmission
-	interactiveRefusals atomic.Uint64
+	engine                 Engine
+	sqlPanels              map[string]sqlPanelPlan
+	rollups                RollupReader
+	maxWindow              time.Duration
+	now                    func() time.Time
+	timeout                time.Duration
+	batchTimeout           time.Duration
+	parallel               int
+	admission              *readAdmission
+	interactiveRefusals    atomic.Uint64
+	releaseAdmissionSource func()
 
 	memo    checkMemo
 	cache   resultCache
@@ -125,9 +126,12 @@ func NewExecutor(engine Engine, retentionDays int) *Executor {
 		slots, reserved, queue = config.QueryAdmission(pool.ReadConnections())
 	}
 	life, stop := context.WithCancel(context.Background())
-	return &Executor{engine: engine, maxWindow: maxWindow, now: time.Now, timeout: defaultPanelTimeout, batchTimeout: defaultBatchTimeout, parallel: 4,
-		admission: newReadAdmission(slots, reserved, queue), cache: newResultCache(), checks: map[[32]byte]*Checked{}, schemas: map[string]schemaEntry{},
+	e := &Executor{engine: engine, maxWindow: maxWindow, now: time.Now, timeout: defaultPanelTimeout, batchTimeout: defaultBatchTimeout, parallel: 4,
+		admission: newReadAdmission(slots, reserved, queue),
+		cache:     newResultCache(), checks: map[[32]byte]*Checked{}, schemas: map[string]schemaEntry{},
 		life: life, stop: stop, discoveries: make(chan struct{}, 2), discoverWait: time.Minute, discoverRun: 25 * time.Second}
+	e.releaseAdmissionSource = metrics.SetReadAdmissionSource(func() metrics.ReadAdmissionStats { return e.admission.snapshot() })
+	return e
 }
 
 // Close cancels the schema discoveries still running and waits for them to
@@ -137,6 +141,7 @@ func (e *Executor) Close() {
 	e.stop()
 	e.mu.Unlock()
 	e.running.Wait()
+	e.releaseAdmissionSource()
 }
 
 // Pressure reports queued reads or a fully occupied admission pool.
@@ -353,7 +358,15 @@ func (e *Executor) run(ctx context.Context, req RunRequest, emit func(int, Resul
 	if err != nil {
 		return Problems{{Path: "time", Message: err.Error()}}
 	}
-	vars, err := e.values(ctx, &d, checked, start, end, req.Vars)
+	dataPanels := 0
+	needed := map[string]bool{}
+	for _, p := range targets {
+		if len(invalid[p]) == 0 && p.Viz != "text" {
+			dataPanels++
+			checked.addPanelVariables(p.ID, needed)
+		}
+	}
+	vars, err := e.values(ctx, &d, checked, start, end, req.Vars, needed)
 	if err != nil {
 		return batchError(err)
 	}
@@ -389,7 +402,10 @@ func (e *Executor) run(ctx context.Context, req RunRequest, emit func(int, Resul
 	deferDiagnosis := e.admission.waiting() > 0
 	var group errgroup.Group
 	batch := newPanelBatchAdmission(e.admission, min(e.parallel, 2, validCount))
+	started := time.Now()
 	if err := batch.admit(ctx); err != nil {
+		waitSeconds := time.Since(started).Seconds()
+		missing := dataPanels
 		batch.close()
 		if errors.Is(err, errQueueFull) {
 			// An entirely cached/text refresh needs no execution ticket. Pin all
@@ -400,12 +416,11 @@ func (e *Executor) run(ctx context.Context, req RunRequest, emit func(int, Resul
 					continue
 				}
 				key, keyErr := e.buildPanelCacheKey(p, checked, t, now, vars, req.Widths[p.ID], compare)
-				if keyErr != nil {
-					return ErrBusy
-				}
-				lookups = append(lookups, panelCacheLookup{key: key, id: p.ID, fixedWindow: t.From != nil && t.To != nil})
+				lookups = append(lookups, panelCacheLookup{key: key, id: p.ID, uncacheable: keyErr != nil, fixedWindow: t.From != nil && t.To != nil})
 			}
-			if results, available, snapshotErr := e.availablePanels(caller, lookups, now); available {
+			results, unavailable, snapshotErr := e.availablePanels(caller, lookups, now)
+			missing = unavailable
+			if missing == 0 {
 				if snapshotErr != nil {
 					return snapshotErr
 				}
@@ -427,6 +442,9 @@ func (e *Executor) run(ctx context.Context, req RunRequest, emit func(int, Resul
 				}
 				return nil
 			}
+		}
+		for range missing {
+			metrics.RecordReadAdmission(metrics.ReadPanel, admissionOutcome(err), waitSeconds)
 		}
 		if errors.Is(err, errQueueFull) || errors.Is(err, context.DeadlineExceeded) {
 			return ErrBusy
@@ -470,16 +488,9 @@ func (e *Executor) run(ctx context.Context, req RunRequest, emit func(int, Resul
 					// The refresh already owns its lease; siblings wait locally.
 					admissionStarted := time.Now()
 					release, admissionErr := batch.acquire(run)
-					admissionStatus := "admitted"
-					switch {
-					case errors.Is(admissionErr, errQueueFull):
-						admissionStatus = "rejected"
-					case errors.Is(admissionErr, context.Canceled):
-						admissionStatus = "canceled"
-					case admissionErr != nil:
-						admissionStatus = "timeout"
-					}
-					metrics.RecordPanelAdmission(p.ID, admissionStatus, time.Since(admissionStarted).Seconds())
+					status := admissionOutcome(admissionErr)
+					wait := time.Since(admissionStarted).Seconds()
+					metrics.RecordPanelAdmission(p.ID, string(status), wait)
 					if admissionErr != nil {
 						return panelOutcome{}, 0, false, admissionErr
 					}
@@ -520,39 +531,10 @@ func (e *Executor) run(ctx context.Context, req RunRequest, emit func(int, Resul
 	return nil
 }
 
-func (e *Executor) acquireClass(ctx context.Context, class readClass) error {
-	if err := e.admission.acquire(ctx, class); err != nil {
-		return err
-	}
-	markStarted(ctx)
-	return nil
-}
-
 // InteractiveRefusals counts interactive requests refused before execution.
 func (e *Executor) InteractiveRefusals() uint64 { return e.interactiveRefusals.Load() }
 
 var errQueueFull = errors.New("panel queue is full")
-
-// admit takes a read slot for an exemplar or trace-detail run, which waits
-// in a reserved, priority lane, so a flood of them is turned away
-// as busy instead of holding the engine. The wait is bounded by the batch
-// deadline; a full queue or a wait that outlasts it is ErrBusy.
-func (e *Executor) admit(ctx context.Context) (release func(), err error) {
-	wait, cancel := context.WithTimeout(ctx, e.batchTimeout)
-	defer cancel()
-	err = e.acquireClass(wait, interactiveClass)
-	if errors.Is(err, errQueueFull) || errors.Is(err, context.DeadlineExceeded) {
-		e.interactiveRefusals.Add(1)
-	}
-	switch {
-	case err == nil:
-		return func() { e.admission.release(interactiveClass) }, nil
-	case ctx.Err() != nil:
-		return nil, ctx.Err()
-	default:
-		return nil, ErrBusy
-	}
-}
 
 // ErrBusy answers a request turned away before it started: every panel of a
 // batch, an exemplar or a trace-detail read refused at the queue bound or

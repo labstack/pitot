@@ -4,14 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/labstack/pitot/internal/config"
+	"github.com/labstack/pitot/internal/metrics"
 	"github.com/labstack/pitot/internal/observability"
 	"github.com/labstack/pitot/internal/queryrows"
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 type pooledEngine struct {
@@ -35,7 +39,7 @@ func TestPanelSlotsReserveTwoConnections(t *testing.T) {
 	e := NewExecutor(pooledEngine{pool: 8}, 30)
 	defer e.Close()
 	for range 5 {
-		if err := e.admission.acquire(t.Context(), panelClass); err != nil {
+		if err := e.admission.acquire(t.Context(), metrics.ReadPanel); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -56,7 +60,7 @@ func TestPanelsAreRefusedAtTheQueueBound(t *testing.T) {
 	e.admission = newReadAdmission(1, 0, 8)
 	e.admission.bounds[panelClass] = 1
 	e.admission.bounds[interactiveClass] = 1
-	if err := e.admission.acquire(t.Context(), panelClass); err != nil {
+	if err := e.admission.acquire(t.Context(), metrics.ReadPanel); err != nil {
 		t.Fatal(err)
 	}
 	queued := make(chan []Result, 1)
@@ -74,10 +78,15 @@ func TestPanelsAreRefusedAtTheQueueBound(t *testing.T) {
 	other := cacheDashboard()
 	other.Panels[0].ID = "other"
 	other.Panels = append(other.Panels, Panel{ID: "third", Title: "Third", Viz: "table", Query: &Spec{From: "spans", Measures: []string{"count()"}}})
+	labels := map[string]string{"path": "panel", "status": "rejected"}
+	before := readAdmissionMetric(t, "requests_total", labels)
 	started := time.Now()
 	_, err := e.Run(t.Context(), RunRequest{Dashboard: other})
 	if !errors.Is(err, ErrBusy) || time.Since(started) > time.Second {
 		t.Fatalf("err=%v after %s", err, time.Since(started))
+	}
+	if got := readAdmissionMetric(t, "requests_total", labels) - before; got != 1 {
+		t.Errorf("upfront panel rejections = %v, want 1", got)
 	}
 	// Even a text panel cannot turn a refused refresh into partial success.
 	with := other
@@ -86,7 +95,7 @@ func TestPanelsAreRefusedAtTheQueueBound(t *testing.T) {
 	if !errors.Is(err, ErrBusy) || len(results) != 0 {
 		t.Errorf("results=%+v err=%v", results, err)
 	}
-	e.admission.release(panelClass)
+	e.admission.release(metrics.ReadPanel)
 	if r := <-queued; len(r) != 1 || r[0].Status != StatusOK {
 		t.Fatalf("queued panel=%+v", r)
 	}
@@ -105,7 +114,7 @@ func TestExemplarsAndTracesShareAdmission(t *testing.T) {
 	e.admission = newReadAdmission(1, 0, 8)
 	e.admission.bounds[panelClass] = 0
 	e.admission.bounds[interactiveClass] = 0
-	if err := e.admission.acquire(t.Context(), panelClass); err != nil {
+	if err := e.admission.acquire(t.Context(), metrics.ReadPanel); err != nil {
 		t.Fatal(err)
 	}
 	req := ExemplarRequest{Dashboard: shopDashboard(), PanelID: "by_route", From: fixtureStart.Add(30 * time.Minute), To: fixtureStart.Add(31 * time.Minute), Dimensions: map[string]string{"attributes['http.route']": "/cart"}}
@@ -130,7 +139,7 @@ func TestExemplarsAndTracesShareAdmission(t *testing.T) {
 	if len(e.cache.entries) != 0 {
 		t.Fatal("a busy answer was stored")
 	}
-	e.admission.release(panelClass)
+	e.admission.release(metrics.ReadPanel)
 	if out, err := e.Exemplars(t.Context(), req); err != nil || len(out.Traces) != 1 {
 		t.Fatalf("admitted exemplars=%+v err=%v", out, err)
 	}
@@ -145,13 +154,13 @@ func TestExecutorPressureTracksWaitersAndCapacity(t *testing.T) {
 	if e.Pressure() {
 		t.Fatal("idle executor under pressure")
 	}
-	if err := e.admission.acquire(t.Context(), panelClass); err != nil {
+	if err := e.admission.acquire(t.Context(), metrics.ReadPanel); err != nil {
 		t.Fatal(err)
 	}
 	if !e.Pressure() {
 		t.Fatal("full shared executor reported no pressure")
 	}
-	e.admission.release(panelClass)
+	e.admission.release(metrics.ReadPanel)
 	if e.Pressure() {
 		t.Fatal("pressure did not clear")
 	}
@@ -160,30 +169,30 @@ func TestExecutorPressureTracksWaitersAndCapacity(t *testing.T) {
 func TestInteractiveReadsAreAdmittedAheadOfPanels(t *testing.T) {
 	a := newReadAdmission(6, 1, 48)
 	for range 5 {
-		if err := a.acquire(t.Context(), panelClass); err != nil {
+		if err := a.acquire(t.Context(), metrics.ReadPanel); err != nil {
 			t.Fatal(err)
 		}
 	}
 	panels := make(chan struct{}, 48)
 	for range 48 {
 		go func() {
-			if err := a.acquire(t.Context(), panelClass); err == nil {
+			if err := a.acquire(t.Context(), metrics.ReadPanel); err == nil {
 				panels <- struct{}{}
 			}
 		}()
 	}
 	waitForReadWaiters(t, a, 48)
-	if err := a.acquire(t.Context(), interactiveClass); err != nil {
+	if err := a.acquire(t.Context(), metrics.ReadObservability); err != nil {
 		t.Fatal(err)
 	}
 	interactive := make(chan struct{})
 	go func() {
-		if err := a.acquire(t.Context(), interactiveClass); err == nil {
+		if err := a.acquire(t.Context(), metrics.ReadObservability); err == nil {
 			close(interactive)
 		}
 	}()
 	waitForReadWaiters(t, a, 49)
-	a.release(panelClass)
+	a.release(metrics.ReadPanel)
 	select {
 	case <-interactive:
 	case <-time.After(time.Second):
@@ -194,14 +203,14 @@ func TestInteractiveReadsAreAdmittedAheadOfPanels(t *testing.T) {
 		t.Fatal("panel woke before interactive waiter")
 	default:
 	}
-	a.release(interactiveClass)
-	a.release(interactiveClass)
+	a.release(metrics.ReadObservability)
+	a.release(metrics.ReadObservability)
 	for range 4 {
-		a.release(panelClass)
+		a.release(metrics.ReadPanel)
 	}
 	for range 48 {
 		<-panels
-		a.release(panelClass)
+		a.release(metrics.ReadPanel)
 	}
 }
 
@@ -219,14 +228,14 @@ func waitForReadWaiters(t *testing.T, a *readAdmission, n int) {
 func TestPanelsNeverTakeTheReservedSlot(t *testing.T) {
 	a := newReadAdmission(6, 1, 0)
 	for range 5 {
-		if err := a.acquire(t.Context(), panelClass); err != nil {
+		if err := a.acquire(t.Context(), metrics.ReadPanel); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := a.acquire(t.Context(), panelClass); !errors.Is(err, errQueueFull) {
+	if err := a.acquire(t.Context(), metrics.ReadPanel); !errors.Is(err, errQueueFull) {
 		t.Fatal(err)
 	}
-	if err := a.acquire(t.Context(), interactiveClass); err != nil {
+	if err := a.acquire(t.Context(), metrics.ReadObservability); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -234,17 +243,17 @@ func TestPanelsNeverTakeTheReservedSlot(t *testing.T) {
 func TestInteractiveQueueBoundRefusesFloods(t *testing.T) {
 	a := newReadAdmission(2, 1, 16)
 	for range 2 {
-		if err := a.acquire(t.Context(), interactiveClass); err != nil {
+		if err := a.acquire(t.Context(), metrics.ReadObservability); err != nil {
 			t.Fatal(err)
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 4)
 	for range 4 {
-		go func() { done <- a.acquire(ctx, interactiveClass) }()
+		go func() { done <- a.acquire(ctx, metrics.ReadObservability) }()
 	}
 	waitForReadWaiters(t, a, 4)
-	if err := a.acquire(t.Context(), interactiveClass); !errors.Is(err, errQueueFull) {
+	if err := a.acquire(t.Context(), metrics.ReadObservability); !errors.Is(err, errQueueFull) {
 		t.Fatal(err)
 	}
 	cancel()
@@ -257,28 +266,42 @@ func TestInteractiveQueueBoundRefusesFloods(t *testing.T) {
 		t.Fatal("canceled waiters leaked")
 	}
 	for range 2 {
-		a.release(interactiveClass)
+		a.release(metrics.ReadObservability)
 	}
 	if !a.tryShared() {
 		t.Fatal("cancellation leaked capacity")
 	}
 }
 
-func TestInteractiveRefusalsIncludeTheExemplarWaitDeadline(t *testing.T) {
+func TestCallerDeadlineDoesNotSignalInteractivePressure(t *testing.T) {
 	e := newFixtureExecutor(t)
 	defer e.Close()
 	e.admission = newReadAdmission(1, 0, 8)
-	if err := e.admission.acquire(t.Context(), panelClass); err != nil {
+	if err := e.admission.acquire(t.Context(), metrics.ReadPanel); err != nil {
 		t.Fatal(err)
 	}
-	defer e.admission.release(panelClass)
+	defer e.admission.release(metrics.ReadPanel)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
 	defer cancel()
-	if _, err := e.admit(ctx); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := e.admitInteractive(ctx, metrics.ReadExemplars, e.batchTimeout); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
-	if e.InteractiveRefusals() != 1 {
-		t.Fatal("caller-bounded interactive wait was not counted")
+	if got := e.InteractiveRefusals(); got != 0 {
+		t.Fatalf("caller deadline signaled %d refusals", got)
+	}
+	// Entering with an expired context, even one carrying a slot, makes no attempt.
+	labels := map[string]string{"path": "exemplars", "status": "canceled"}
+	before := readAdmissionMetric(t, "requests_total", labels)
+	for _, expired := range []context.Context{ctx, e.withInteractiveSlot(ctx)} {
+		if _, err := e.admitInteractive(expired, metrics.ReadExemplars, e.batchTimeout); err != context.DeadlineExceeded {
+			t.Fatalf("expired context: %v", err)
+		}
+	}
+	if got := readAdmissionMetric(t, "requests_total", labels); got != before || e.InteractiveRefusals() != 0 {
+		t.Fatal("expired contexts changed admission metrics")
+	}
+	if _, err := e.admitInteractive(t.Context(), metrics.ReadExemplars, time.Millisecond); err != ErrBusy || e.InteractiveRefusals() != 1 {
+		t.Fatalf("own wait deadline: err=%v, refusals=%d", err, e.InteractiveRefusals())
 	}
 }
 
@@ -287,7 +310,7 @@ func TestInteractiveRefusalsIncludeTheExemplarWaitDeadline(t *testing.T) {
 func TestRefreshAdmissionIsAtomicAndLeavesCapacityForOtherReaders(t *testing.T) {
 	a := newReadAdmission(6, 1, 1)
 	for range 5 {
-		if err := a.acquire(t.Context(), panelClass); err != nil {
+		if err := a.acquire(t.Context(), metrics.ReadPanel); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -313,7 +336,7 @@ func TestRefreshAdmissionIsAtomicAndLeavesCapacityForOtherReaders(t *testing.T) 
 		}
 	}
 	other.close()
-	a.releaseN(panelClass, 2)
+	a.releaseN(metrics.ReadPanel, 2)
 	for range 2 {
 		release := <-done
 		if release == nil {
@@ -321,10 +344,10 @@ func TestRefreshAdmissionIsAtomicAndLeavesCapacityForOtherReaders(t *testing.T) 
 		}
 		release()
 	}
-	if err := a.acquire(t.Context(), interactiveClass); err != nil {
+	if err := a.acquire(t.Context(), metrics.ReadObservability); err != nil {
 		t.Fatal(err)
 	}
-	a.release(interactiveClass)
+	a.release(metrics.ReadObservability)
 	for range 15 {
 		release, err := b.acquire(t.Context())
 		if err != nil {
@@ -333,7 +356,7 @@ func TestRefreshAdmissionIsAtomicAndLeavesCapacityForOtherReaders(t *testing.T) 
 		release()
 	}
 	b.close()
-	a.releaseN(panelClass, 3)
+	a.releaseN(metrics.ReadPanel, 3)
 	if !a.tryShared() || a.batches != 0 {
 		t.Fatal("batch leaked its reservation")
 	}
@@ -364,7 +387,7 @@ func TestRefreshAdmissionKeepsDetachedFlightsAndReleasesCanceledWaiters(t *testi
 	}
 	release()
 	for range 5 {
-		if err := a.acquire(t.Context(), panelClass); err != nil {
+		if err := a.acquire(t.Context(), metrics.ReadPanel); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -378,7 +401,7 @@ func TestRefreshAdmissionKeepsDetachedFlightsAndReleasesCanceledWaiters(t *testi
 		t.Fatal(err)
 	}
 	c.close()
-	a.releaseN(panelClass, 5)
+	a.releaseN(metrics.ReadPanel, 5)
 	if !a.tryShared() || a.batches != 0 {
 		t.Fatal("canceled batch leaked slots or queue")
 	}
@@ -386,17 +409,17 @@ func TestRefreshAdmissionKeepsDetachedFlightsAndReleasesCanceledWaiters(t *testi
 
 func TestRefreshPressureUsesEveryAvailablePanelSlot(t *testing.T) {
 	a := newReadAdmission(6, 1, 48)
-	if err := a.acquireN(t.Context(), panelClass, 4); err != nil {
+	if err := a.acquireWeighted(t.Context(), metrics.ReadPanel, 4, true); err != nil {
 		t.Fatal(err)
 	}
 	if !a.tryShared() {
 		t.Fatal("an available panel slot was stranded by a refresh budget")
 	}
-	if err := a.acquire(t.Context(), interactiveClass); err != nil {
+	if err := a.acquire(t.Context(), metrics.ReadObservability); err != nil {
 		t.Fatal(err)
 	}
-	a.release(interactiveClass)
-	a.releaseN(panelClass, 4)
+	a.release(metrics.ReadObservability)
+	a.releaseN(metrics.ReadPanel, 4)
 	if !a.tryShared() {
 		t.Fatal("pressure did not clear")
 	}
@@ -415,10 +438,10 @@ func TestRefusedRefreshEmitsNeitherCachedNorTextPanels(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.admission = newReadAdmission(1, 0, 0)
-	if err := e.admission.acquire(t.Context(), panelClass); err != nil {
+	if err := e.admission.acquire(t.Context(), metrics.ReadPanel); err != nil {
 		t.Fatal(err)
 	}
-	defer e.admission.release(panelClass)
+	defer e.admission.release(metrics.ReadPanel)
 	sent := 0
 	err := e.Stream(t.Context(), RunRequest{Dashboard: d}, func(Result) { sent++ })
 	if !errors.Is(err, ErrBusy) || sent != 0 {
@@ -614,7 +637,7 @@ func TestFullRefreshCoalescesWithoutAnotherExecutionTicket(t *testing.T) {
 
 func TestRefreshUsesTheLastAvailableGlobalPanelSlot(t *testing.T) {
 	a := newReadAdmission(6, 1, 4)
-	if err := a.acquireN(t.Context(), panelClass, 4); err != nil {
+	if err := a.acquireWeighted(t.Context(), metrics.ReadPanel, 4, true); err != nil {
 		t.Fatal(err)
 	}
 	b := newPanelBatchAdmission(a, 2)
@@ -630,13 +653,13 @@ func TestRefreshUsesTheLastAvailableGlobalPanelSlot(t *testing.T) {
 	if a.active[panelClass] != 5 {
 		t.Fatalf("active panels=%d", a.active[panelClass])
 	}
-	if err := a.acquire(ctx, interactiveClass); err != nil {
+	if err := a.acquire(ctx, metrics.ReadObservability); err != nil {
 		t.Fatal(err)
 	}
-	a.release(interactiveClass)
+	a.release(metrics.ReadObservability)
 	release()
 	b.close()
-	a.releaseN(panelClass, 4)
+	a.releaseN(metrics.ReadPanel, 4)
 	if a.batchActive != 0 || a.batches != 0 || !a.tryShared() {
 		t.Fatal("refresh leaked capacity")
 	}
@@ -645,7 +668,7 @@ func TestRefreshUsesTheLastAvailableGlobalPanelSlot(t *testing.T) {
 func TestInteractiveBorrowingRetainsPanelProgressAndLendsIdleSlots(t *testing.T) {
 	a := newReadAdmission(6, 1, 4)
 	for range 6 {
-		if err := a.acquire(t.Context(), interactiveClass); err != nil {
+		if err := a.acquire(t.Context(), metrics.ReadObservability); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -667,14 +690,14 @@ func TestInteractiveBorrowingRetainsPanelProgressAndLendsIdleSlots(t *testing.T)
 	}
 	waitForReadWaiters(t, a, 2)
 	interactive := make(chan error, 1)
-	go func() { interactive <- a.acquire(ctx, interactiveClass) }()
+	go func() { interactive <- a.acquire(ctx, metrics.ReadObservability) }()
 	waitForReadWaiters(t, a, 3)
-	a.release(interactiveClass)
+	a.release(metrics.ReadObservability)
 	first := <-panels
 	if first == nil {
 		t.Fatal("interactive borrowing stranded panels")
 	}
-	a.release(interactiveClass)
+	a.release(metrics.ReadObservability)
 	if err := <-interactive; err != nil {
 		t.Fatal(err)
 	}
@@ -691,7 +714,7 @@ func TestInteractiveBorrowingRetainsPanelProgressAndLendsIdleSlots(t *testing.T)
 	second()
 	b.close()
 	for range 5 {
-		a.release(interactiveClass)
+		a.release(metrics.ReadObservability)
 	}
 	if !a.tryShared() || a.batches != 0 || a.batchActive != 0 {
 		t.Fatal("reservation leaked capacity")
@@ -702,20 +725,20 @@ func TestInteractiveBorrowingRetainsPanelProgressAndLendsIdleSlots(t *testing.T)
 // queued drill-down from borrowing the next released connection.
 func TestPanelProgressDoesNotStarveInteractiveReplacement(t *testing.T) {
 	a := newReadAdmission(3, 1, 4)
-	if err := a.acquireN(t.Context(), panelClass, 2); err != nil {
+	if err := a.acquireWeighted(t.Context(), metrics.ReadPanel, 2, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.acquire(t.Context(), interactiveClass); err != nil {
+	if err := a.acquire(t.Context(), metrics.ReadObservability); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	interactive := make(chan error, 1)
 	panel := make(chan error, 1)
-	go func() { interactive <- a.acquire(ctx, interactiveClass) }()
-	go func() { panel <- a.acquire(ctx, panelClass) }()
+	go func() { interactive <- a.acquire(ctx, metrics.ReadObservability) }()
+	go func() { panel <- a.acquire(ctx, metrics.ReadPanel) }()
 	waitForReadWaiters(t, a, 2)
-	a.release(panelClass)
+	a.release(metrics.ReadPanel)
 	select {
 	case err := <-interactive:
 		if err != nil {
@@ -729,10 +752,124 @@ func TestPanelProgressDoesNotStarveInteractiveReplacement(t *testing.T) {
 		t.Fatal("panel displaced interactive read while another panel was running")
 	default:
 	}
-	a.release(panelClass)
+	a.release(metrics.ReadPanel)
 	if err := <-panel; err != nil {
 		t.Fatal(err)
 	}
-	a.release(panelClass)
-	a.releaseN(interactiveClass, 2)
+	a.release(metrics.ReadPanel)
+	a.releaseN(metrics.ReadObservability, 2)
+}
+
+// Collect through the process registry so these checks exercise production
+// source installation, label spelling and the scheduler's own bookkeeping.
+func readAdmissionMetric(t *testing.T, name string, labels map[string]string) float64 {
+	t.Helper()
+	families, err := prometheus.DefaultGatherer.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, family := range families {
+		if family.GetName() != "pitot_read_admission_"+name {
+			continue
+		}
+		for _, sample := range family.Metric {
+			if len(sample.Label) != len(labels) {
+				continue
+			}
+			match := true
+			for _, l := range sample.Label {
+				if labels[l.GetName()] != l.GetValue() {
+					match = false
+					break
+				}
+			}
+			if match {
+				if sample.Counter != nil {
+					return sample.Counter.GetValue()
+				}
+				if sample.Histogram != nil {
+					return sample.Histogram.GetSampleSum()
+				}
+				return sample.Gauge.GetValue()
+			}
+		}
+	}
+	return 0
+}
+
+func TestReadAdmissionGaugesFollowQueuedAndHeldSlots(t *testing.T) {
+	old := NewExecutor(pooledEngine{pool: 8}, 30)
+	e := NewExecutor(pooledEngine{pool: 8}, 30)
+	e.admission = newReadAdmission(1, 0, 0)
+	defer e.Close()
+	old.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	release, err := e.admitInteractive(ctx, metrics.ReadSchema, e.batchTimeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := e.admitInteractive(ctx, metrics.ReadVariables, e.batchTimeout); done <- err }()
+	waitForReadWaiters(t, e.admission, 1)
+	check := func(name, key, value string, want float64) {
+		t.Helper()
+		if got := readAdmissionMetric(t, name, map[string]string{key: value}); got != want {
+			t.Errorf("%s{%s=%s} = %v, want %v", name, key, value, got, want)
+		}
+	}
+	check("slots", "class", "shared", 1)
+	check("in_use", "path", "schema", 1)
+	check("queue_depth", "path", "variables", 1)
+	cancel()
+	if err := <-done; err != context.Canceled {
+		t.Fatalf("canceled waiter: %v", err)
+	}
+	release()
+	check("queue_depth", "path", "variables", 0)
+	check("in_use", "path", "schema", 0)
+}
+
+func TestPanelAdmissionWaitExcludesSiblingExecution(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newReadAdmission(1, 0, 1)
+		b := newPanelBatchAdmission(a, 1)
+		if err := b.admit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer b.close()
+		labels := map[string]string{"path": "panel", "status": "admitted"}
+		before := readAdmissionMetric(t, "wait_seconds", labels)
+		first, err := b.acquire(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		second := make(chan error, 1)
+		go func() {
+			release, err := b.acquire(t.Context())
+			if err == nil {
+				release()
+			}
+			second <- err
+		}()
+		// The sibling waits locally for two seconds. Queue a competing read to
+		// occupy the global slot for one more second after the first panel.
+		time.Sleep(2 * time.Second)
+		click := make(chan error, 1)
+		go func() { click <- a.acquire(t.Context(), metrics.ReadObservability) }()
+		synctest.Wait()
+		first()
+		if err := <-click; err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		time.Sleep(time.Second)
+		a.release(metrics.ReadObservability)
+		if err := <-second; err != nil {
+			t.Fatal(err)
+		}
+		if got := readAdmissionMetric(t, "wait_seconds", labels) - before; math.Abs(got-1) > 1e-9 {
+			t.Fatalf("global panel wait = %gs, want 1s", got)
+		}
+	})
 }

@@ -2,7 +2,6 @@ package query
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -100,15 +99,10 @@ func (e *Executor) Exemplars(ctx context.Context, req ExemplarRequest) (Exemplar
 		Kind    string          `json:"kind"`
 		Request ExemplarRequest `json:"request"`
 	}{"exemplars", req})
-	if err != nil {
-		return e.exemplars(ctx, req, now)
-	}
-	out, _, err := loadCached(e, ctx, key, now, func(run context.Context) (ExemplarResponse, int64, bool, error) {
+	read := func(run context.Context) (ExemplarResponse, int64, bool, error) {
 		// Leave room for execution and the response inside the 15s client bound.
 		started := time.Now()
-		wait, cancel := context.WithTimeout(run, 2*time.Second)
-		release, err := e.admit(wait)
-		cancel()
+		release, err := e.admitInteractive(run, metrics.ReadExemplars, 2*time.Second)
 		stages := &drilldownStages{admission: time.Since(started)}
 		metrics.RecordDrilldownStage("admission", stages.admission.Seconds())
 		// Slow requests are logged however they end, including a slow
@@ -126,16 +120,18 @@ func (e *Executor) Exemplars(ctx context.Context, req ExemplarRequest) (Exemplar
 			}
 		}()
 		if err != nil {
-			if run.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
-				err = ErrBusy
-			}
 			return ExemplarResponse{Traces: []Exemplar{}}, 0, false, err
 		}
 		defer release()
-		out, err = e.exemplars(context.WithValue(run, drilldownStagesKey{}, stages), req, now)
+		out, err = e.exemplars(context.WithValue(e.withInteractiveSlot(run), drilldownStagesKey{}, stages), req, now)
 		size := int64(256+len(out.Traces)*256) + out.Logs.size()
 		return out, size, err == nil, err
-	})
+	}
+	if err != nil {
+		out, _, _, err := read(ctx)
+		return out, err
+	}
+	out, _, err := loadCached(e, ctx, key, now, read)
 	if err != nil {
 		return ExemplarResponse{Traces: []Exemplar{}}, err
 	}
@@ -196,7 +192,7 @@ func (e *Executor) exemplars(ctx context.Context, req ExemplarRequest, now time.
 	if !lo.Before(hi) {
 		return out, outsideSelection()
 	}
-	vars, err := e.values(ctx, &d, checked, start, end, req.Vars)
+	vars, err := e.values(ctx, &d, checked, start, end, req.Vars, nil)
 	if err != nil {
 		return out, err
 	}

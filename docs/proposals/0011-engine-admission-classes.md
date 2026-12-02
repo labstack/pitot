@@ -1,8 +1,8 @@
 # One cost-aware admission layer at the engine boundary
 
-Status: Draft
+Status: Accepted
 Date: 2026-11-15
-Pull request: TBD
+Pull request: #530 (Phase 0); Phases 1–3 remain open on #480
 
 ## Summary
 
@@ -253,11 +253,13 @@ earlier measurements, A/B on chip x86_64 / Hetzner, never pico):
   (e.g. a 2-connection pool where `QueryAdmission` sets `slots = pool`), Phase 0
   still caps admitted concurrency at `pool` and stops unbounded oversubscription,
   though admitted interactive reads can occupy every connection so direct `/readyz`
-  or nested reads may still wait on `DB.Conn` until Phase 2/3. Still open in
-  Phase 0: routing `query.variables` option queries (`variables.go:25,72,107`)
-  and `Executor.Schema` discoveries (`schema.go`) through admission, and adding
-  per-path queue depth, wait, admit/reject, DuckDB thread saturation, and
-  runnable-goroutines/CPU metrics. This yields the clean baseline for the
+  or nested reads may still wait on `DB.Conn` until Phase 2/3. Variable options
+  acquire a slot per statement. MCP empty-result guidance takes one slot for
+  its sequential reads and starts its execution timeout after admission.
+  Exemplar variable resolution reuses its run’s slot. Schema discovery retains its two-flight
+  cap and releases its interactive slot between statements. Per-path wait,
+  admission outcomes, queue depth and slot usage are available alongside
+  DuckDB thread, active statement, write-pool and Go scheduler gauges. This yields the clean baseline for the
   read-cost proposals (0012, 0013, and 0007).
 - **Phase 1 — split the background choke.** `backgroundSlots` is one permit
   (`duck.go:35/680/692`) shared by rollups and the read-cache refresh even though
@@ -279,8 +281,7 @@ The per-run shared snapshot+connection (the one cost-reducing move) folds into
 Phase 2/3 and carries the checkpoint-refusal hazard (revision 7), so it is not in
 the Phase 0 slice.
 
-**Build readiness.** Phase 0's `observability`, `TraceDetail`, and `annotations`
-wrappers have landed (#502, #507); `query.variables` and `Executor.Schema`
-admission plus the Phase-0 metrics remain. Phases 2-3 are gated on Phase-0
-production metrics and per-phase A/B. The 20 ops/s gate stays owned by 0012/0013
-(and 0007 for rollup-scoped aggregates).
+**Build readiness.** Phase 0 completes the read admission and saturation baseline
+started in #502 and #507. Phase 1 is the next independent change.
+Phases 2–3 are gated on Phase-0 production metrics and per-phase A/B. The 20 ops/s
+gate stays owned by 0012/0013 (and 0007 for rollup-scoped aggregates).

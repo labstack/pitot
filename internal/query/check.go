@@ -46,7 +46,7 @@ type checkedPanelSQL struct {
 // (cancellation, deadline, interrupt, closed database) rather than a fault in
 // the spec. The engine reports a cancelled query as a bare interrupt.
 func isOperational(err error) bool {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+	if errors.Is(err, ErrBusy) || errors.Is(err, ErrSchemaBusy) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
 		errors.Is(err, sql.ErrConnDone) || (err != nil && strings.Contains(err.Error(), "database is closed")) {
 		return true
 	}

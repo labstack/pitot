@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/labstack/pitot/internal/metrics"
 	"github.com/labstack/pitot/internal/queryrows"
 )
 
@@ -56,12 +57,39 @@ func (e *Executor) ResolveVariables(ctx context.Context, req ResolveRequest) (ma
 	return options, nil
 }
 
-// values resolves the current value of every variable for a run. Options are
+// addPanelVariables includes dependencies used by query variables' own filters.
+func (checked *Checked) addPanelVariables(id string, names map[string]bool) {
+	var visit func(string)
+	visit = func(name string) {
+		if names[name] {
+			return
+		}
+		names[name] = true
+		for _, f := range checked.VarFilters[name] {
+			for _, param := range f.Params {
+				visit(param)
+			}
+		}
+	}
+	for _, f := range checked.Filters[id] {
+		for _, param := range f.Params {
+			visit(param)
+		}
+	}
+	for _, param := range checked.SQLParams[id] {
+		visit(param)
+	}
+}
+
+// values resolves the needed variables in dashboard order (nil selects all). Options are
 // queried only for a query variable with no provided value, no default and no
 // All, which is the one case that needs them.
-func (e *Executor) values(ctx context.Context, d *Dashboard, checked *Checked, start, end time.Time, provided map[string]Value) (map[string]Value, error) {
+func (e *Executor) values(ctx context.Context, d *Dashboard, checked *Checked, start, end time.Time, provided map[string]Value, needed map[string]bool) (map[string]Value, error) {
 	values := map[string]Value{}
 	for _, v := range d.Variables {
+		if needed != nil && !needed[v.Name] {
+			continue
+		}
 		given, ok := provided[v.Name]
 		if ok && !v.Multi && !given.All && len(given.Values) == 0 {
 			ok = false
@@ -104,7 +132,7 @@ func (e *Executor) optionsFor(ctx context.Context, v Variable, checked *Checked,
 		}
 		expr := ref.stringSQL()
 		ctx = queryrows.WithWindow(ctx, queryrows.Window{Start: start, End: end})
-		rows, err := e.engine.QueryContext(ctx, fmt.Sprintf("SELECT %s AS v, count(*) AS n FROM %s WHERE %s AND %s IS NOT NULL AND %s <> '' GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 500", expr, structuredSource(sig.name), where, expr, expr), args...)
+		rows, err := e.AdmitReader(e.engine, metrics.ReadVariables).QueryContext(ctx, fmt.Sprintf("SELECT %s AS v, count(*) AS n FROM %s WHERE %s AND %s IS NOT NULL AND %s <> '' GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 500", expr, structuredSource(sig.name), where, expr, expr), args...)
 		if err != nil {
 			return nil, fmt.Errorf("list values for $%s: %w", v.Name, err)
 		}

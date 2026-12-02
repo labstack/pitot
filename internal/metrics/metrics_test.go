@@ -140,6 +140,8 @@ func TestRecordTelemetryOperationOutcomes(t *testing.T) {
 
 func TestBoundedMetricLabelsRejectUnknownValues(t *testing.T) {
 	for name, call := range map[string]func(){
+		"read path":           func() { RecordReadAdmission(ReadPathCount, ReadAdmitted, 0) },
+		"read outcome":        func() { RecordReadAdmission(ReadPanel, "unknown", 0) },
 		"rollup component":    func() { RecordRollupComponent(RollupComponent("tenant"), RollupSuccess, 0, 0) },
 		"rollup result":       func() { RecordRollupComponent(RollupService, RollupResult("unknown"), 0, 0) },
 		"telemetry operation": func() { RecordTelemetryOperation(TelemetryOperation("query"), TelemetrySuccess, 0) },
@@ -261,5 +263,18 @@ func TestCompactionBacklogSourceTracksCountAndOwner(t *testing.T) {
 		if family.GetName() == "pitot_compaction_backlog_batches" && family.Metric[0].GetGauge().GetValue() != 0 {
 			t.Fatal("closed source retained")
 		}
+	}
+}
+
+func TestNilReadMetricSourcesPreserveTheCurrentOwner(t *testing.T) {
+	defer SetReadAdmissionSource(func() ReadAdmissionStats { return ReadAdmissionStats{Shared: 3} })()
+	defer SetDuckDBSaturationSource(func() DuckDBSaturation { return DuckDBSaturation{Threads: 4} })()
+	SetReadAdmissionSource(nil)()
+	SetDuckDBSaturationSource(nil)()
+	if src := admissionSource.Load(); src == nil || (*src)().Shared != 3 {
+		t.Fatal("nil read admission source displaced the executor")
+	}
+	if src := saturationSource.Load(); src == nil || (*src)().Threads != 4 {
+		t.Fatal("nil saturation source displaced DuckDB")
 	}
 }

@@ -306,7 +306,7 @@ func main() {
 	// observability tools, and the annotation route below) are admitted through
 	// the interactive lane so they cannot oversubscribe the read pool.
 	queries := observability.New(q, q, cfg.RetentionDays)
-	admittedQueries := observability.New(panels.AdmitReader(q), panels.AdmitTraceDetail(q), cfg.RetentionDays)
+	admittedQueries := observability.New(panels.AdmitReader(q, appmetrics.ReadObservability), panels.AdmitTraceDetail(q), cfg.RetentionDays)
 	writer.SetAdmission(repository.CompactionDebt, panels.InteractiveRefusals)
 	go func() {
 		err := writer.Run(ctx)
@@ -324,7 +324,7 @@ func main() {
 	panels.SetCacheTTL(cfg.QueryCacheTTL)
 	api.RegisterQueryRoutes(e, panels)
 	api.RegisterPitotQLRoutes(e, q, panels)
-	api.RegisterAnnotationRoutes(e, annotations.New(panels.AdmitReader(q)))
+	api.RegisterAnnotationRoutes(e, annotations.New(panels.AdmitReader(q, appmetrics.ReadAnnotations)))
 	api.RegisterTraceRoutes(e, panels.CachedTraces(queries), cfg.RetentionDays)
 	api.RegisterIntelligenceRoutes(e, detector)
 	dashboards := dashboard.New(sqlite.DB, panels)
