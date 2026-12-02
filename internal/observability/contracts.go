@@ -45,14 +45,15 @@ const (
 )
 
 type ServiceHealth struct {
-	Service     string  `json:"service"`
-	Health      Health  `json:"health"`
-	Spans       int64   `json:"spans"`
-	ErrorRate   float64 `json:"error_rate"`
-	P50MS       float64 `json:"p50_ms"`
-	P95MS       float64 `json:"p95_ms"`
-	LogCount    int64   `json:"log_count"`
-	MetricCount int64   `json:"metric_count"`
+	Service   string  `json:"service"`
+	Health    Health  `json:"health"`
+	Spans     int64   `json:"spans"`
+	ErrorRate float64 `json:"error_rate"`
+	P50MS     float64 `json:"p50_ms"`
+	P95MS     float64 `json:"p95_ms"`
+	LogCount  int64   `json:"log_count"`
+	// MetricCount counts distinct reporting metric resource identities in the window.
+	MetricCount int64 `json:"metric_count"`
 }
 
 type HealthCounts struct {

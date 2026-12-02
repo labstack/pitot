@@ -46,7 +46,7 @@ func (s *Service) Topology(ctx context.Context, scope Scope, limit int) (Topolog
 	}
 
 	ctx = queryrows.WithWindow(ctx, queryrows.Window{Start: scope.Start, End: scope.End, Namespace: scope.Namespace})
-	nodes, err := s.serviceHealth(ctx, scope, limit)
+	nodes, _, err := s.serviceHealth(ctx, scope, limit)
 	if err != nil {
 		return Topology{}, err
 	}

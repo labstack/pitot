@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/labstack/pitot/internal/rollupsql"
 )
 
 // rollupUntrackedLimitMiB is how far past DuckDB's configured memory_limit one
@@ -70,14 +72,14 @@ func TestServiceRollupLatencyDoesNotAllocatePerRow(t *testing.T) {
 		t.Skip("scans 30M rows")
 	}
 	baseline := processRSSMiB(t)
-	query := fmt.Sprintf(`SELECT service, %s, %s
+	query := fmt.Sprintf(`SELECT service,histogram(%s)
 		FROM (
 			SELECT (i %% 20)::VARCHAR AS service,
 			       (i %% 1000)::DOUBLE AS duration_ms,
 			       CASE WHEN i %% 7 = 0 THEN 'SPAN_KIND_CLIENT' ELSE 'SPAN_KIND_SERVER' END AS kind
 			FROM range(30000000) t(i)
 		) s
-		GROUP BY service`, serviceRollupP50SQL("s"), serviceRollupP95SQL("s"))
+		GROUP BY service`, rollupsql.Bin("duration_ms"))
 
 	rows, err := db.Query(query)
 	if err != nil {

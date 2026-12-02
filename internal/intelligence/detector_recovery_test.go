@@ -10,6 +10,7 @@ import (
 	"github.com/labstack/pitot/internal/annotations"
 	"github.com/labstack/pitot/internal/config"
 	"github.com/labstack/pitot/internal/engine"
+	"github.com/labstack/pitot/internal/engine/querytest"
 	"github.com/labstack/pitot/internal/engine/writegate"
 	telemetrystore "github.com/labstack/pitot/internal/telemetry/store"
 )
@@ -21,9 +22,7 @@ func seedDetectorRecoveryRollup(t *testing.T, db *sql.DB, end time.Time) {
 		if i >= 3 {
 			rate, p95 = .5, 1000
 		}
-		if _, err := db.Exec(`INSERT INTO service_rollup(namespace,bucket,service,spans,served_spans,p95_ms,error_rate) VALUES ('default',?,'api',?,?,?,?)`, end.Add(time.Duration(i-6)*5*time.Minute), count, count, p95, rate); err != nil {
-			t.Fatal(err)
-		}
+		querytest.SeedSpanRollup(t, db, end.Add(time.Duration(i-6)*5*time.Minute), "default", "api", "", count, int(float64(count)*rate), p95)
 	}
 	if _, err := db.Exec(`INSERT INTO rollup_state VALUES ('service_rollup_v3',?,now())`, end.Add(30*time.Second).UnixNano()); err != nil {
 		t.Fatal(err)
@@ -31,7 +30,7 @@ func seedDetectorRecoveryRollup(t *testing.T, db *sql.DB, end time.Time) {
 }
 
 func TestDetectorRetriesFailedQueriesAtUnchangedWatermark(t *testing.T) {
-	for _, statement := range []string{"AS current_rate", "AS current_p95", "AS current_count"} {
+	for _, statement := range []string{"AS current_error_rate", "AS current_p95", "AS current_count"} {
 		for _, withPrevious := range []bool{false, true} {
 			name := statement + "/startup"
 			if withPrevious {
@@ -191,7 +190,7 @@ func TestDetectorRetriesPatternFailureWithoutPublishingHealthySnapshot(t *testin
 			}
 			// The anomaly evaluation completed even if patterns failed. Recover
 			// patterns while refusing to re-run that completed anomaly query.
-			connector.fail = "AS current_rate"
+			connector.fail = "AS current_error_rate"
 			d.runCheck(t.Context())
 			got := d.LatestSnapshot()
 			if got == nil || got == previous || len(got.Patterns) != 1 || len(got.Anomalies) != 3 || got.HealthScore >= 100 {
@@ -221,7 +220,7 @@ func TestDetectorKeepsUnpublishedFindingsWhenWatermarkAdvances(t *testing.T) {
 	// Replace the failed-publication evaluation with a healthy, later window
 	// while patterns still fail, then recover at that new watermark.
 	advanced := end.Add(time.Minute)
-	if _, err := connector.DB.Exec(`UPDATE service_rollup SET error_rate=0,p95_ms=10,spans=100,served_spans=100`); err != nil {
+	if _, err := connector.DB.Exec(`DELETE FROM span_rollup WHERE status='STATUS_CODE_ERROR'; UPDATE span_rollup SET spans=100,hist=map([27],[100::UBIGINT])`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := connector.DB.Exec(`UPDATE rollup_state SET last_ingested_unix_nano=? WHERE cache_key='service_rollup_v3'`, advanced.Add(30*time.Second).UnixNano()); err != nil {

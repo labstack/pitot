@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/labstack/pitot/internal/rollupsql"
 )
 
 func rollupDimension(name string) bool {
@@ -73,12 +75,10 @@ func compileRollupQuery(p *Panel, measures []Measure, filters []Filter, scope Sc
 // Positive bucket k covers (2^((k-1)/8), 2^(k/8)]; INT_MIN represents zero.
 // The estimate is approximate, bounded by one positive bucket (9.05%).
 func rollupQuantileSQL(q float64) string {
-	return fmt.Sprintf(`(SELECT CASE WHEN k=-2147483648 THEN 0.0 ELSE
- pow(2.0,(k-1)/8.0)+(pow(2.0,k/8.0)-pow(2.0,(k-1)/8.0))*greatest(0.0,least(1.0,(%[1]s*total-(cum-n))/n)) END
- FROM (SELECT k,n,sum(n) OVER (ORDER BY k) cum,sum(n) OVER () total
+	return fmt.Sprintf(`(SELECT %[2]s FROM (SELECT k,n,sum(n) OVER (ORDER BY k) cum,sum(n) OVER () total
  FROM (SELECT e.key k,sum(e.value)::DOUBLE n
  FROM unnest(flatten(list_transform(list(hist), lambda h: map_entries(h)))) entries(e)
- GROUP BY e.key)) cumulative WHERE cum >= %[1]s*total ORDER BY k LIMIT 1)`, sqlFloat(q))
+ GROUP BY e.key HAVING sum(e.value)>0)) cumulative WHERE cum >= %[1]s*total ORDER BY k LIMIT 1)`, sqlFloat(q), rollupsql.Interpolate(sqlFloat(q), "k", "n", "cum", "total"))
 }
 
 func rollupMeasureSQL(m Measure, seconds, partition string) string {
@@ -88,7 +88,7 @@ func rollupMeasureSQL(m Measure, seconds, partition string) string {
 	case "rate":
 		return "coalesce(sum(spans),0) / nullif(" + seconds + ",0)"
 	case "error_rate":
-		return "100.0 * coalesce(sum(spans) FILTER (WHERE status='STATUS_CODE_ERROR'),0) / nullif(sum(spans),0)"
+		return "100.0 * " + rollupsql.ErrorRate
 	case "share":
 		return "100.0 * sum(spans) / sum(sum(spans)) OVER (" + partition + ")"
 	case "avg":
@@ -107,7 +107,7 @@ func rollupMeasureSQL(m Measure, seconds, partition string) string {
 func rollupRankingSQL(extra string, m Measure, seconds float64) (string, string, string) {
 	value := rollupMeasureSQL(m, sqlFloat(seconds), "")
 	samples := "sum(spans)"
-	extra = strings.ReplaceAll(extra, "sum(CASE WHEN status = 'STATUS_CODE_ERROR' THEN 1.0 ELSE 0.0 END)", "coalesce(sum(spans) FILTER (WHERE status='STATUS_CODE_ERROR'),0)")
+	extra = strings.ReplaceAll(extra, "sum(CASE WHEN status = 'STATUS_CODE_ERROR' THEN 1.0 ELSE 0.0 END)", rollupsql.ErrorSpans)
 	return value, samples, extra
 }
 

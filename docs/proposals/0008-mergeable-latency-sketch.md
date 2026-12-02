@@ -1,30 +1,29 @@
 # Mergeable latency sketch and derived service rollup
 
-Status: Draft
+Status: Implemented
 Date: 2026-11-14
-Pull request: TBD
+Pull request: [#527](https://github.com/labstack/pitot/pull/527)
 
 ## Summary
 
 Stop storing final, unmergeable p50/p95 values in `service_rollup`. Derive
 service latency percentiles, error rate, and counts from the mergeable
 `span_rollup` histogram and counts at read time, so every surface computes the
-same number and any window is re-aggregable. `service_rollup` becomes a thin
-derivation (or is removed) rather than an independent summary.
+same number and any window is re-aggregable. The public `service_rollup`
+relation retains additive counts for SQL consumers and service discovery.
 
 ## Motivation
 
-`service_rollup` stores a per-minute t-digest result as final `p50_ms`/`p95_ms`
-columns. A t-digest result cannot be merged across minutes, so each consumer
-invents its own cross-minute combination:
+Before this change, `service_rollup` stored final per-minute t-digest results in
+`p50_ms` and `p95_ms`. Consumers combined those results in different ways:
 
-- Alerts take an unweighted `avg(p95_ms)` and `avg(error_rate)`
+- Alerts took an unweighted `avg(p95_ms)` and `avg(error_rate)`
   (`internal/alert/engine.go:520-530`).
-- The overview takes `MAX(p95_ms)` (`internal/observability/latency_sql.go:15`).
-- Dashboards merge the `span_rollup` histogram correctly
+- The overview took `MAX(p95_ms)` (`internal/observability/latency_sql.go:15`).
+- Dashboards merged the `span_rollup` histogram correctly
   (`internal/query/rollup_compile.go:75-81`).
 
-The same service and window therefore reports three different p95 values. (See
+The same service and window could therefore report three different p95 values. (See
 issue: "three percentile merges disagree for the same service and window".)
 The `span_rollup` histogram is already a mergeable, OTel-style scale-3
 exponential histogram, so the correct value is already computable — it is simply
@@ -35,7 +34,7 @@ not used consistently.
 Goals:
 
 - One definition of service p50/p95/error rate, computed from mergeable inputs,
-  used by alerts, the overview, and dashboards.
+  used by alerts, the overview, anomaly detection, and dashboards.
 - Re-aggregable over any window without a stored final percentile.
 - Remove the t-digest scan and the `COUNT(DISTINCT m.name)` aggregate from the
   rollup pass.
@@ -51,14 +50,13 @@ Non-goals:
 Percentiles for a service over a window are read from the summed `span_rollup`
 histogram for that service and window, using the same bin-interpolation the
 dashboards already use. Error rate is `sum(error spans) / sum(spans)` from the
-span counts. Log and metric counts come from `log_rollup` and
-`read_metric_names`. Alerts, the overview, and dashboards call one shared helper
+span counts. Log counts come from `log_rollup`. Metric reporting resources come from
+`resource_rollup`. Alerts, the overview, anomaly detection, and dashboards use one shared package
 so the definition cannot drift again.
 
-`service_rollup` keeps only the genuinely additive per-minute columns it still
-needs as a convenience (counts), or is dropped entirely if nothing needs a
-pre-joined per-minute row once percentiles are derived. The rollup tables are a
-rebuildable disposable cache, so this needs no batch-format change.
+The public `service_rollup` relation retains additive per-minute counts. The
+disposable cache rebuilds them from the canonical span and log summaries.
+The batch format stays at version 6.
 
 ## Alternatives
 
@@ -76,12 +74,27 @@ rebuildable disposable cache, so this needs no batch-format change.
 - Read-time percentile computation cost over long windows; bounded by the
   rollup grain and mitigated by the additive-partials proposal (0007).
 
-## Open questions
+## Implementation decisions
 
-- Keep a slim `service_rollup` for counts, or remove it and read counts from
-  `span_rollup`/`log_rollup` directly?
-- Does deriving percentiles change any alert threshold's observed behavior
-  enough to need a migration note for existing alert rules?
+- Keep `service_rollup` for public panel SQL and service discovery, including
+  metric-only service-minutes. Its additive columns are `spans`, `served_spans`,
+  `error_spans` and `log_count`. The writer joins affected keys to the canonical
+  span and log summaries in the same transaction. Cache versions 21 and 6
+  rebuild this schema without changing Parquet format 6.
+- For service latency, merge served spans across the entire selected group.
+  Use all spans when the group contains only client or producer calls. Counts
+  and error fractions include every span. Both alert windows group across
+  namespaces by service. Detector baseline scatter uses the whole baseline's
+  selected span population in each five-minute bin. Structured span queries
+  share the interpolation and apply the panel's explicit filters to every measure.
+- Preserve Overview's `metric_count` field as a window count of distinct
+  reporting resource identities from the metrics rows of `resource_rollup`.
+  The batch-level metric-name cache cannot answer a service-scoped time query.
+- Existing alert thresholds may change because a true window quantile weights
+  every observation. The scale-3 interpolation error is bounded by one bin
+  (about 9.05%) relative to the observation at the requested rank. The old
+  unweighted average can differ by more. Re-evaluate latency, error-rate and
+  delta thresholds against representative windows.
 
 ## Research validation (2026-11-15)
 

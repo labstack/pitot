@@ -24,6 +24,7 @@ import (
 	"github.com/labstack/pitot/internal/metrics"
 	"github.com/labstack/pitot/internal/queryrows"
 	"github.com/labstack/pitot/internal/readpressure"
+	"github.com/labstack/pitot/internal/rollupsql"
 	"github.com/labstack/pitot/internal/telemetry"
 	telemetrystore "github.com/labstack/pitot/internal/telemetry/store"
 )
@@ -270,7 +271,7 @@ const (
 	// Rollup progress keys in rollup_state. readCacheVersion drops that table
 	// with the rollups, so a version change also restarts their backfill; the
 	// keys need no version of their own.
-	rollup_schema_version         = 5
+	rollup_schema_version         = 6
 	serviceRollupStateKey         = "service_rollup_v3"
 	edgeRollupStateKey            = "edge_rollup_v2"
 	edgeRollupSubCursorKey        = "edge_rollup_v2_substart"
@@ -1331,16 +1332,13 @@ func (d *Duck) refreshServiceRollup(ctx context.Context) (affected int64, err er
 			return 0, fmt.Errorf("service_rollup/delete: %w", err)
 		}
 		for _, table := range []string{"span_rollup", "log_rollup", "endpoint_rollup", "receiver_rollup", "resource_rollup", "receiver_entity_rollup"} {
-			if _, err := tx.ExecContext(ctx, strings.ReplaceAll(strings.ReplaceAll(serviceRollupDeleteSQL, "service_rollup", table), "?::TIMESTAMP_NS::TIMESTAMPTZ_NS", "?::TIMESTAMP_NS"), lo, hi); err != nil {
+			if _, err := tx.ExecContext(ctx, strings.ReplaceAll(serviceRollupDeleteSQL, "service_rollup", table), lo, hi); err != nil {
 				return 0, fmt.Errorf("%s/delete: %w", table, err)
 			}
 		}
-		res, err := insertServiceRollup(ctx, tx, lo, hi)
+		res, err := insertDashboardRollups(ctx, tx, lo, hi)
 		if err != nil {
 			return 0, fmt.Errorf("service_rollup/insert: %w", err)
-		}
-		if err := insertDashboardRollups(ctx, tx, lo, hi); err != nil {
-			return 0, fmt.Errorf("dashboard_rollup/insert: %w", err)
 		}
 		rows, err = res.RowsAffected()
 		if err != nil {
@@ -1769,35 +1767,6 @@ SET last_ingested_unix_nano = excluded.last_ingested_unix_nano,
 	return err
 }
 
-// serviceRollupP50SQL and serviceRollupP95SQL build the latency columns of a
-// rollup pass.
-//
-// These are approximate on purpose. quantile_cont is holistic: it retains every
-// value of every group in a vector on the raw allocator, so its cost grows with
-// the rows a pass scans, and memory_limit does not bound it -- DuckDB reports
-// zero usage while the process grows by gigabytes. A pass covering an hour of
-// ingest at this product's certified rate scans tens of millions of spans, and
-// that is how the process reached 11.5 GiB anon-rss on a box configured for a
-// 4 GB limit.
-//
-// approx_quantile keeps a fixed-size t-digest per group instead. Measured on
-// 30M rows: 861 MiB of untracked growth becomes 8 MiB. The error is a fraction
-// of a percent on a latency percentile that already describes a one-minute
-// bucket, which is not a figure anyone reads to three significant digits.
-//
-// The COALESCE keeps a service that only makes outbound calls -- a load
-// generator, a cron worker -- measured on what it does have rather than
-// silently reported as having no latency at all.
-func serviceRollupP50SQL(alias string) string { return serviceRollupQuantileSQL(alias, 1, "p50_ms") }
-
-func serviceRollupP95SQL(alias string) string { return serviceRollupQuantileSQL(alias, 2, "p95_ms") }
-
-func serviceRollupQuantileSQL(alias string, index int, column string) string {
-	served := fmt.Sprintf("approx_quantile(%[1]s.duration_ms, [0.50, 0.95]) FILTER (WHERE COALESCE(%[1]s.kind, '') NOT IN ('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER'))", alias)
-	all := fmt.Sprintf("approx_quantile(%s.duration_ms, [0.50, 0.95])", alias)
-	return fmt.Sprintf("COALESCE(%s[%d], %s[%d]) AS %s", served, index, all, index, column)
-}
-
 const createServicePassAffectedSQL = `
 CREATE OR REPLACE TEMP TABLE service_pass_affected AS
   SELECT DISTINCT namespace, date_trunc('minute', start_time::TIMESTAMP_NS) AS bucket, service
@@ -1823,8 +1792,8 @@ CREATE OR REPLACE TEMP TABLE service_pass_affected AS
 
 const serviceRollupDeleteSQL = `
 DELETE FROM service_rollup
-WHERE bucket >= ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
-  AND bucket < ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
+WHERE bucket >= ?::TIMESTAMP_NS
+  AND bucket < ?::TIMESTAMP_NS
   AND EXISTS (
     SELECT 1 FROM service_pass_affected a
     WHERE a.namespace = service_rollup.namespace
@@ -1832,78 +1801,34 @@ WHERE bucket >= ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
       AND a.service = service_rollup.service
 );`
 
-// Aggregate each bounded signal scan before the final affected-bucket joins.
-// Schema-first Parquet scans can have a zero cardinality estimate in DuckDB 2;
-// joining raw events to the affected table can then build a hash table of every
-// event. Spans, logs and metrics are all filtered to the affected keys first,
-// bound as a constant list rather than a semi-join against
-// service_pass_affected, which reverses into a build of every raw event. A late
-// or clock-skewed event pulls the event-time hull back by days; without the key
-// filter the log and metric aggregates then scanned and grouped every
-// service-minute of that whole hull, blowing memory and freezing the watermark.
-// For spans each unaffected service-minute otherwise also allocates its own
-// t-digest states. The final join only reads the materialized aggregates.
-func insertServiceRollup(ctx context.Context, tx rollupSQL, lo, hi time.Time) (sql.Result, error) {
-	for _, create := range []string{
-		`CREATE OR REPLACE TEMP TABLE service_pass_spans (
- namespace VARCHAR, bucket TIMESTAMP_NS, service VARCHAR, spans BIGINT, served_spans BIGINT,
- p50_ms DOUBLE, p95_ms DOUBLE, error_rate DOUBLE)`,
-		`CREATE OR REPLACE TEMP TABLE service_pass_logs (
- namespace VARCHAR, bucket TIMESTAMP_NS, service VARCHAR, log_count BIGINT)`,
-		`CREATE OR REPLACE TEMP TABLE service_pass_metrics (
- namespace VARCHAR, bucket TIMESTAMP_NS, service VARCHAR, metric_count BIGINT)`,
-	} {
-		if _, err := tx.ExecContext(ctx, create); err != nil {
-			return nil, err
-		}
-	}
-	err := forAffectedKeys(ctx, tx, serviceRollupAffectedKeysSQL, nil,
+// Build the canonical span and log summaries once per affected key. The public
+// service counts join only those summaries, including zeroes for metric-only keys.
+func insertSpanAndLogRollups(ctx context.Context, tx rollupSQL, lo, hi time.Time) error {
+	return forAffectedKeys(ctx, tx, serviceRollupAffectedKeysSQL, nil,
 		`struct_pack(namespace := s.namespace, bucket := date_trunc('minute', s.start_time::TIMESTAMP_NS), service := s.service)`,
-		serviceRollupAffectedKeyExpr,
-		func(keys string, args []any) error {
-			_, err := tx.ExecContext(ctx, "INSERT INTO service_pass_spans "+serviceRollupSpanSQL(keys)+" SELECT * FROM span_agg", append(args, lo, hi)...)
-			if err != nil {
+		serviceRollupAffectedKeyExpr, func(keys string, args []any) error {
+			bounds := append(args, lo, hi)
+			if _, err := tx.ExecContext(ctx, spanRollupInsertSQL(keys), bounds...); err != nil {
 				return err
 			}
-			_, err = tx.ExecContext(ctx, spanRollupInsertSQL(keys), append(args, lo, hi)...)
+			logKeys := strings.NewReplacer("s.", "l.", "start_time", "time").Replace(keys)
+			_, err := tx.ExecContext(ctx, logRollupInsertSQL(logKeys), bounds...)
 			return err
 		})
-	if err != nil {
-		return nil, err
-	}
-	// Logs and metrics aggregate the same affected keys over the same bounded
-	// event-time range, so one old bucket cannot force a full-hull scan.
-	err = forAffectedKeys(ctx, tx, serviceRollupAffectedKeysSQL, nil,
-		`struct_pack(namespace := l.namespace, bucket := date_trunc('minute', l.time::TIMESTAMP_NS), service := l.service)`,
-		serviceRollupAffectedKeyExpr,
-		func(keys string, args []any) error {
-			_, err := tx.ExecContext(ctx, serviceRollupLogInsertSQL(keys), append(args, lo, hi)...)
-			return err
-		})
-	if err != nil {
-		return nil, err
-	}
-	err = forAffectedKeys(ctx, tx, serviceRollupAffectedKeysSQL, nil,
-		`struct_pack(namespace := m.namespace, bucket := date_trunc('minute', m.time::TIMESTAMP_NS), service := m.service)`,
-		serviceRollupAffectedKeyExpr,
-		func(keys string, args []any) error {
-			_, err := tx.ExecContext(ctx, serviceRollupMetricInsertSQL(keys), append(args, lo, hi)...)
-			return err
-		})
-	if err != nil {
-		return nil, err
-	}
-	res, err := tx.ExecContext(ctx, serviceRollupJoinSQL)
-	if err != nil {
-		return nil, err
-	}
-	for _, table := range []string{"service_pass_spans", "service_pass_logs", "service_pass_metrics"} {
-		if _, err := tx.ExecContext(ctx, "DROP TABLE "+table); err != nil {
-			return nil, err
-		}
-	}
-	return res, nil
 }
+
+const serviceRollupCountsSQL = `INSERT INTO service_rollup
+ WITH affected AS (SELECT * FROM service_pass_affected WHERE service<>'' AND bucket >= $1::TIMESTAMP_NS AND bucket < $2::TIMESTAMP_NS),
+ span_counts AS (
+ SELECT namespace,bucket,service,sum(spans) spans,sum(spans) FILTER (WHERE ` + rollupsql.Served + `) served_spans,
+ ` + rollupsql.ErrorSpans + ` error_spans FROM span_rollup SEMI JOIN affected USING(namespace,bucket,service)
+ WHERE bucket >= $1::TIMESTAMP_NS AND bucket < $2::TIMESTAMP_NS GROUP BY ALL
+ ), log_counts AS (
+ SELECT namespace,bucket,service,sum(logs) log_count FROM log_rollup SEMI JOIN affected USING(namespace,bucket,service)
+ WHERE bucket >= $1::TIMESTAMP_NS AND bucket < $2::TIMESTAMP_NS GROUP BY ALL
+ )
+ SELECT namespace,bucket,service,coalesce(spans,0),coalesce(served_spans,0),coalesce(error_spans,0),coalesce(log_count,0)
+ FROM affected LEFT JOIN span_counts USING(namespace,bucket,service) LEFT JOIN log_counts USING(namespace,bucket,service)`
 
 // rollupSQL is a rollup pass's transaction, or a test's database.
 type rollupSQL interface {
@@ -1974,31 +1899,6 @@ const serviceRollupAffectedKeysSQL = `SELECT DISTINCT namespace, epoch_ns(bucket
 
 const serviceRollupAffectedKeyExpr = `struct_pack(namespace := ?::VARCHAR, bucket := make_timestamp_ns(?::BIGINT), service := ?::VARCHAR)`
 
-// Log and metric aggregates probe the same constant affected-key list and the
-// same bounded event-time range as the span path, so one old or clock-skewed
-// bucket cannot widen them into a scan and group of the whole hull. Keys are
-// distinct, so each affected service-minute lands in exactly one chunk and its
-// COUNT and COUNT(DISTINCT name) are exact.
-func serviceRollupLogInsertSQL(keys string) string {
-	return `INSERT INTO service_pass_logs
- SELECT l.namespace, date_trunc('minute', l.time::TIMESTAMP_NS), l.service, COUNT(*)
- FROM logs l
- WHERE ` + keys + `
-   AND l.time >= ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
-   AND l.time < ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
- GROUP BY l.namespace, date_trunc('minute', l.time::TIMESTAMP_NS), l.service`
-}
-
-func serviceRollupMetricInsertSQL(keys string) string {
-	return `INSERT INTO service_pass_metrics
- SELECT m.namespace, date_trunc('minute', m.time::TIMESTAMP_NS), m.service, COUNT(DISTINCT m.name)
- FROM metrics m
- WHERE ` + keys + `
-   AND m.time >= ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
-   AND m.time < ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
- GROUP BY m.namespace, date_trunc('minute', m.time::TIMESTAMP_NS), m.service`
-}
-
 // Aggregate after probing the constant affected-key list, never by hashing raw
 // spans into a join against service_pass_affected. The histogram is O(buckets).
 func spanRollupInsertSQL(keys string) string {
@@ -2006,88 +1906,12 @@ func spanRollupInsertSQL(keys string) string {
  SELECT s.namespace, date_trunc('minute', s.start_time::TIMESTAMP_NS), s.service,
    coalesce(s.kind, ''), coalesce(s.status, ''), count(*),
    sum(s.duration_ms), min(s.duration_ms), max(s.duration_ms),
-   histogram(CASE WHEN s.duration_ms > 0 THEN coalesce(try_cast(ceil(log2(s.duration_ms)*8) AS INTEGER),2147483647) ELSE ` + fmt.Sprint(spanHistogramZero) + ` END)
+   histogram(` + rollupsql.Bin("s.duration_ms") + `)
  FROM spans s WHERE ` + keys + `
    AND s.start_time >= ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
    AND s.start_time < ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
  GROUP BY s.namespace, date_trunc('minute', s.start_time::TIMESTAMP_NS), s.service, coalesce(s.kind, ''), coalesce(s.status, '')`
 }
-
-func serviceRollupSpanSQL(keys string) string {
-	return `
-WITH span_agg AS (
-  SELECT
-    s.namespace,
-    date_trunc('minute', s.start_time::TIMESTAMP_NS) AS bucket,
-    s.service,
-    COUNT(*) AS spans,
-    COUNT(*) FILTER (WHERE COALESCE(s.kind, '') NOT IN ('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER')) AS served_spans,
-    -- Latency describes the work a service performs, not the calls it waits
-    -- on. A CLIENT or PRODUCER span measures a dependency: a subscription held
-    -- open for ten minutes makes its subscriber look broken while saying
-    -- nothing about how that subscriber serves anyone. Grading on those is what
-    -- marked half the demo's services unhealthy for holding a flagd event
-    -- stream open. Error rate still counts every span, because a failing
-    -- outbound call is the caller's problem too.
-    --
-    -- COALESCE keeps a service that only makes outbound calls — a load
-    -- generator, a cron worker — measured on what it does have rather than
-    -- silently reported as having no latency at all.
-    ` + serviceRollupP50SQL("s") + `,
-    ` + serviceRollupP95SQL("s") + `,
-    avg(CASE WHEN s.status = 'STATUS_CODE_ERROR' THEN 1.0 ELSE 0.0 END) AS error_rate
-  FROM spans s
-  WHERE ` + keys + `
-  -- Bound the scan to the affected bucket range so Telemetry prunes parquet by
-  -- start_time stats instead of scanning all history. The final join on a
-  -- computed bucket alone does not prune. The range is a provable superset
-  -- of the affected buckets — every row in an affected bucket has start_time in
-  -- [MIN(bucket), MAX(bucket)+1min) — so it drops no rows. A late span with an
-  -- old start_time widens the range (and this scan) only for the pass that
-  -- ingests it, same trade-off as the edge rollup's parent bound.
-    AND s.start_time >= ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
-    AND s.start_time < ?::TIMESTAMP_NS::TIMESTAMPTZ_NS
-  GROUP BY s.namespace, date_trunc('minute', s.start_time::TIMESTAMP_NS), s.service
-)`
-}
-
-// serviceRollupJoinSQL reads the materialized span, log and metric aggregates,
-// each already filtered to the affected keys, and joins them to every affected
-// service-minute so empty signals still produce a zeroed row.
-const serviceRollupJoinSQL = `
-WITH span_agg AS (SELECT * FROM service_pass_spans),
-log_agg AS (SELECT * FROM service_pass_logs),
-metric_agg AS (SELECT * FROM service_pass_metrics)
-INSERT INTO service_rollup (
-  namespace,
-  bucket,
-  service,
-  spans,
-  served_spans,
-  p50_ms,
-  p95_ms,
-  error_rate,
-  log_count,
-  metric_count
-)
-SELECT
-  a.namespace,
-  a.bucket,
-  a.service,
-  COALESCE(s.spans, 0),
-  COALESCE(s.served_spans, 0),
-  COALESCE(s.p50_ms, 0),
-  COALESCE(s.p95_ms, 0),
-  COALESCE(s.error_rate, 0),
-  COALESCE(l.log_count, 0),
-  COALESCE(m.metric_count, 0)
-FROM service_pass_affected a
-LEFT JOIN span_agg s USING (namespace, bucket, service)
-LEFT JOIN log_agg l USING (namespace, bucket, service)
-LEFT JOIN metric_agg m USING (namespace, bucket, service)
--- Keep service health's existing nonempty-service population. Span panels also
--- count spans whose resource omitted service.name.
-WHERE a.service != '';`
 
 // edgeArrivalGap bounds recent-arrival repair behind the completed ingest
 // watermark. Older relationships are not guaranteed to be repaired.

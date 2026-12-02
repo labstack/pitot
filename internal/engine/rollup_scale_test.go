@@ -144,9 +144,6 @@ func measureRollupKeyScale(t *testing.T, n int, kind string, verify bool) {
 		width = 2
 	}
 	wantStatements := (n + affectedKeyChunkSize - 1) / affectedKeyChunkSize
-	if kind == "service" {
-		wantStatements *= 2
-	} // Service quantiles and span histogram, both bounded.
 	if p.maxArgs > width*affectedKeyChunkSize+2 || p.statements != wantStatements {
 		t.Fatalf("unbounded pass: args=%d statements=%d", p.maxArgs, p.statements)
 	}
@@ -162,7 +159,7 @@ func measureRollupKeyScale(t *testing.T, n int, kind string, verify bool) {
 		if _, err := tx.ExecContext(t.Context(), "CREATE TEMP TABLE actual AS SELECT * FROM service_rollup; DELETE FROM service_rollup"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := tx.ExecContext(t.Context(), serviceRollupInsertSQL("true"), lo, hi, lo, hi, lo, hi); err != nil {
+		if _, err := tx.ExecContext(t.Context(), serviceCountsReferenceSQL, lo, hi); err != nil {
 			t.Fatal(err)
 		}
 	}

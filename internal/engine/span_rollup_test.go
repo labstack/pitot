@@ -2,9 +2,11 @@ package engine
 
 import (
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
+	"github.com/labstack/pitot/internal/rollupsql"
 	"github.com/labstack/pitot/internal/telemetry"
 	telemetrystore "github.com/labstack/pitot/internal/telemetry/store"
 )
@@ -156,5 +158,34 @@ func TestSpanRollupFailureRollsBackServiceAndWatermark(t *testing.T) {
 	}
 	for _, table := range []string{"service_rollup", "span_rollup"} {
 		requireRowCount(t, d.DB, "SELECT count(*) FROM "+table+" WHERE spans=?", 2, 1)
+	}
+}
+
+func TestSpanHistogramHandlesNonfiniteDurationsAndEmptyBins(t *testing.T) {
+	db := openTestDuck(t)
+	for _, tc := range []struct {
+		duration float64
+		bin      int
+		p95      float64
+	}{
+		{math.NaN(), math.MinInt32, 0}, {math.Inf(-1), math.MinInt32, 0},
+		{math.MaxFloat64, 8192, math.MaxFloat64}, {math.Inf(1), math.MaxInt32, math.MaxFloat64},
+	} {
+		var bin int
+		var p95 float64
+		err := db.QueryRow("SELECT k,"+rollupsql.Interpolate(".95", "k", "1", "1", "1")+" FROM (SELECT "+rollupsql.Bin("$1::DOUBLE")+" AS k)", tc.duration).Scan(&bin, &p95)
+		if err != nil || bin != tc.bin || p95 != tc.p95 {
+			t.Fatalf("duration %g: bin=%d p95=%g err=%v", tc.duration, bin, p95, err)
+		}
+	}
+	if err := CreateCacheTables(db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO span_rollup VALUES ('ns',now(),'empty','','',0,0,0,0,map([8],[0::UBIGINT]))`); err != nil {
+		t.Fatal(err)
+	}
+	var p50, p95 float64
+	if err := db.QueryRow("SELECT p50,p95 FROM ("+rollupsql.ServiceWindow("true", "")+")").Scan(&p50, &p95); err != nil || p50 != 0 || p95 != 0 {
+		t.Fatalf("empty bin returned p50=%g p95=%g err=%v", p50, p95, err)
 	}
 }

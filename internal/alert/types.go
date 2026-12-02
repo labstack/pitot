@@ -53,14 +53,11 @@ type Alert struct {
 // field here adds a row to the reference; describe it in a sentence a rule
 // author would find useful, not in terms of how it is computed.
 type Env struct {
-	// Mean of minute-rollup span error proportions over the evaluation window,
-	// from 0 to 1; not a request-weighted whole-window error rate.
+	// Fraction of all spans in the current window with error status, from 0 to 1.
 	ErrorRate float64 `expr:"error_rate" json:"error_rate"`
-	// Mean of approximate minute-rollup median span latencies in milliseconds.
+	// Approximate whole-window median latency in milliseconds for served spans, or all spans if none were served.
 	P50 float64 `expr:"p50" json:"p50"`
-	// Mean of approximate minute-rollup 95th-percentile span latencies in
-	// milliseconds; not the whole-window p95. Latency prefers served work,
-	// falling back to outbound spans when no served work is available.
+	// Approximate whole-window 95th percentile latency in milliseconds, using the same span population as p50.
 	P95 float64 `expr:"p95" json:"p95"`
 	// Total span count over the current rollup window, not requests per second.
 	// Pair it with an error threshold to avoid firing on very little traffic.

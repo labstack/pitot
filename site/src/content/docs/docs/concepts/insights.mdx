@@ -23,8 +23,8 @@ Snapshots contain anomalies, repeated log patterns, derived insights, a summary,
 The detector checks service error-rate changes, latency degradation and span
 volume changes across all namespaces. Service checks use completed rollup
 minutes, ending before the service watermark. The baseline is the preceding
-window of equal length. Latency uses the span-weighted mean of minute p95
-values. See [rollup timing](/docs/concepts/storage#rollups-follow-durable-publication).
+window of equal length. Latency compares the p95 of the merged span histogram in each window.
+Error rate divides the number of error spans by the total spans in each window. See [rollup timing](/docs/concepts/storage#rollups-follow-durable-publication).
 
 Scores compare current values with the baseline and apply signal-specific
 variance floors and change thresholds. The z-score thresholds are 2.0 for

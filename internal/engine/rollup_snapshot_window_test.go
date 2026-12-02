@@ -36,9 +36,9 @@ func TestRollupSnapshotWindowRepairsOldMinuteFromAllCapturedFiles(t *testing.T) 
 	if d.rollupWatermarks[serviceRollupStateKey] <= before {
 		t.Fatal("late publication did not advance the analytical watermark")
 	}
-	var spans, logs, names int
-	if err := d.DB.QueryRowContext(t.Context(), `SELECT spans,log_count,metric_count FROM service_rollup WHERE bucket=?::TIMESTAMP_NS AND service='svc'`, at).Scan(&spans, &logs, &names); err != nil || spans != 1 || logs != 2 || names != 1 {
-		t.Fatalf("repaired old minute spans/logs/metric names=%d/%d/%d: %v", spans, logs, names, err)
+	var spans, logs int
+	if err := d.DB.QueryRowContext(t.Context(), `SELECT spans,log_count FROM service_rollup WHERE bucket=?::TIMESTAMP_NS AND service='svc'`, at).Scan(&spans, &logs); err != nil || spans != 1 || logs != 2 {
+		t.Fatalf("repaired old minute spans/logs=%d/%d: %v", spans, logs, err)
 	}
 	var first, last, increase, seconds float64
 	if err := d.DB.QueryRowContext(t.Context(), `SELECT first_point.value,last_point.value,counter_increase,counter_seconds FROM receiver_rollup WHERE bucket=?::TIMESTAMP_NS`, at).Scan(&first, &last, &increase, &seconds); err != nil || first != 1 || last != 3 || increase != 2 || seconds != 20 {

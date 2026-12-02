@@ -109,16 +109,16 @@ func serviceSpanRollupMemory(t *testing.T, late bool) {
 		t.Errorf("quantiles for %d affected keys grew RSS by %d, want <=96 MiB", wantGroups, growth)
 	}
 	var count, spans, served int
-	var p50, p95, errorRate float64
-	if err := db.QueryRow("SELECT count(*),sum(spans),sum(served_spans),sum(p50_ms),sum(p95_ms),sum(error_rate) FROM service_rollup").Scan(&count, &spans, &served, &p50, &p95, &errorRate); err != nil {
+	var errors int
+	if err := db.QueryRow("SELECT count(*),sum(spans),sum(served_spans),sum(error_spans) FROM service_rollup").Scan(&count, &spans, &served, &errors); err != nil {
 		t.Fatal(err)
 	}
 	var histogramSpans int
 	if err := db.QueryRow("SELECT sum(list_sum(map_values(hist))) FROM span_rollup").Scan(&histogramSpans); err != nil || histogramSpans != wantSpans {
 		t.Fatalf("histogram spans=%d want=%d: %v", histogramSpans, wantSpans, err)
 	}
-	if count != wantGroups || spans != wantSpans || served != wantSpans || p50 != float64(wantGroups*5) || p95 != float64(wantGroups*5) || errorRate != 0 {
-		t.Fatalf("rollup=%d %d %d %g %g %g", count, spans, served, p50, p95, errorRate)
+	if count != wantGroups || spans != wantSpans || served != wantSpans || errors != 0 {
+		t.Fatalf("rollup=%d %d %d %d", count, spans, served, errors)
 	}
 }
 

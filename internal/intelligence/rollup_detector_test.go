@@ -9,6 +9,7 @@ import (
 	"github.com/labstack/pitot/internal/annotations"
 	"github.com/labstack/pitot/internal/config"
 	"github.com/labstack/pitot/internal/engine"
+	"github.com/labstack/pitot/internal/engine/querytest"
 	telemetrystore "github.com/labstack/pitot/internal/telemetry/store"
 )
 
@@ -30,9 +31,7 @@ func TestServiceDetectorsWeightMinutesBySpanCount(t *testing.T) {
 			spans     int
 			rate, p95 float64
 		}{{0, 10, .9, 100}, {1, 90, .1, 10}} {
-			if _, err := db.Exec(`INSERT INTO service_rollup(namespace,bucket,service,spans,served_spans,p95_ms,error_rate) VALUES ('prod',?,'api',?,?,?,?)`, at.Add(time.Duration(v.offset)*time.Minute), v.spans, v.spans, v.p95+float64(bucket), v.rate); err != nil {
-				t.Fatal(err)
-			}
+			querytest.SeedSpanRollup(t, db, at.Add(time.Duration(v.offset)*time.Minute), "prod", "api", "", v.spans, int(math.Round(float64(v.spans)*v.rate)), v.p95+float64(bucket))
 		}
 	}
 	for _, test := range []struct {
@@ -40,7 +39,7 @@ func TestServiceDetectorsWeightMinutesBySpanCount(t *testing.T) {
 		want            float64
 	}{
 		{"errors", errorRateAnomalySQL(start.UnixNano(), end.UnixNano(), "AND namespace='prod'"), .18},
-		{"latency", latencyAnomalySQL(start.UnixNano(), end.UnixNano(), "AND namespace='prod'"), 23},
+		{"latency", latencyAnomalySQL(start.UnixNano(), end.UnixNano(), "AND namespace='prod'"), (math.Exp2(53.0/8) + math.Exp2(54.0/8)) / 2},
 		{"volume", volumeAnomalySQL(start.UnixNano(), end.UnixNano(), "AND namespace='prod'"), 100},
 	} {
 		var service string
@@ -78,9 +77,7 @@ func TestDetectorsStopBeforeTheServiceWatermarkMinute(t *testing.T) {
 	db := e.DB
 	base := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 	for i, rate := range []float64{0, .5, 1} {
-		if _, err := db.Exec(`INSERT INTO service_rollup(namespace,bucket,service,spans,served_spans,p95_ms,error_rate) VALUES ('prod',?,'api',100,100,10,?)`, base.Add(time.Duration(i)*5*time.Minute), rate); err != nil {
-			t.Fatal(err)
-		}
+		querytest.SeedSpanRollup(t, db, base.Add(time.Duration(i)*5*time.Minute), "prod", "api", "", 100, int(100*rate), 10)
 	}
 	watermark := base.Add(10*time.Minute + 30*time.Second).UnixNano()
 	if _, err := db.Exec(`INSERT INTO rollup_state VALUES ('service_rollup_v3',?,now())`, watermark); err != nil {
@@ -124,9 +121,7 @@ func TestDetectorPersistsEvaluatedWindowWhilePatternsRefresh(t *testing.T) {
 		if i >= 0 {
 			rate = .5
 		}
-		if _, err := duck.DB.Exec(`INSERT INTO service_rollup(namespace,bucket,service,spans,served_spans,p95_ms,error_rate) VALUES ('default',?,'api',100,100,10,?)`, start.Add(time.Duration(i)*5*time.Minute), rate); err != nil {
-			t.Fatal(err)
-		}
+		querytest.SeedSpanRollup(t, duck.DB, start.Add(time.Duration(i)*5*time.Minute), "default", "api", "", 100, int(100*rate), 10)
 	}
 	watermark := end.Add(30 * time.Second).UnixNano()
 	if _, err := duck.DB.Exec(`INSERT INTO rollup_state VALUES ('service_rollup_v3',?,now())`, watermark); err != nil {
@@ -160,7 +155,7 @@ func TestDetectorPersistsEvaluatedWindowWhilePatternsRefresh(t *testing.T) {
 	}
 	// A recheck would see different values; an unchanged completed minute must
 	// retain the anomaly evaluation while rebuilding the live snapshot.
-	if _, err := duck.DB.Exec(`UPDATE service_rollup SET error_rate=.9 WHERE bucket >= ?`, start); err != nil {
+	if _, err := duck.DB.Exec(`UPDATE span_rollup SET status='STATUS_CODE_ERROR' WHERE bucket >= ?`, start); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {

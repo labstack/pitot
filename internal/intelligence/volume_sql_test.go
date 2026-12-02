@@ -22,7 +22,7 @@ func TestVolumeAnomalyComparesEqualWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(`CREATE TABLE service_rollup (
+	if _, err := db.Exec(`CREATE TABLE span_rollup (
 		service TEXT, namespace TEXT, bucket TIMESTAMP_NS, spans BIGINT
 	)`); err != nil {
 		t.Fatal(err)
@@ -38,7 +38,7 @@ func TestVolumeAnomalyComparesEqualWindows(t *testing.T) {
 	for bucket, count := range perBucket {
 		at := baselineStart.Add(time.Duration(bucket) * 5 * time.Minute)
 		for _, service := range []string{"cart", "checkout", "frontend"} {
-			if _, err := db.Exec(`INSERT INTO service_rollup VALUES (?, 'default', ?, ?)`, service, at, count); err != nil {
+			if _, err := db.Exec(`INSERT INTO span_rollup VALUES (?, 'default', ?, ?)`, service, at, count); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -90,7 +90,7 @@ func TestVolumeAnomalyStillFiresOnARealDrop(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(`CREATE TABLE service_rollup (
+	if _, err := db.Exec(`CREATE TABLE span_rollup (
 		service TEXT, namespace TEXT, bucket TIMESTAMP_NS, spans BIGINT
 	)`); err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestVolumeAnomalyStillFiresOnARealDrop(t *testing.T) {
 			if service == "collapsing" && inCurrentWindow {
 				count = count / 20
 			}
-			if _, err := db.Exec(`INSERT INTO service_rollup VALUES (?, 'default', ?, ?)`, service, at, count); err != nil {
+			if _, err := db.Exec(`INSERT INTO span_rollup VALUES (?, 'default', ?, ?)`, service, at, count); err != nil {
 				t.Fatal(err)
 			}
 			count = perBucket[bucket]

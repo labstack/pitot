@@ -10,28 +10,19 @@ import (
 
 // service_rollup drops its compound ART primary key for the same reason as the
 // scan summaries below. refreshServiceRollup replaces each affected scope in one
-// serialized transaction and its INSERT groups by the complete logical key, so
+// serialized transaction and joins counts to the distinct affected keys, so
 // uniqueness holds without an index DuckDB would probe under the checkpoint
 // vacuum lock. Keep every key column NOT NULL.
 const createServiceRollupTable = `
 CREATE TABLE IF NOT EXISTS service_rollup (
   namespace TEXT NOT NULL,
-  bucket TIMESTAMP NOT NULL,
+  bucket TIMESTAMP_NS NOT NULL,
   service TEXT NOT NULL,
   spans BIGINT,
-  -- Spans that describe work this service performed, rather than a call it was
-  -- waiting on. A bucket with none of them has no latency of its own to report,
-  -- and readers prefer the buckets that do; see the rollup's span_agg.
   served_spans BIGINT DEFAULT 0,
-  p50_ms DOUBLE,
-  p95_ms DOUBLE,
-  error_rate DOUBLE,
-  log_count BIGINT DEFAULT 0,
-  metric_count BIGINT DEFAULT 0
+  error_spans BIGINT DEFAULT 0,
+  log_count BIGINT DEFAULT 0
 );`
-
-// spanHistogramZero is outside the index range of positive finite durations.
-const spanHistogramZero = -2147483648
 
 // These scan-oriented summaries intentionally have no ART primary key.
 // refreshServiceRollup serializes complete affected-scope replacement in one

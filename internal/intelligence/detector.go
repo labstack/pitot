@@ -14,6 +14,7 @@ import (
 
 	"github.com/labstack/pitot/internal/annotations"
 	"github.com/labstack/pitot/internal/queryrows"
+	"github.com/labstack/pitot/internal/rollupsql"
 )
 
 // Engine is the read and annotation surface the detector uses; *engine.Duck
@@ -339,50 +340,7 @@ const minVolumeStddev = 1.0
 // keeps a single stray error in a few thousand spans below the threshold while
 // letting a real break through.
 func errorRateAnomalySQL(startNano, endNano int64, scope string) string {
-	return fmt.Sprintf(`
-		WITH current_period AS (
-			SELECT
-				service_name,
-				AVG(bucket_rate) AS error_rate
-			FROM (
-				SELECT
-					service as service_name,
-					(SUM(error_rate * spans) / SUM(spans)) AS bucket_rate
-				FROM service_rollup
-				WHERE bucket >= make_timestamp_ns(%d) AND bucket < make_timestamp_ns(%d) AND spans > 0
-				%s
-				GROUP BY service, time_bucket(INTERVAL '5 minutes', bucket)
-			) buckets
-			GROUP BY service_name
-		),
-		baseline_period AS (
-			SELECT
-				service_name,
-				AVG(bucket_rate) AS error_rate,
-				GREATEST(COALESCE(STDDEV(bucket_rate), 0.0), %f) AS error_stddev
-			FROM (
-				SELECT
-					service as service_name,
-					(SUM(error_rate * spans) / SUM(spans)) AS bucket_rate
-				FROM service_rollup
-				WHERE bucket >= make_timestamp_ns(%d) AND bucket < make_timestamp_ns(%d) AND spans > 0
-				%s
-				GROUP BY service, time_bucket(INTERVAL '5 minutes', bucket)
-			) buckets
-			GROUP BY service_name
-		)
-		SELECT
-			c.service_name,
-			c.error_rate AS current_rate,
-			COALESCE(b.error_rate, 0.0) AS baseline_rate,
-			CASE
-				WHEN b.error_stddev > 0 THEN (c.error_rate - b.error_rate) / b.error_stddev
-				ELSE 0.0
-			END AS z_score
-		FROM current_period c
-		LEFT JOIN baseline_period b ON c.service_name = b.service_name
-		WHERE c.error_rate > 0
-	`, startNano, endNano, scope, minErrorRateStddev, startNano-endNano+startNano, startNano, scope)
+	return anomalyWindowSQL(startNano, endNano, scope, "error_rate", minErrorRateStddev) + " WHERE c.error_rate>0"
 }
 
 // detectErrorRateAnomalies detects error rate spikes
@@ -422,8 +380,6 @@ func (d *Detector) detectErrorRateAnomalies(ctx context.Context, start, end time
 
 // detectLatencyAnomalies detects latency degradation
 func (d *Detector) detectLatencyAnomalies(ctx context.Context, start, end time.Time) ([]Anomaly, error) {
-	// service_rollup grades served spans (with its outbound-only fallback).
-	// Weight minute p95 values by spans; do not recompute raw-span quantiles.
 	rows, err := d.readWindowAnomalies(ctx, start, end, latencyAnomalySQL)
 	if err != nil {
 		return nil, fmt.Errorf("latency detection: %w", err)
@@ -436,9 +392,7 @@ func (d *Detector) detectLatencyAnomalies(ctx context.Context, start, end time.T
 		baselineP95 := row.baseline
 		zScore := row.zScore
 
-		increase := currentP95 - baselineP95
-		if zScore >= d.config.LatencyThreshold &&
-			increase >= minLatencyIncreaseMS && increase >= baselineP95*minLatencyIncreaseRatio {
+		if qualifiesLatencyIncrease(currentP95, baselineP95, zScore, d.config.LatencyThreshold) {
 			anomalies = append(anomalies, Anomaly{
 				Type:        AnomalyLatencyDegradation,
 				ServiceName: serviceName,
@@ -456,6 +410,11 @@ func (d *Detector) detectLatencyAnomalies(ctx context.Context, start, end time.T
 	}
 
 	return anomalies, nil
+}
+
+func qualifiesLatencyIncrease(current, baseline, zScore, threshold float64) bool {
+	increase := current - baseline
+	return zScore >= threshold && increase >= minLatencyIncreaseMS && increase >= baseline*minLatencyIncreaseRatio
 }
 
 // volumeAnomalySQL compares span volume in [startNano, endNano) against the
@@ -480,8 +439,8 @@ func volumeAnomalySQL(startNano, endNano int64, scope string) string {
 				SELECT
 					service as service_name,
 					SUM(spans) AS cnt
-				FROM service_rollup
-				WHERE bucket >= make_timestamp_ns(%d) AND bucket < make_timestamp_ns(%d) AND spans > 0
+				FROM span_rollup
+				WHERE service<>'' AND bucket >= make_timestamp_ns(%d) AND bucket < make_timestamp_ns(%d) AND spans > 0
 				%s
 				GROUP BY service, time_bucket(INTERVAL '5 minutes', bucket)
 			) subq
@@ -496,8 +455,8 @@ func volumeAnomalySQL(startNano, endNano int64, scope string) string {
 				SELECT
 					service as service_name,
 					SUM(spans) AS cnt
-				FROM service_rollup
-				WHERE bucket >= make_timestamp_ns(%d) AND bucket < make_timestamp_ns(%d) AND spans > 0
+				FROM span_rollup
+				WHERE service<>'' AND bucket >= make_timestamp_ns(%d) AND bucket < make_timestamp_ns(%d) AND spans > 0
 				%s
 				GROUP BY service, time_bucket(INTERVAL '5 minutes', bucket)
 			) subq
@@ -551,49 +510,35 @@ func (d *Detector) detectVolumeAnomalies(ctx context.Context, start, end time.Ti
 	return anomalies, nil
 }
 
-// latencyAnomalySQL compares span-weighted minute p95 values. Baseline
-// scatter remains the standard deviation of five-minute bucket values.
+// Compare whole-window values. Five-minute baseline samples only estimate scatter.
 func latencyAnomalySQL(startNano, endNano int64, scope string) string {
-	return fmt.Sprintf(`
-		WITH current_period AS (
-			SELECT
-				service as service_name,
-				SUM(p95_ms * spans) / SUM(spans) AS p95_latency
-			FROM service_rollup
-			WHERE bucket >= make_timestamp_ns(%d) AND bucket < make_timestamp_ns(%d) AND spans > 0
-			  %s
-			GROUP BY service
-		),
-		baseline_buckets AS (
-			SELECT
-				service as service_name,
-				time_bucket(INTERVAL '5 minutes', bucket) AS baseline_bucket,
-				SUM(p95_ms * spans) / SUM(spans) AS p95_latency
-			FROM service_rollup
-			WHERE bucket >= make_timestamp_ns(%d) AND bucket < make_timestamp_ns(%d) AND spans > 0
-			  %s
-			GROUP BY service, baseline_bucket
-		),
-		baseline_period AS (
-			SELECT
-				service_name,
-				AVG(p95_latency) AS avg_p95,
-				STDDEV(p95_latency) AS p95_stddev
-			FROM baseline_buckets
-			GROUP BY service_name
-		)
-		SELECT
-			c.service_name,
-			c.p95_latency AS current_p95,
-			COALESCE(b.avg_p95, 0.0) AS baseline_p95,
-			CASE
-				WHEN b.avg_p95 IS NOT NULL THEN (c.p95_latency - b.avg_p95) / GREATEST(COALESCE(b.p95_stddev, 0.0), %f)
-				ELSE 0.0
-			END AS z_score
-		FROM current_period c
-		LEFT JOIN baseline_period b ON c.service_name = b.service_name
-	`, startNano, endNano, scope, startNano-endNano+startNano, startNano, scope, minLatencyStddev)
+	return anomalyWindowSQL(startNano, endNano, scope, "p95", minLatencyStddev)
+}
 
+func anomalyWindowSQL(start, end int64, scope, metric string, floor float64) string {
+	window := func(lo, hi int64, bucket string) string {
+		where := fmt.Sprintf("bucket >= make_timestamp_ns(%d) AND bucket < make_timestamp_ns(%d) AND spans>0 %s", lo, hi, scope)
+		if metric == "p95" {
+			if bucket != "" {
+				// Use the same population as the whole baseline. Quiet outbound-only
+				// minutes of a serving service contribute no latency sample.
+				where += " AND (" + rollupsql.Served + " OR service IN (SELECT service FROM baseline_period WHERE served_spans=0))"
+			}
+			return rollupsql.ServiceWindow(where, bucket)
+		}
+		group := "service"
+		if bucket != "" {
+			group += "," + bucket
+		}
+		return "SELECT service," + rollupsql.ErrorRate + " AS error_rate FROM span_rollup WHERE service<>'' AND " + where + " GROUP BY " + group
+	}
+	baseline := start - (end - start)
+	return fmt.Sprintf(`WITH current_period AS (%s), baseline_period AS (%s),
+ baseline_buckets AS (%s), scatter AS (SELECT service,stddev(%[4]s) AS deviation FROM baseline_buckets GROUP BY service)
+ SELECT c.service,c.%[4]s AS current_%[4]s,coalesce(b.%[4]s,0),
+ coalesce((c.%[4]s-b.%[4]s)/greatest(coalesce(deviation,0),%[5]f),0)
+ FROM current_period c LEFT JOIN baseline_period b USING(service) LEFT JOIN scatter USING(service)`,
+		window(start, end, ""), window(baseline, start, ""), window(baseline, start, "time_bucket(INTERVAL '5 minutes',bucket)"), metric, floor)
 }
 
 type serviceAnomalyRow struct {
