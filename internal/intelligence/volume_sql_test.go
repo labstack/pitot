@@ -55,7 +55,7 @@ func TestVolumeAnomalyComparesEqualWindows(t *testing.T) {
 	for rows.Next() {
 		var service string
 		var current, baseline, zScore float64
-		if err := rows.Scan(&service, &current, &baseline, &zScore); err != nil {
+		if err := rows.Scan(new(string), &service, &current, &baseline, &zScore); err != nil {
 			t.Fatal(err)
 		}
 		seen++
@@ -124,7 +124,7 @@ func TestVolumeAnomalyStillFiresOnARealDrop(t *testing.T) {
 	for rows.Next() {
 		var service string
 		var current, baseline, zScore float64
-		if err := rows.Scan(&service, &current, &baseline, &zScore); err != nil {
+		if err := rows.Scan(new(string), &service, &current, &baseline, &zScore); err != nil {
 			t.Fatal(err)
 		}
 		scores[service] = zScore

@@ -70,7 +70,7 @@ func newSignal(source *telemetry.Signal, lowCard []string, columns ...column) *s
 // The catalog's columns of each signal's clean view, in display order.
 var signals = map[string]*signal{
 	"spans": newSignal(telemetry.Spans,
-		[]string{"service", "kind", "status", "messaging_system"},
+		[]string{"namespace", "service", "kind", "status", "messaging_system"},
 		col("namespace", "OpenTelemetry service namespace"),
 		col("service", "Service name"),
 		col("operation", "Span name"),
@@ -94,7 +94,7 @@ var signals = map[string]*signal{
 		col("resource", "Resource attributes; use resource['key']"),
 	),
 	"logs": newSignal(telemetry.Logs,
-		[]string{"service", "severity"},
+		[]string{"namespace", "service", "severity"},
 		col("namespace", "OpenTelemetry service namespace"),
 		col("service", "Service name"),
 		col("time", "Log time"),
@@ -109,7 +109,7 @@ var signals = map[string]*signal{
 		col("resource", "Resource attributes; use resource['key']"),
 	),
 	"metrics": newSignal(telemetry.Metrics,
-		[]string{"service", "type", "temporality"},
+		[]string{"namespace", "service", "type", "temporality"},
 		col("namespace", "OpenTelemetry service namespace"),
 		col("service", "Service name"),
 		col("time", "Data point time"),

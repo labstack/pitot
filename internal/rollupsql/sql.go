@@ -34,13 +34,22 @@ func Quantile(q, k, n, cum, total string) string {
 // Counts include all spans. Only latency prefers work performed by the service,
 // falling back to outbound calls when they are its whole window.
 func ServiceWindow(where, bucket string) string {
-	group, projection := "service", ""
+	return serviceWindow(where, bucket, "service")
+}
+
+// NamespaceServiceWindow keeps each namespace's counts and latency population independent.
+func NamespaceServiceWindow(where, bucket string) string {
+	return serviceWindow(where, bucket, "namespace,service")
+}
+
+func serviceWindow(where, bucket, dimensions string) string {
+	group, projection := dimensions, ""
 	if bucket != "" {
 		group += ",period"
 		projection = "," + bucket + " AS period"
 	}
 	return `WITH scoped AS (
-    SELECT service` + projection + `, kind, status, spans, hist
+    SELECT ` + dimensions + projection + `, kind, status, spans, hist
     FROM span_rollup WHERE service <> '' AND (` + where + `)
 ), counts AS (
     SELECT ` + group + `, sum(spans)::BIGINT AS spans, ` + ErrorSpans + `::BIGINT AS error_spans,

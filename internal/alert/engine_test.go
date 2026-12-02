@@ -24,7 +24,7 @@ func newTestEngine(t *testing.T) (*Engine, *Store) {
 	engine := &Engine{
 		store:    store,
 		programs: make(map[string]Program),
-		stopped:  make(map[string]bool),
+
 		interval: 30 * time.Second,
 	}
 	return engine, store
@@ -55,15 +55,10 @@ func TestEngine_Transition_NoneToFiring(t *testing.T) {
 	rule := makeTestRule(t, store, "error_rate > 0.1", 0)
 
 	env := Env{Service: "svc-a", ErrorRate: 0.5}
-	eng.envOverride = map[string]Env{"svc-a": env}
 
-	if err := eng.RecompileRule(rule.ID, rule.Expression); err != nil {
-		t.Fatalf("RecompileRule: %v", err)
-	}
+	eng.transition(rule, true, env, time.Now())
 
-	eng.transition(rule, "svc-a", true, env, time.Now())
-
-	a, err := store.GetAlert(rule.ID, "svc-a")
+	a, err := store.GetAlert(rule.ID, "", "svc-a")
 	if err != nil {
 		t.Fatalf("GetAlert: %v", err)
 	}
@@ -82,15 +77,10 @@ func TestEngine_Transition_NoneToPending(t *testing.T) {
 	rule := makeTestRule(t, store, "error_rate > 0.1", 60)
 
 	env := Env{Service: "svc-a", ErrorRate: 0.5}
-	eng.envOverride = map[string]Env{"svc-a": env}
 
-	if err := eng.RecompileRule(rule.ID, rule.Expression); err != nil {
-		t.Fatalf("RecompileRule: %v", err)
-	}
+	eng.transition(rule, true, env, time.Now())
 
-	eng.transition(rule, "svc-a", true, env, time.Now())
-
-	a, err := store.GetAlert(rule.ID, "svc-a")
+	a, err := store.GetAlert(rule.ID, "", "svc-a")
 	if err != nil {
 		t.Fatalf("GetAlert: %v", err)
 	}
@@ -110,16 +100,11 @@ func TestEngine_Transition_PendingClears(t *testing.T) {
 	rule := makeTestRule(t, store, "error_rate > 0.1", 60)
 
 	env := Env{Service: "svc-a", ErrorRate: 0.5}
-	eng.envOverride = map[string]Env{"svc-a": env}
-
-	if err := eng.RecompileRule(rule.ID, rule.Expression); err != nil {
-		t.Fatalf("RecompileRule: %v", err)
-	}
 
 	// First transition: condition true → pending.
-	eng.transition(rule, "svc-a", true, env, time.Now())
+	eng.transition(rule, true, env, time.Now())
 
-	a, err := store.GetAlert(rule.ID, "svc-a")
+	a, err := store.GetAlert(rule.ID, "", "svc-a")
 	if err != nil {
 		t.Fatalf("GetAlert after pending: %v", err)
 	}
@@ -128,9 +113,9 @@ func TestEngine_Transition_PendingClears(t *testing.T) {
 	}
 
 	// Second transition: condition clears → alert should be deleted.
-	eng.transition(rule, "svc-a", false, env, time.Now())
+	eng.transition(rule, false, env, time.Now())
 
-	_, err = store.GetAlert(rule.ID, "svc-a")
+	_, err = store.GetAlert(rule.ID, "", "svc-a")
 	if err == nil {
 		t.Error("GetAlert should return error after pending alert is deleted")
 	}
@@ -144,16 +129,11 @@ func TestEngine_Transition_FiringToResolved(t *testing.T) {
 	rule.NotifyOnResolve = true
 
 	env := Env{Service: "svc-a", ErrorRate: 0.5}
-	eng.envOverride = map[string]Env{"svc-a": env}
-
-	if err := eng.RecompileRule(rule.ID, rule.Expression); err != nil {
-		t.Fatalf("RecompileRule: %v", err)
-	}
 
 	// Fire it.
-	eng.transition(rule, "svc-a", true, env, time.Now())
+	eng.transition(rule, true, env, time.Now())
 
-	a, err := store.GetAlert(rule.ID, "svc-a")
+	a, err := store.GetAlert(rule.ID, "", "svc-a")
 	if err != nil {
 		t.Fatalf("GetAlert: %v", err)
 	}
@@ -163,9 +143,9 @@ func TestEngine_Transition_FiringToResolved(t *testing.T) {
 
 	// Resolve it.
 	envClear := Env{Service: "svc-a", ErrorRate: 0.01}
-	eng.transition(rule, "svc-a", false, envClear, time.Now())
+	eng.transition(rule, false, envClear, time.Now())
 
-	a, err = store.GetAlert(rule.ID, "svc-a")
+	a, err = store.GetAlert(rule.ID, "", "svc-a")
 	if err != nil {
 		t.Fatalf("GetAlert after resolve: %v", err)
 	}
@@ -185,12 +165,12 @@ func TestEngineRefireKeepsEachEpisode(t *testing.T) {
 	env := Env{Service: "svc-a", ErrorRate: 0.5}
 	start := time.Now().Add(-time.Hour)
 	at := func(s int) time.Time { return start.Add(time.Duration(s) * time.Second) }
-	eng.transition(rule, "svc-a", true, env, at(0))
-	eng.transition(rule, "svc-a", false, env, at(60))
-	eng.transition(rule, "svc-a", true, env, at(120))
-	eng.transition(rule, "svc-a", false, env, at(180))
-	eng.transition(rule, "svc-a", true, env, at(240))
-	all, err := store.ListAlerts("", "", rule.ID)
+	eng.transition(rule, true, env, at(0))
+	eng.transition(rule, false, env, at(60))
+	eng.transition(rule, true, env, at(120))
+	eng.transition(rule, false, env, at(180))
+	eng.transition(rule, true, env, at(240))
+	all, err := store.ListAlerts("", "", "", rule.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,13 +184,12 @@ func TestEngineRefireKeepsEachEpisode(t *testing.T) {
 	if all[1].ID == all[2].ID || all[0].ID == all[1].ID {
 		t.Fatalf("episodes share an id: %+v", all)
 	}
-	if a, err := store.GetAlert(rule.ID, "svc-a"); err != nil || a.ID != all[0].ID {
+	if a, err := store.GetAlert(rule.ID, "", "svc-a"); err != nil || a.ID != all[0].ID {
 		t.Fatalf("GetAlert = %+v, %v; want the open episode", a, err)
 	}
 }
 
-// TestEngine_CompileRules verifies that compileRules populates the programs map.
-func TestEngine_CompileRules(t *testing.T) {
+func TestTickCompilesEnabledRules(t *testing.T) {
 	eng, store := newTestEngine(t)
 
 	rule, err := store.CreateRule(Rule{
@@ -222,10 +201,12 @@ func TestEngine_CompileRules(t *testing.T) {
 		t.Fatalf("CreateRule: %v", err)
 	}
 
-	eng.compileRules([]Rule{rule})
+	if _, _, err := eng.tickRules(); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, ok := eng.programs[rule.ID]; !ok {
-		t.Errorf("expected programs[%q] to be set after compileRules", rule.ID)
+		t.Errorf("expected programs[%q] to be set before evaluation", rule.ID)
 	}
 }
 
@@ -234,19 +215,22 @@ func TestEngine_ResolveServices_Wildcard(t *testing.T) {
 	eng, _ := newTestEngine(t)
 
 	rule := Rule{Service: "*"}
-	envs := map[string]Env{
-		"svc-a": {},
-		"svc-b": {},
-		"svc-c": {},
+	envs := map[serviceTarget]Env{
+		{"", "svc-a"}: {},
+		{"", "svc-b"}: {},
+		{"", "svc-c"}: {},
 	}
 
-	svcs := eng.resolveServices(rule, envs)
+	svcs, err := eng.resolveTargets(rule, envs)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(svcs) != 3 {
 		t.Errorf("len = %d, want 3", len(svcs))
 	}
 	// Should be sorted.
 	for i, expected := range []string{"svc-a", "svc-b", "svc-c"} {
-		if svcs[i] != expected {
+		if svcs[i].service != expected {
 			t.Errorf("svcs[%d] = %q, want %q", i, svcs[i], expected)
 		}
 	}
@@ -257,17 +241,20 @@ func TestEngine_ResolveServices_Specific(t *testing.T) {
 	eng, _ := newTestEngine(t)
 
 	rule := Rule{Service: "svc-b"}
-	envs := map[string]Env{
-		"svc-a": {},
-		"svc-b": {},
-		"svc-c": {},
+	envs := map[serviceTarget]Env{
+		{"", "svc-a"}: {},
+		{"", "svc-b"}: {},
+		{"", "svc-c"}: {},
 	}
 
-	svcs := eng.resolveServices(rule, envs)
+	svcs, err := eng.resolveTargets(rule, envs)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(svcs) != 1 {
 		t.Fatalf("len = %d, want 1", len(svcs))
 	}
-	if svcs[0] != "svc-b" {
+	if svcs[0].service != "svc-b" {
 		t.Errorf("svcs[0] = %q, want %q", svcs[0], "svc-b")
 	}
 }
@@ -287,13 +274,13 @@ func TestEngine_RunOnce(t *testing.T) {
 		t.Fatalf("CreateRule: %v", err)
 	}
 
-	eng.envOverride = map[string]Env{
-		"api": {Service: "api", ErrorRate: 0.20},
+	eng.envOverride = map[serviceTarget]Env{
+		{"", "api"}: {Service: "api", ErrorRate: 0.20},
 	}
 
 	eng.evaluateOnce(context.Background())
 
-	a, err := store.GetAlert(rule.ID, "api")
+	a, err := store.GetAlert(rule.ID, "", "api")
 	if err != nil {
 		t.Fatalf("GetAlert: %v", err)
 	}
@@ -316,18 +303,15 @@ func TestEngine_Transition_PendingPromotes(t *testing.T) {
 	}
 	t.Cleanup(func() { sqlite.Close() })
 	store := NewStore(sqlite.DB)
-	eng := &Engine{store: store, programs: make(map[string]Program), stopped: make(map[string]bool), interval: 30 * time.Second}
+	eng := &Engine{store: store, programs: make(map[string]Program), interval: 30 * time.Second}
 	rule := makeTestRule(t, store, "error_rate > 0.1", 60)
 	env := Env{Service: "svc-a", ErrorRate: 0.5}
-	if err := eng.RecompileRule(rule.ID, rule.Expression); err != nil {
-		t.Fatalf("RecompileRule: %v", err)
-	}
-	eng.transition(rule, "svc-a", true, env, time.Now())
+	eng.transition(rule, true, env, time.Now())
 	if _, err := sqlite.DB.Exec(`UPDATE alerts SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 minutes') WHERE rule_id = ?`, rule.ID); err != nil {
 		t.Fatal(err)
 	}
-	eng.transition(rule, "svc-a", true, env, time.Now())
-	a, err := store.GetAlert(rule.ID, "svc-a")
+	eng.transition(rule, true, env, time.Now())
+	a, err := store.GetAlert(rule.ID, "", "svc-a")
 	if err != nil {
 		t.Fatalf("GetAlert: %v", err)
 	}
@@ -371,8 +355,8 @@ func TestAlertJSONKeepsZeroValue(t *testing.T) {
 // A test reports which services have no recent telemetry, with the measured values of the rest.
 func TestEngineTestMarksServicesWithoutData(t *testing.T) {
 	eng, _ := newTestEngine(t)
-	eng.envOverride = map[string]Env{"checkout": {Service: "checkout", ErrorRate: 0.2}}
-	results, err := eng.Test(context.Background(), Rule{Service: "checkuot", Expression: "error_rate > 0.1"})
+	eng.envOverride = map[serviceTarget]Env{{"", "checkout"}: {Service: "checkout", ErrorRate: 0.2}}
+	results, err := eng.Test(context.Background(), Rule{Namespace: "default", Service: "checkuot", Expression: "error_rate > 0.1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,8 +384,8 @@ func TestEngineHoldFiresOnTheTickItEnds(t *testing.T) {
 	start := time.Now().Add(-time.Hour)
 	state := func(at time.Time) string {
 		t.Helper()
-		eng.transition(rule, "svc-a", true, env, at)
-		a, err := store.GetAlert(rule.ID, "svc-a")
+		eng.transition(rule, true, env, at)
+		a, err := store.GetAlert(rule.ID, "", "svc-a")
 		if err != nil {
 			t.Fatalf("GetAlert: %v", err)
 		}
@@ -426,20 +410,20 @@ func TestEngineRepeatedPendingHoldsAgain(t *testing.T) {
 	env := Env{Service: "svc-a", ErrorRate: 0.5}
 	start := time.Now().Add(-time.Hour)
 	at := func(s int) time.Time { return start.Add(time.Duration(s) * time.Second) }
-	eng.transition(rule, "svc-a", true, env, at(0))
-	eng.transition(rule, "svc-a", true, env, at(60))
-	eng.transition(rule, "svc-a", false, env, at(90))
-	eng.transition(rule, "svc-a", true, env, at(900))
-	eng.transition(rule, "svc-a", true, env, at(930))
-	a, err := store.GetAlert(rule.ID, "svc-a")
+	eng.transition(rule, true, env, at(0))
+	eng.transition(rule, true, env, at(60))
+	eng.transition(rule, false, env, at(90))
+	eng.transition(rule, true, env, at(900))
+	eng.transition(rule, true, env, at(930))
+	a, err := store.GetAlert(rule.ID, "", "svc-a")
 	if err != nil {
 		t.Fatalf("GetAlert: %v", err)
 	}
 	if a.State != "pending" {
 		t.Fatalf("state 30 s into a new hold = %q, want pending", a.State)
 	}
-	eng.transition(rule, "svc-a", true, env, at(960))
-	if a, _ = store.GetAlert(rule.ID, "svc-a"); a.State != "firing" {
+	eng.transition(rule, true, env, at(960))
+	if a, _ = store.GetAlert(rule.ID, "", "svc-a"); a.State != "firing" {
 		t.Fatalf("state when the new hold ends = %q, want firing", a.State)
 	}
 }
@@ -461,22 +445,21 @@ func TestEngineDisableRuleResolvesFiringAlerts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.RecompileRule(rule.ID, rule.Expression); err != nil {
-		t.Fatal(err)
-	}
 	env := Env{Service: "svc-a", ErrorRate: 0.5}
-	eng.transition(rule, "svc-a", true, env, time.Now())
+	eng.transition(rule, true, env, time.Now())
 	if got := <-events; got != "firing" {
 		t.Fatalf("first event = %q, want firing", got)
 	}
 	pending := rule
 	pending.ForSeconds = 60
-	eng.transition(pending, "svc-b", true, env, time.Now())
+	eng.transition(pending, true, Env{Service: "svc-b"}, time.Now())
 
 	rule.Enabled = false
-	eng.DisableRule(rule)
+	if _, err := eng.ReplaceRule(rule); err != nil {
+		t.Fatal(err)
+	}
 
-	a, err := store.GetAlert(rule.ID, "svc-a")
+	a, err := store.GetAlert(rule.ID, "", "svc-a")
 	if err != nil {
 		t.Fatalf("firing alert was deleted: %v", err)
 	}
@@ -491,7 +474,7 @@ func TestEngineDisableRuleResolvesFiringAlerts(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no resolve notification")
 	}
-	if _, err := store.GetAlert(rule.ID, "svc-b"); err == nil {
+	if _, err := store.GetAlert(rule.ID, "", "svc-b"); err == nil {
 		t.Fatal("pending alert of a disabled rule was kept")
 	}
 	eng.mu.RLock()
@@ -507,29 +490,118 @@ func TestEngineDisableRuleResolvesFiringAlerts(t *testing.T) {
 func TestEngineDisableDuringTickLeavesNoAlert(t *testing.T) {
 	eng, store := newTestEngine(t)
 	rule := makeTestRule(t, store, "error_rate > 0.1", 0)
-	eng.envOverride = map[string]Env{"svc-a": {Service: "svc-a", ErrorRate: 0.5}}
+	eng.envOverride = map[serviceTarget]Env{{"", "svc-a"}: {Service: "svc-a", ErrorRate: 0.5}}
 	eng.afterList = func() {
 		disabled := rule
 		disabled.Enabled = false
-		if _, err := store.ReplaceRule(disabled); err != nil {
+		if _, err := eng.ReplaceRule(disabled); err != nil {
 			t.Fatal(err)
 		}
-		eng.DisableRule(disabled)
 	}
 	eng.evaluateOnce(t.Context())
-	if a, err := store.GetAlert(rule.ID, "svc-a"); err == nil {
+	if a, err := store.GetAlert(rule.ID, "", "svc-a"); err == nil {
 		t.Fatalf("disabled rule left alert %+v", a)
 	}
 	// Enabling it again evaluates it.
 	eng.afterList = nil
-	if err := eng.RecompileRule(rule.ID, rule.Expression); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.ReplaceRule(rule); err != nil {
+	if _, err := eng.ReplaceRule(rule); err != nil {
 		t.Fatal(err)
 	}
 	eng.evaluateOnce(t.Context())
-	if a, err := store.GetAlert(rule.ID, "svc-a"); err != nil || a.State != "firing" {
+	if a, err := store.GetAlert(rule.ID, "", "svc-a"); err != nil || a.State != "firing" {
 		t.Fatalf("re-enabled rule: %+v, %v", a, err)
+	}
+}
+
+func TestExplicitSilentServiceFiresWithItsNamespaceAndName(t *testing.T) {
+	eng, store := newTestEngine(t)
+	rule, err := store.CreateRule(Rule{Name: "Silent", Enabled: true, Namespace: " acme ", Service: "api", Expression: `namespace == "acme" && service == "api" && throughput == 0`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	results, err := eng.Test(t.Context(), rule)
+	if err != nil || len(results) != 1 || !results[0].NoData || !results[0].Triggered || results[0].Namespace != "acme" || results[0].Env.Service != "api" {
+		t.Fatalf("dry run=%+v err=%v", results, err)
+	}
+	eng.evaluateOnce(t.Context())
+	a, err := store.GetAlert(rule.ID, "acme", "api")
+	if err != nil || a.State != "firing" {
+		t.Fatalf("silent episode=%+v err=%v", a, err)
+	}
+}
+
+func TestWildcardEpisodesHoldAndResolveIndependentlyWhenServicesGoSilent(t *testing.T) {
+	for _, scope := range []struct {
+		namespace, service string
+		want               int
+	}{
+		{" * ", "*", 2}, {"", "api", 2}, {"acme", "*", 1},
+	} {
+		t.Run(scope.namespace+"/"+scope.service, func(t *testing.T) {
+			eng, store := newTestEngine(t)
+			rule, err := store.CreateRule(Rule{Name: "Busy", Enabled: true, Namespace: scope.namespace, Service: scope.service, Expression: "throughput > 0", ForSeconds: 60})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if scope.namespace == " * " && rule.Namespace != "" {
+				t.Fatalf("wildcard stored as %q", rule.Namespace)
+			}
+			envs := map[serviceTarget]Env{{"acme", "api"}: {Throughput: 1}, {"globex", "api"}: {Throughput: 3}}
+			_, programs, err := eng.tickRules()
+			if err != nil {
+				t.Fatal(err)
+			}
+			at := time.Now()
+			tick := func(offset time.Duration) { eng.evaluateRule(rule, programs[rule.ID], envs, at.Add(offset)) }
+			check := func(state string, want int) {
+				t.Helper()
+				alerts, err := store.ListAlerts(state, "", "", rule.ID)
+				if err != nil || len(alerts) != want {
+					t.Fatalf("%s episodes=%+v err=%v", state, alerts, err)
+				}
+			}
+			tick(0)
+			check("pending", scope.want)
+			tick(time.Minute)
+			check("firing", scope.want)
+			delete(envs, serviceTarget{"acme", "api"})
+			tick(2 * time.Minute)
+			check("resolved", 1)
+			check("firing", scope.want-1)
+			a, err := store.GetAlert(rule.ID, "acme", "api")
+			if err != nil || a.State != "resolved" {
+				t.Fatalf("silent episode=%+v err=%v", a, err)
+			}
+		})
+	}
+}
+
+func TestNarrowingRuleDuringEvaluationRetiresOnlyExcludedTargets(t *testing.T) {
+	eng, store := newTestEngine(t)
+	rule, err := store.CreateRule(Rule{Name: "Busy", Enabled: true, Expression: "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.envOverride = map[serviceTarget]Env{{"acme", "api"}: {}, {"globex", "api"}: {}}
+	eng.evaluateOnce(t.Context())
+	if _, err := store.UpsertAlert(Alert{RuleID: rule.ID, Namespace: "acme", Service: "worker", State: "pending", CreatedAt: formatStoredTime(time.Now())}); err != nil {
+		t.Fatal(err)
+	}
+	eng.afterList = func() {
+		rule.Namespace = " acme "
+		rule.Service = "api"
+		if _, err := eng.ReplaceRule(rule); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eng.evaluateOnce(t.Context())
+	alerts, err := store.ListAlerts("", "", "", rule.ID)
+	if err != nil || len(alerts) != 2 {
+		t.Fatalf("episodes=%+v err=%v", alerts, err)
+	}
+	for _, a := range alerts {
+		if a.Namespace == "acme" && a.State != "firing" || a.Namespace == "globex" && a.State != "resolved" {
+			t.Fatalf("episode=%+v", a)
+		}
 	}
 }

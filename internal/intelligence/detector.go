@@ -118,7 +118,7 @@ func (d *Detector) publishSnapshot(snapshot Snapshot) {
 	d.mu.Lock()
 	d.snapshot = &snapshot
 	d.mu.Unlock()
-	batch := annotationBatch{detectorAnnotations(snapshot, d.duck.DefaultNamespace()), snapshot.GeneratedAt}
+	batch := annotationBatch{detectorAnnotations(snapshot), snapshot.GeneratedAt}
 	// Only the producer modifies the pending slot. Persistence can be blocked
 	// while a newer cycle replaces the single pending batch.
 	d.annotationMu.Lock()
@@ -242,7 +242,7 @@ func (d *Detector) GenerateSnapshot(ctx context.Context) (Snapshot, error) {
 		// A later watermark may replace this evaluation before patterns recover.
 		// Keep its original intervals until a successful annotation publication.
 		d.annotationMu.Lock()
-		d.unpublishedFindings = mergeAnnotationFindings(d.unpublishedFindings, detectorAnnotations(Snapshot{Anomalies: anomalies}, d.duck.DefaultNamespace()))
+		d.unpublishedFindings = mergeAnnotationFindings(d.unpublishedFindings, detectorAnnotations(Snapshot{Anomalies: anomalies}))
 		d.annotationMu.Unlock()
 		return Snapshot{}, err
 	}
@@ -361,6 +361,7 @@ func (d *Detector) detectErrorRateAnomalies(ctx context.Context, start, end time
 		if math.Abs(zScore) >= d.config.ErrorRateThreshold {
 			anomalies = append(anomalies, Anomaly{
 				Type:        AnomalyErrorRateChange,
+				Namespace:   row.namespace,
 				ServiceName: serviceName,
 				Metric:      "error_rate",
 				Current:     currentRate * 100, // Convert to percentage
@@ -395,6 +396,7 @@ func (d *Detector) detectLatencyAnomalies(ctx context.Context, start, end time.T
 		if qualifiesLatencyIncrease(currentP95, baselineP95, zScore, d.config.LatencyThreshold) {
 			anomalies = append(anomalies, Anomaly{
 				Type:        AnomalyLatencyDegradation,
+				Namespace:   row.namespace,
 				ServiceName: serviceName,
 				Metric:      "p95_latency",
 				Current:     currentP95,
@@ -433,36 +435,37 @@ func volumeAnomalySQL(startNano, endNano int64, scope string) string {
 	return fmt.Sprintf(`
 		WITH current_period AS (
 			SELECT
-				service_name,
+				namespace, service_name,
 				AVG(cnt) AS span_count
 			FROM (
 				SELECT
-					service as service_name,
+					namespace, service as service_name,
 					SUM(spans) AS cnt
 				FROM span_rollup
 				WHERE service<>'' AND bucket >= make_timestamp_ns(%d) AND bucket < make_timestamp_ns(%d) AND spans > 0
 				%s
-				GROUP BY service, time_bucket(INTERVAL '5 minutes', bucket)
+				GROUP BY namespace, service, time_bucket(INTERVAL '5 minutes', bucket)
 			) subq
-			GROUP BY service_name
+			GROUP BY namespace, service_name
 		),
 		baseline_period AS (
 			SELECT
-				service_name,
+				namespace, service_name,
 				AVG(cnt) AS avg_count,
 				STDDEV(cnt) AS count_stddev
 			FROM (
 				SELECT
-					service as service_name,
+					namespace, service as service_name,
 					SUM(spans) AS cnt
 				FROM span_rollup
 				WHERE service<>'' AND bucket >= make_timestamp_ns(%d) AND bucket < make_timestamp_ns(%d) AND spans > 0
 				%s
-				GROUP BY service, time_bucket(INTERVAL '5 minutes', bucket)
+				GROUP BY namespace, service, time_bucket(INTERVAL '5 minutes', bucket)
 			) subq
-			GROUP BY service_name
+			GROUP BY namespace, service_name
 		)
 		SELECT
+			COALESCE(c.namespace, b.namespace) AS namespace,
 			COALESCE(c.service_name, b.service_name) AS service_name,
 			COALESCE(c.span_count, 0.0)::DOUBLE AS current_count,
 			COALESCE(b.avg_count, 0.0) AS baseline_count,
@@ -471,7 +474,7 @@ func volumeAnomalySQL(startNano, endNano int64, scope string) string {
 				ELSE 0.0
 			END AS z_score
 		FROM current_period c
-		FULL OUTER JOIN baseline_period b ON c.service_name = b.service_name
+		FULL OUTER JOIN baseline_period b USING(namespace,service_name)
 	`, startNano, endNano, scope, startNano-endNano+startNano, startNano, scope, minVolumeStddev)
 }
 
@@ -493,6 +496,7 @@ func (d *Detector) detectVolumeAnomalies(ctx context.Context, start, end time.Ti
 			math.Abs(currentCount-baselineCount) >= baselineCount*minVolumeChangeRatio {
 			anomalies = append(anomalies, Anomaly{
 				Type:        AnomalyVolumeChange,
+				Namespace:   row.namespace,
 				ServiceName: serviceName,
 				Metric:      "span_count",
 				Current:     currentCount,
@@ -522,37 +526,36 @@ func anomalyWindowSQL(start, end int64, scope, metric string, floor float64) str
 			if bucket != "" {
 				// Use the same population as the whole baseline. Quiet outbound-only
 				// minutes of a serving service contribute no latency sample.
-				where += " AND (" + rollupsql.Served + " OR service IN (SELECT service FROM baseline_period WHERE served_spans=0))"
+				where += " AND (" + rollupsql.Served + " OR (namespace,service) IN (SELECT namespace,service FROM baseline_period WHERE served_spans=0))"
 			}
-			return rollupsql.ServiceWindow(where, bucket)
+			return rollupsql.NamespaceServiceWindow(where, bucket)
 		}
-		group := "service"
+		group := "namespace,service"
 		if bucket != "" {
 			group += "," + bucket
 		}
-		return "SELECT service," + rollupsql.ErrorRate + " AS error_rate FROM span_rollup WHERE service<>'' AND " + where + " GROUP BY " + group
+		return "SELECT namespace,service," + rollupsql.ErrorRate + " AS error_rate FROM span_rollup WHERE service<>'' AND " + where + " GROUP BY " + group
 	}
 	baseline := start - (end - start)
 	return fmt.Sprintf(`WITH current_period AS (%s), baseline_period AS (%s),
- baseline_buckets AS (%s), scatter AS (SELECT service,stddev(%[4]s) AS deviation FROM baseline_buckets GROUP BY service)
- SELECT c.service,c.%[4]s AS current_%[4]s,coalesce(b.%[4]s,0),
+ baseline_buckets AS (%s), scatter AS (SELECT namespace,service,stddev(%[4]s) AS deviation FROM baseline_buckets GROUP BY namespace,service)
+ SELECT c.namespace,c.service,c.%[4]s AS current_%[4]s,coalesce(b.%[4]s,0),
  coalesce((c.%[4]s-b.%[4]s)/greatest(coalesce(deviation,0),%[5]f),0)
- FROM current_period c LEFT JOIN baseline_period b USING(service) LEFT JOIN scatter USING(service)`,
+ FROM current_period c LEFT JOIN baseline_period b USING(namespace,service) LEFT JOIN scatter USING(namespace,service)`,
 		window(start, end, ""), window(baseline, start, ""), window(baseline, start, "time_bucket(INTERVAL '5 minutes',bucket)"), metric, floor)
 }
 
 type serviceAnomalyRow struct {
-	service                   string
+	namespace, service        string
 	current, baseline, zScore float64
 }
 
 // Use the same internal read path as the product's service-rollup panels.
 // These fixed statements never pass through the public SQL allowlist.
 // readWindowAnomalies builds a detector statement for [start, end) in the
-// default namespace and reads its per-service rows.
+// rollups and reads one row per namespace and service.
 func (d *Detector) readWindowAnomalies(ctx context.Context, start, end time.Time, build func(startNano, endNano int64, scope string) string) ([]serviceAnomalyRow, error) {
-	scope := detectorScopeClause(d.duck.DefaultNamespace())
-	return d.readServiceAnomalies(ctx, build(start.UnixNano(), end.UnixNano(), scope))
+	return d.readServiceAnomalies(ctx, build(start.UnixNano(), end.UnixNano(), ""))
 }
 
 func (d *Detector) readServiceAnomalies(ctx context.Context, statement string) ([]serviceAnomalyRow, error) {
@@ -566,7 +569,7 @@ func (d *Detector) readServiceAnomalies(ctx context.Context, statement string) (
 	var result []serviceAnomalyRow
 	for rows.Next() {
 		var row serviceAnomalyRow
-		if err := rows.Scan(&row.service, &row.current, &row.baseline, &row.zScore); err != nil {
+		if err := rows.Scan(&row.namespace, &row.service, &row.current, &row.baseline, &row.zScore); err != nil {
 			return nil, err
 		}
 		result = append(result, row)
@@ -725,14 +728,14 @@ func detectorSQLLiteral(v string) string {
 	return "'" + strings.ReplaceAll(v, "'", "''") + "'"
 }
 
-func detectorAnnotations(snapshot Snapshot, namespace string) []annotations.Anomaly {
+func detectorAnnotations(snapshot Snapshot) []annotations.Anomaly {
 	findings := make([]annotations.Anomaly, 0, len(snapshot.Anomalies))
 	for _, a := range snapshot.Anomalies {
 		severity := "warn"
 		if math.Abs(a.ZScore) >= 4 {
 			severity = "bad"
 		}
-		findings = append(findings, annotations.Anomaly{Namespace: namespace, Service: a.ServiceName, Kind: string(a.Type), From: a.WindowStart, To: a.WindowEnd, Title: a.Description, Severity: severity})
+		findings = append(findings, annotations.Anomaly{Namespace: a.Namespace, Service: a.ServiceName, Kind: string(a.Type), From: a.WindowStart, To: a.WindowEnd, Title: a.Description, Severity: severity})
 	}
 	return findings
 }

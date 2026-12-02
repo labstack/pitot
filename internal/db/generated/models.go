@@ -43,6 +43,7 @@ type Alert struct {
 	LastDeliveryStatus sql.NullString  `json:"last_delivery_status"`
 	LastDeliveryAt     sql.NullString  `json:"last_delivery_at"`
 	CreatedAt          string          `json:"created_at"`
+	Namespace          string          `json:"namespace"`
 }
 
 type AlertEmailDelivery struct {

@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"cel.dev/cel-go/cel"
+	"cel.dev/cel-go/common"
+	"cel.dev/cel-go/common/ast"
 	"cel.dev/cel-go/common/types"
 )
 
@@ -37,6 +39,7 @@ func mustAlertCELEnv() *cel.Env {
 		cel.Variable("error_rate_delta", cel.DoubleType),
 		cel.Variable("p95_delta", cel.DoubleType),
 		cel.Variable("throughput_delta", cel.DoubleType),
+		cel.Variable(namespaceBinding, cel.StringType),
 		cel.Variable("service", cel.StringType),
 	)
 	if err != nil {
@@ -51,24 +54,95 @@ func CompileExpression(expression string) (Program, error) {
 	if expression == "" {
 		return nil, fmt.Errorf("expression must not be empty")
 	}
-	ast, iss := alertCELEnv.Compile(expression)
+	parsed, iss := parseAlertCEL(expression)
 	if iss != nil && iss.Err() != nil {
 		return nil, errors.New(issueMessage(iss.Errors()[0]))
 	}
-	if ast.OutputType().Kind() != types.BoolKind {
-		return nil, fmt.Errorf("expression must be a condition that is true or false, not a %s", ast.OutputType())
+	checked, iss := checkAlertCEL(parsed)
+	if iss != nil && iss.Err() != nil {
+		return nil, errors.New(issueMessage(iss.Errors()[0]))
 	}
-	prog, err := alertCELEnv.Program(ast)
+	if checked.OutputType().Kind() != types.BoolKind {
+		return nil, fmt.Errorf("expression must be a condition that is true or false, not a %s", checked.OutputType())
+	}
+	prog, err := alertCELEnv.Program(checked)
 	if err != nil {
 		return nil, fmt.Errorf("build program: %w", err)
 	}
 	return prog, nil
 }
 
+// CEL reserves the standalone identifier "namespace". Use an equally wide
+// qualified name so diagnostics keep their original columns. Only rewrite
+// tokens the CEL parser itself flags, preserving strings, comments and fields.
+const namespaceBinding = "target.ns"
+
+func parseAlertCEL(expression string) (*cel.Ast, *cel.Issues) {
+	parsed, issues := alertCELEnv.Parse(expression)
+	if issues == nil || !strings.Contains(expression, "namespace") {
+		return parsed, issues
+	}
+	var rewritten []rune
+	source := common.NewTextSource(expression)
+	for _, issue := range issues.Errors() {
+		if issue.Message != "reserved identifier: namespace" {
+			continue
+		}
+		offset, ok := source.LocationOffset(issue.Location)
+		if !ok {
+			continue
+		}
+		if rewritten == nil {
+			rewritten = []rune(expression)
+		}
+		start := int(offset)
+		if start >= 0 && start+len("namespace") <= len(rewritten) && string(rewritten[start:start+len("namespace")]) == "namespace" {
+			copy(rewritten[start:], []rune(namespaceBinding))
+		}
+	}
+	if rewritten != nil {
+		return alertCELEnv.Parse(string(rewritten))
+	}
+	return parsed, issues
+}
+
+// CEL supports mixed numeric equality at runtime, but its checker requires
+// identical operand types. Let the native evaluator compare exactly the
+// numeric pairs rejected by the checker, including counts compared to 0.
+func checkAlertCEL(parsed *cel.Ast) (*cel.Ast, *cel.Issues) {
+	checked, issues := alertCELEnv.Check(parsed)
+	if issues == nil {
+		return checked, nil
+	}
+	mixed := map[int64]bool{}
+	for _, issue := range issues.Errors() {
+		if mixedNumericEquality.MatchString(issue.Message) {
+			mixed[issue.ExprID] = true
+		}
+	}
+	if len(mixed) == 0 {
+		return checked, issues
+	}
+	tree := parsed.NativeRep()
+	factory := ast.NewExprFactory()
+	next := ast.MaxID(tree)
+	ast.PreOrderVisit(tree.Expr(), ast.NewExprVisitor(func(e ast.Expr) {
+		if !mixed[e.ID()] || e.Kind() != ast.CallKind {
+			return
+		}
+		call := e.AsCall()
+		args := call.Args()
+		e.SetKindCase(factory.NewCall(e.ID(), call.FunctionName(), factory.NewCall(next, "dyn", args[0]), args[1]))
+		next++
+	}))
+	return alertCELEnv.Check(parsed)
+}
+
 var (
-	undeclared = regexp.MustCompile(`^undeclared reference to '([^']*)'.*$`)
-	overload   = regexp.MustCompile(`^found no matching overload for '_?([^']*?)_?' applied to '\((.*)\)'.*$`)
-	expecting  = regexp.MustCompile(` expecting .*$`)
+	mixedNumericEquality = regexp.MustCompile(`^found no matching overload for '_(==|!=)_' applied to '\((double, int|int, double)\)'$`)
+	undeclared           = regexp.MustCompile(`^undeclared reference to '([^']*)'.*$`)
+	overload             = regexp.MustCompile(`^found no matching overload for '_?([^']*?)_?' applied to '\((.*)\)'.*$`)
+	expecting            = regexp.MustCompile(` expecting .*$`)
 )
 
 // issueMessage turns a CEL issue into one short sentence with its position,
@@ -107,6 +181,7 @@ func celActivation(env Env) map[string]any {
 		"p95_delta":        env.P95Delta,
 		"throughput_delta": env.ThroughputDelta,
 		"service":          env.Service,
+		namespaceBinding:   env.Namespace,
 	}
 }
 

@@ -44,7 +44,7 @@ func TestServiceDetectorsWeightMinutesBySpanCount(t *testing.T) {
 	} {
 		var service string
 		var current, baseline, z float64
-		if err := db.QueryRow(test.statement).Scan(&service, &current, &baseline, &z); err != nil {
+		if err := db.QueryRow(test.statement).Scan(new(string), &service, &current, &baseline, &z); err != nil {
 			t.Fatal(err)
 		}
 		if service != "api" || math.Abs(current-test.want) > 1e-9 {
@@ -186,5 +186,30 @@ func TestDetectorPersistsEvaluatedWindowWhilePatternsRefresh(t *testing.T) {
 	detector.runCheck(t.Context())
 	if detector.LatestSnapshot() == previous || len(detector.annotationBatches) != 1 {
 		t.Fatal("advanced minute did not trigger evaluation")
+	}
+}
+
+func TestAnomalyScoresUseTheBaselineOfTheAffectedNamespace(t *testing.T) {
+	e := newDetectorEngine(t)
+	end := time.Now().UTC().Truncate(time.Minute)
+	start := end.Add(-15 * time.Minute)
+	for i := -3; i < 3; i++ {
+		at := start.Add(time.Duration(i) * 5 * time.Minute)
+		errors, latency, count := 0, 10., 100
+		if i >= 0 {
+			errors, latency, count = 400, 100., 400
+		}
+		querytest.SeedSpanRollup(t, e.DB, at, "acme", "api", "", count, errors, latency)
+		querytest.SeedSpanRollup(t, e.DB, at, "globex", "api", "", 10000, 0, 10)
+	}
+	d := NewDetector(e, DefaultDetectorConfig())
+	found, err := d.detectAnomalies(t.Context(), start, end)
+	if err != nil || len(found) != 3 {
+		t.Fatalf("anomalies=%+v err=%v", found, err)
+	}
+	for _, a := range found {
+		if a.Namespace != "acme" || a.ServiceName != "api" || a.ZScore < 3 {
+			t.Fatalf("anomaly=%+v", a)
+		}
 	}
 }

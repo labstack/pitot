@@ -5,7 +5,7 @@ import { Bell, ChatCircle, SquaresFour, Gear, Compass, DotsThree, ListMagnifying
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { threadHistoryQueryKey } from "./api";
-import { servicesQuery } from "./alerts/api";
+import { schemaQuery } from "./alerts/api";
 import { formatTimestamp } from "../../panels/units";
 import { authorizedFetch } from "./auth";
 import { dashboardsKey, dashboardsStaleTime, listDashboards } from "./dashboards/api";
@@ -81,7 +81,8 @@ export default function Rail({ collapsed = false, agentAvailable, activeThreadID
   // looked only at what the user had already named. The catalogue is fetched
   // only once someone is actually searching.
   const schema = useQuery({
-    ...servicesQuery,
+    ...schemaQuery(),
+    select: data => data.services,
     enabled: agentAvailable && Boolean(query) && Boolean(onInvestigateService),
     staleTime: 60_000,
   });

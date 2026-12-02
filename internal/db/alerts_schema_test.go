@@ -107,3 +107,42 @@ func TestAlertEpisodesMigration(t *testing.T) {
 		t.Fatal("stored a second open alert")
 	}
 }
+
+func TestNamespaceMigrationBackfillsScopedEpisodesAndRetiresCombinedEpisodes(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	migrations, err := fs.Sub(migrationsFS, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations, goose.WithDisableGlobalRegistry(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 20261109120000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO alert_rules (id,name,expression,namespace) VALUES ('scoped','Scoped','true',' acme '),('all','All','true',char(9)||'*'||char(8195));
+ INSERT INTO alerts (id,rule_id,service,state) VALUES
+ ('known','scoped','api','firing'),('combined','all','api','firing'),('hold','all','worker','pending');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	var namespace, state, resolved string
+	if err := db.QueryRow("SELECT namespace,state FROM alerts WHERE id='known'").Scan(&namespace, &state); err != nil || namespace != "acme" || state != "firing" {
+		t.Fatalf("scoped episode = %q %q, %v", namespace, state, err)
+	}
+	if err := db.QueryRow("SELECT namespace,state,resolved_at FROM alerts WHERE id='combined'").Scan(&namespace, &state, &resolved); err != nil || namespace != "" || state != "resolved" || resolved == "" {
+		t.Fatalf("combined episode = %q %q %q, %v", namespace, state, resolved, err)
+	}
+	var count int
+	if err := db.QueryRow("SELECT count(*) FROM alerts WHERE id='hold'").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("combined hold count=%d, %v", count, err)
+	}
+}

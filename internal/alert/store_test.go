@@ -187,7 +187,7 @@ func TestStore_UpsertAndGetAlert(t *testing.T) {
 		t.Errorf("State = %q, want %q", updated.State, "resolved")
 	}
 
-	got, err := s.GetAlert(rule.ID, "api")
+	got, err := s.GetAlert(rule.ID, "", "api")
 	if err != nil {
 		t.Fatalf("GetAlert: %v", err)
 	}
@@ -209,7 +209,7 @@ func TestStore_ListAlerts(t *testing.T) {
 		}
 	}
 
-	firing, err := s.ListAlerts("firing", "", "")
+	firing, err := s.ListAlerts("firing", "", "", "")
 	if err != nil {
 		t.Fatalf("ListAlerts(firing): %v", err)
 	}
@@ -217,7 +217,7 @@ func TestStore_ListAlerts(t *testing.T) {
 		t.Errorf("len firing = %d, want 1", len(firing))
 	}
 
-	all, err := s.ListAlerts("", "", "")
+	all, err := s.ListAlerts("", "", "", "")
 	if err != nil {
 		t.Fatalf("ListAlerts(all): %v", err)
 	}
@@ -239,7 +239,7 @@ func TestStore_DeleteAlert(t *testing.T) {
 		t.Fatalf("DeleteAlert: %v", err)
 	}
 
-	_, err = s.GetAlert(rule.ID, "svc")
+	_, err = s.GetAlert(rule.ID, "", "svc")
 	if err == nil {
 		t.Error("GetAlert should return error after delete")
 	}
@@ -257,7 +257,7 @@ func TestStore_DeleteRule_CascadesAlerts(t *testing.T) {
 		t.Fatalf("DeleteRule: %v", err)
 	}
 
-	alerts, err := s.ListAlerts("", "", rule.ID)
+	alerts, err := s.ListAlerts("", "", "", rule.ID)
 	if err != nil {
 		t.Fatalf("ListAlerts: %v", err)
 	}
@@ -315,7 +315,7 @@ func TestStoreOrdersAlertsByEpisodeStart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	all, err := s.ListAlerts("", "", "")
+	all, err := s.ListAlerts("", "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +394,7 @@ func TestStorePruneResolvedComparesInstants(t *testing.T) {
 	if err != nil || n != 1 {
 		t.Fatalf("pruned %d, %v; want 1", n, err)
 	}
-	if _, err := s.GetAlert(r.ID, "recent"); err != nil {
+	if _, err := s.GetAlert(r.ID, "", "recent"); err != nil {
 		t.Fatalf("recent alert pruned: %v", err)
 	}
 }

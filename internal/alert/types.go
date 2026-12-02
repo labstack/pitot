@@ -30,10 +30,11 @@ type Rule struct {
 	UpdatedAt         string `json:"updated_at"`
 }
 
-// Alert represents the current state of an alert instance for a (rule, service) pair.
+// Alert represents the current state of an alert instance for one rule, namespace and service.
 type Alert struct {
 	ID                 string  `json:"id"`
 	RuleID             string  `json:"rule_id"`
+	Namespace          string  `json:"namespace"`
 	Service            string  `json:"service"`
 	State              string  `json:"state"`
 	Value              float64 `json:"value"` // The first variable the rule reads, at the last evaluation
@@ -64,9 +65,9 @@ type Env struct {
 	Throughput float64 `expr:"throughput" json:"throughput"`
 	// Log records recorded for the service over the window.
 	LogCount float64 `expr:"log_count" json:"log_count"`
-	// How far the service's current behaviour sits from its own recent baseline,
-	// in standard deviations. Use it to catch a service that has changed without
-	// committing to an absolute threshold that fits every service.
+	// The signed anomaly score with the largest magnitude for this namespace
+	// and service, in standard deviations from its recent baseline. Zero when
+	// the detector reports no anomaly for the pair.
 	ZScore float64 `expr:"z_score" json:"z_score"`
 	// The detector's instance-wide composite 0-100 health score. Every service
 	// receives the same score; it is not a per-service value.
@@ -84,6 +85,8 @@ type Env struct {
 	// The service name being evaluated, as a string. Compare it when one rule
 	// needs to behave differently for one service.
 	Service string `expr:"service" json:"service"`
+	// The namespace of the service being evaluated.
+	Namespace string `expr:"namespace" json:"namespace"`
 }
 
 // Summary aggregates alert state counts.

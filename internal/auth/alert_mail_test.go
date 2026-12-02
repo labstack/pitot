@@ -351,3 +351,10 @@ func TestNormalizeRecipients(t *testing.T) {
 		t.Fatalf("at cap = %v, %v", got, err)
 	}
 }
+
+func TestAlertMailIdentifiesTheNamespaceInTheSubjectAndBothBodies(t *testing.T) {
+	subject, text, html, err := renderAlertMail(AlertMail{Namespace: "acme", Service: "api"})
+	if err != nil || !strings.Contains(subject, "acme/api") || !strings.Contains(text, "Namespace: acme") || !strings.Contains(html, "Namespace: acme") {
+		t.Fatalf("subject=%q text=%q html=%q err=%v", subject, text, html, err)
+	}
+}

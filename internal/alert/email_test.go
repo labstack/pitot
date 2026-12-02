@@ -76,7 +76,7 @@ func (h *mailHarness) rule(t *testing.T, name string, recipients ...string) Rule
 }
 
 func (h *mailHarness) fire(rule Rule) {
-	h.engine.transition(rule, "api", true, Env{Service: "api", ErrorRate: 0.5}, h.now)
+	h.engine.transition(rule, true, Env{Service: "api", ErrorRate: 0.5}, h.now)
 }
 
 func (h *mailHarness) drain() { h.engine.drainEmail(context.Background()) }
@@ -93,19 +93,19 @@ func (h *mailHarness) ruleStatus(t *testing.T, id string) Rule {
 func TestEmailReachesEveryRecipientAndReportsSent(t *testing.T) {
 	h := newMailHarness(t, 30)
 	rule := h.rule(t, "errors", "a@example.com", "b@example.com")
-	h.fire(rule)
+	h.engine.transition(rule, true, Env{Namespace: "acme", Service: "api", ErrorRate: .5}, h.now)
 	h.drain()
 	if len(h.box.to("a@example.com")) != 1 || len(h.box.to("b@example.com")) != 1 {
 		t.Fatalf("mails = %+v", h.box.mails)
 	}
 	got := h.box.to("a@example.com")[0]
-	if got.Rule != "errors" || got.Service != "api" || got.Event != "firing" || got.Value != 0.5 {
+	if got.Namespace != "acme" || got.Rule != "errors" || got.Service != "api" || got.Event != "firing" || got.Value != 0.5 {
 		t.Fatalf("mail = %+v", got)
 	}
 	if status := h.ruleStatus(t, rule.ID).EmailStatus; status != "sent" {
 		t.Fatalf("rule status = %q", status)
 	}
-	alert, err := h.store.GetAlert(rule.ID, "api")
+	alert, err := h.store.GetAlert(rule.ID, "acme", "api")
 	if err != nil || alert.LastDeliveryStatus != "success" {
 		t.Fatalf("alert = %+v, %v", alert, err)
 	}
@@ -141,7 +141,7 @@ func TestOlderRuleWithoutEmailColumnsUsesDefaultDestination(t *testing.T) {
 	if rule.EmailRecipients != nil || rule.EmailStatus != "" {
 		t.Fatalf("older rule = %+v", rule)
 	}
-	h.engine.transition(rule, "api", true, Env{Service: "api"}, h.now)
+	h.engine.transition(rule, true, Env{Service: "api"}, h.now)
 	h.drain()
 	if got := h.box.to("oncall@example.com"); len(got) != 1 {
 		t.Fatalf("older rule mails = %+v", got)
@@ -202,7 +202,7 @@ func TestExhaustedRetriesShowFailureOnRule(t *testing.T) {
 	if stored.EmailStatus != "failed" || stored.EmailStatusDetail == "" || strings.Contains(stored.EmailStatusDetail, "connection refused") {
 		t.Fatalf("rule = %+v", stored)
 	}
-	alert, err := h.store.GetAlert(rule.ID, "api")
+	alert, err := h.store.GetAlert(rule.ID, "", "api")
 	if err != nil || alert.LastDeliveryStatus != "failed" {
 		t.Fatalf("alert = %+v, %v", alert, err)
 	}
@@ -286,11 +286,11 @@ func TestLimitSurvivesRestart(t *testing.T) {
 	h.fire(h.rule(t, "one", "a@example.com"))
 	h.drain()
 
-	restarted := &Engine{store: h.store, programs: map[string]Program{}, stopped: map[string]bool{}, now: h.engine.now}
+	restarted := &Engine{store: h.store, programs: map[string]Program{}, now: h.engine.now}
 	box := &outbox{}
 	restarted.EnableEmail(EmailConfig{Send: box.send, HourlyLimit: 1})
 	rule := h.rule(t, "two", "a@example.com")
-	restarted.transition(rule, "api", true, Env{Service: "api"}, h.now)
+	restarted.transition(rule, true, Env{Service: "api"}, h.now)
 	restarted.drainEmail(context.Background())
 	if len(box.mails) != 0 {
 		t.Fatalf("limit reset by restart: %+v", box.mails)
@@ -321,7 +321,7 @@ func TestDeletingAnAlertDoesNotResetTheHourlyLimit(t *testing.T) {
 	rule := h.rule(t, "errors", "a@example.com")
 	h.fire(rule)
 	h.drain()
-	alert, err := h.store.GetAlert(rule.ID, "api")
+	alert, err := h.store.GetAlert(rule.ID, "", "api")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -571,7 +571,7 @@ func TestEmailWorkerKeepsRunningAfterAPanic(t *testing.T) {
 		}
 		return nil
 	}
-	h.engine.transition(rule, "api", true, Env{Service: "api"}, time.Now())
+	h.engine.transition(rule, true, Env{Service: "api"}, time.Now())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan struct{})
@@ -694,7 +694,7 @@ func TestRestartResumesQueuedMailAndDoesNotResendFinished(t *testing.T) {
 	queued := h.rule(t, "queued", "wait@example.com")
 	h.fire(queued)
 
-	restarted := &Engine{store: h.store, programs: map[string]Program{}, stopped: map[string]bool{}, now: h.engine.now}
+	restarted := &Engine{store: h.store, programs: map[string]Program{}, now: h.engine.now}
 	box := &outbox{}
 	restarted.EnableEmail(EmailConfig{Send: box.send, HourlyLimit: 30})
 	restarted.recoverEmail(context.Background())
@@ -753,7 +753,7 @@ func TestEmailQueuedAtomicallyWithTransition(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.fire(rule)
-	if _, err := h.store.GetAlert(rule.ID, "api"); !errors.Is(err, ErrNotFound) {
+	if _, err := h.store.GetAlert(rule.ID, "", "api"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("alert saved without its email: %v", err)
 	}
 }
@@ -782,7 +782,7 @@ func TestRepeatsFollowTheRulesNotificationBehaviour(t *testing.T) {
 
 	// notify_on_resolve is off, so the resolve is silent.
 	h.now = h.now.Add(time.Minute)
-	h.engine.transition(rule, "api", false, Env{Service: "api"}, h.now)
+	h.engine.transition(rule, false, Env{Service: "api"}, h.now)
 	h.drain()
 	if got := h.box.to("a@example.com"); len(got) != 2 {
 		t.Fatalf("resolve mailed with notify_on_resolve off: %+v", got)
@@ -792,7 +792,7 @@ func TestRepeatsFollowTheRulesNotificationBehaviour(t *testing.T) {
 	h.now = h.now.Add(time.Minute)
 	h.fire(rule)
 	h.now = h.now.Add(time.Minute)
-	h.engine.transition(rule, "api", false, Env{Service: "api"}, h.now)
+	h.engine.transition(rule, false, Env{Service: "api"}, h.now)
 	h.drain()
 	got = h.box.to("a@example.com")
 	if len(got) != 4 || got[3].Event != "resolved" {
@@ -807,7 +807,10 @@ func TestDisablingAFiringRuleMailsItsResolve(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.fire(rule)
-	h.engine.DisableRule(rule)
+	rule.Enabled = false
+	if _, err := h.engine.ReplaceRule(rule); err != nil {
+		t.Fatal(err)
+	}
 	h.drain()
 	got := h.box.to("a@example.com")
 	if len(got) != 2 || got[1].Event != "resolved" {
@@ -835,7 +838,7 @@ func TestWebhookResultStaysOnAlertWhenRuleAlsoEmails(t *testing.T) {
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		alert, err := h.store.GetAlert(rule.ID, "api")
+		alert, err := h.store.GetAlert(rule.ID, "", "api")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -879,7 +882,7 @@ func TestMailQueuedBeforeSMTPWasRemovedIsMarkedFailed(t *testing.T) {
 	rule := h.rule(t, "errors", "a@example.com")
 	h.fire(rule)
 
-	without := &Engine{store: h.store, programs: map[string]Program{}, stopped: map[string]bool{}}
+	without := &Engine{store: h.store, programs: map[string]Program{}}
 	without.failUndeliverableEmail(context.Background())
 	stored := h.ruleStatus(t, rule.ID)
 	if stored.EmailStatus != "failed" || !strings.Contains(stored.EmailStatusDetail, "SMTP") {

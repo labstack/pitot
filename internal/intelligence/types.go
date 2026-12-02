@@ -23,6 +23,7 @@ type LogSample struct {
 
 // Anomaly represents a detected statistical anomaly
 type Anomaly struct {
+	Namespace   string      `json:"namespace"`
 	Type        AnomalyType `json:"type"`         // error_spike, latency_degradation, volume_change
 	ServiceName string      `json:"service_name"` // Affected service
 	Metric      string      `json:"metric"`       // error_rate, p95_latency, span_count

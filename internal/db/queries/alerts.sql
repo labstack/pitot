@@ -1,5 +1,5 @@
 -- name: GetAlert :one
-SELECT * FROM alerts WHERE rule_id = ? AND service = ?
+SELECT * FROM alerts WHERE rule_id = ? AND namespace = ? AND service = ?
 ORDER BY state IN ('pending', 'firing') DESC, created_at DESC
 LIMIT 1;
 
@@ -7,22 +7,21 @@ LIMIT 1;
 SELECT * FROM alerts WHERE id = ?;
 
 -- name: ListAlerts :many
-SELECT * FROM alerts ORDER BY created_at DESC;
+SELECT * FROM alerts
+WHERE (CAST(@state_filter AS TEXT) = '' OR state = @state_filter)
+  AND (CAST(@namespace_filter AS TEXT) = '' OR namespace = @namespace_filter)
+  AND (CAST(@service_filter AS TEXT) = '' OR service = @service_filter)
+  AND (CAST(@rule_filter AS TEXT) = '' OR rule_id = @rule_filter)
+ORDER BY created_at DESC;
 
--- name: ListAlertsByState :many
-SELECT * FROM alerts WHERE state = ? ORDER BY created_at DESC;
-
--- name: ListAlertsByService :many
-SELECT * FROM alerts WHERE service = ? ORDER BY created_at DESC;
-
--- name: ListAlertsByRuleID :many
-SELECT * FROM alerts WHERE rule_id = ? ORDER BY created_at DESC;
+-- name: ListOpenRuleAlerts :many
+SELECT * FROM alerts WHERE rule_id = ? AND state IN ('pending', 'firing');
 
 -- name: UpsertAlert :one
 INSERT INTO alerts (
-    id, rule_id, service, state, value, fired_at, resolved_at,
+    id, rule_id, namespace, service, state, value, fired_at, resolved_at,
     repeated_at, last_evaluated_at, last_delivery_status, last_delivery_at, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
     state = excluded.state,
     value = excluded.value,

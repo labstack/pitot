@@ -10,7 +10,7 @@ const viewer = vi.hoisted(() => ({ role: "operator" }));
 vi.mock("../auth", async original => ({ ...(await original<typeof import("../auth")>()), useViewer: () => ({ id: "u", email: "u@example.test", display_name: "U", status: "active", role: viewer.role }) }));
 import { AlertsPage } from "./page";
 
-const rule: Rule = { id: "r1", name: "Checkout errors", enabled: true, service: "checkout", expression: "error_rate > 0.05", for_seconds: 60, cooldown_s: 300, repeat_interval_s: 3600, notify_on_resolve: false, created_at: "", updated_at: "" };
+const rule: Rule = { id: "r1", name: "Checkout errors", namespace: "acme", enabled: true, service: "checkout", expression: "error_rate > 0.05", for_seconds: 60, cooldown_s: 300, repeat_interval_s: 3600, notify_on_resolve: false, created_at: "", updated_at: "" };
 const fetchMock = vi.fn<typeof fetch>();
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const cleanups: (() => void)[] = [];
@@ -31,12 +31,13 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input), method = init?.method ?? "GET";
     if (url === "/api/alerting/rules" && method === "GET") return json({ rules });
-    if (url === "/api/alerting/alerts") return json({ alerts: [{ id: "a1", rule_id: "r1", service: "checkout", state: "firing", value: 0.09, fired_at: "2026-10-30T10:00:00Z", created_at: "2026-10-30T10:00:00Z" }] });
+    if (url === "/api/alerting/alerts") return json({ alerts: [{ id: "a1", rule_id: "r1", namespace: "acme", service: "checkout", state: "firing", value: 0.09, fired_at: "2026-10-30T10:00:00Z", created_at: "2026-10-30T10:00:00Z" }] });
     if (url === "/api/alerting/rules" && method === "POST") return create();
     if (url === "/api/alerting/rules/r1" && method === "PUT") return json({ ...rule, enabled: false });
     if (url === "/api/alerting/rules/r1" && method === "DELETE") return new Response(null, { status: 204 });
-    if (url === "/api/alerting/rules/r1/test") return json({ rule, results: [{ service: "checkout", triggered: true, env: { error_rate: 0.0925, throughput: 1204 } }] });
-    if (url === "/api/telemetry/schema?window=1h") return json({ services: [{ value: "checkout" }, { value: "cart" }] });
+    if (url === "/api/alerting/rules/r1/test") return json({ rule, results: [{ namespace: "acme", service: "checkout", triggered: true, env: { error_rate: 0.0925, throughput: 1204 } }] });
+    if (url === "/api/telemetry/schema?window=1h&namespace=acme") return json({ services: [{ value: "acme-worker" }] });
+    if (url === "/api/telemetry/schema?window=1h") return json({ signals: { spans: { columns: [{ name: "namespace", values: [{ value: "acme" }] }] } }, services: [{ value: "checkout" }, { value: "cart" }] });
     throw new Error(`Unexpected request: ${method} ${url}`);
   });
 });
@@ -50,7 +51,7 @@ async function render() {
   const ui = within(document.body);
   const wait = async (assertion: () => void) => vi.waitFor(async () => { await act(async () => {}); assertion(); }, { timeout: 3000, interval: 10 });
   // Required fields append an asterisk to their label.
-  const input = async (label: string, value: string) => act(async () => { fireEvent.change(ui.getByLabelText(new RegExp(`^${label}`), { selector: "input, textarea" }), { target: { value } }); });
+  const input = async (label: string, value: string) => act(async () => { fireEvent.change(ui.getByLabelText(new RegExp(`^${label}\\b`), { selector: "input, textarea" }), { target: { value } }); });
   return { ui, wait, input };
 }
 
@@ -64,32 +65,33 @@ describe("AlertsPage", () => {
   });
 
   it("opens what each rule watches in Explore", async () => {
-    rules = [rule, { ...rule, id: "r3", name: "Log flood", service: "", expression: "service == \"error_rate\" && [1].exists(p95x, p95x > 0) && log_count_delta > 50" }, { ...rule, id: "r4", name: "Slow \"api\"", service: "a\"b", expression: "p95 > 500" }];
+    rules = [rule, { ...rule, id: "r3", name: "Log flood", namespace: "*", service: "", expression: "service == \"error_rate\" && [1].exists(p95x, p95x > 0) && log_count_delta > 50" }, { ...rule, id: "r4", name: "Slow \"api\"", namespace: "", service: "a\"b", expression: "p95 > 500" }];
     const { ui, wait } = await render();
     await wait(() => expect(ui.getAllByRole("button", { name: "Open in Explore" })).toHaveLength(3));
     expect(ui.getByText(/a rule's 0\.05 is 5 there/)).toBeTruthy();
     for (const button of ui.getAllByRole("button", { name: "Open in Explore" })) await act(async () => button.click());
     expect(onExplore.mock.calls.map(([q]) => q)).toEqual([
-      'spans where service:"checkout" | error_rate() every auto',
-      "logs | count() by service every auto",
-      'spans where service:"a""b" | p95(duration) every auto',
+      'spans where namespace:"acme" service:"checkout" | error_rate() every auto',
+      "logs | count() by namespace, service every auto",
+      'spans where service:"a""b" | p95(duration) by namespace every auto',
     ]);
   });
 
   it("lists rules with their firing alerts and the history", async () => {
     const { ui, wait } = await render();
     await wait(() => expect(ui.getAllByText("Checkout errors").length).toBeGreaterThan(0));
-    expect(ui.getByText("Firing · checkout")).toBeTruthy();
+    expect(ui.getByText("Firing · acme/checkout")).toBeTruthy();
     expect(ui.getByText("error_rate > 0.05")).toBeTruthy();
     expect(ui.getByText("9%")).toBeTruthy();
+    expect(ui.getAllByRole("cell", { name: "acme" })).toHaveLength(2);
   });
 
   it("keeps state badges whole, lets the keyboard scroll the history, and does not tint rows under dimmed text", async () => {
     const { ui, wait } = await render();
-    await wait(() => expect(ui.getByText("Firing · checkout")).toBeTruthy());
+    await wait(() => expect(ui.getByText("Firing · acme/checkout")).toBeTruthy());
     // A narrow screen squeezes the table's columns; the state badge keeps one
     // line and its width instead of wrapping or shrinking to "Firing · che…".
-    const label = ui.getByText("Firing · checkout").closest<HTMLElement>(".mantine-Badge-label")!;
+    const label = ui.getByText("Firing · acme/checkout").closest<HTMLElement>(".mantine-Badge-label")!;
     expect(label.style.whiteSpace).toBe("nowrap");
     expect(label.closest<HTMLElement>(".mantine-Badge-root")!.style.flexShrink).toBe("0");
     const history = ui.getByRole("region", { name: "Alert history" });
@@ -103,7 +105,7 @@ describe("AlertsPage", () => {
     rules = [{ ...rule, enabled: false, expression: "service == \"p95\" && log_count > 1000" }];
     const base = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) => String(input) === "/api/alerting/alerts"
-      ? json({ alerts: [{ id: "a2", rule_id: "r1", service: "checkout", state: "resolved", value: 0, fired_at: "2026-10-30T10:00:00Z", created_at: "2026-10-30T10:00:00Z" }, { id: "a3", rule_id: "r1", service: "cart", state: "resolved", value: 35712, fired_at: "2026-10-30T09:00:00Z", created_at: "2026-10-30T09:00:00Z" }] })
+      ? json({ alerts: [{ id: "a2", rule_id: "r1", namespace: "acme", service: "checkout", state: "resolved", value: 0, fired_at: "2026-10-30T10:00:00Z", created_at: "2026-10-30T10:00:00Z" }, { id: "a3", rule_id: "r1", namespace: "acme", service: "cart", state: "resolved", value: 35712, fired_at: "2026-10-30T09:00:00Z", created_at: "2026-10-30T09:00:00Z" }] })
       : base(input, init));
     const { ui, wait } = await render();
     await wait(() => expect(ui.getByText("Disabled")).toBeTruthy());
@@ -174,6 +176,7 @@ describe("AlertsPage", () => {
     await act(async () => ui.getByRole("menuitem", { name: "Test against current data", hidden: true }).click());
     await wait(() => expect(ui.getByText("Would fire")).toBeTruthy());
     expect(ui.getByText("error_rate 9.25%")).toBeTruthy();
+    expect(ui.getByText("acme/checkout")).toBeTruthy();
     await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
     await wait(() => expect(document.activeElement).toBe(ui.getByRole("button", { name: "Checkout errors actions" })));
     await act(async () => ui.getByRole("button", { name: "Checkout errors actions" }).click());
@@ -210,13 +213,26 @@ describe("AlertsPage", () => {
     await wait(() => expect(ui.getByText("Discard changes?")).toBeTruthy());
     await act(async () => ui.getByRole("button", { name: "Keep editing" }).click());
     expect(ui.queryByText("Discard changes?")).toBeNull();
-    const name = ui.getByLabelText(/^Name/, { selector: "input" }) as HTMLInputElement;
+    const name = ui.getByLabelText(/^Name\b/, { selector: "input" }) as HTMLInputElement;
     expect(name.value).toBe("Errors");
     await act(async () => fireEvent.keyDown(name, { key: "Escape" }));
     await wait(() => expect(ui.getByText("Discard changes?")).toBeTruthy());
     expect(form()).not.toBeNull();
     await act(async () => ui.getByRole("button", { name: "Discard changes" }).click());
     await wait(() => expect(form()).toBeNull());
+  });
+
+  it("suggests namespaces and discovers services within the selected namespace", async () => {
+    const { ui, wait, input } = await render();
+    await act(async () => ui.getByRole("button", { name: "New rule" }).click());
+    await act(async () => ui.getByRole("combobox", { name: "Namespace" }).focus());
+    await input("Namespace", "ac");
+    await wait(() => expect(ui.getByRole("option", { name: "acme", hidden: true })).toBeTruthy());
+    await act(async () => ui.getByRole("option", { name: "acme", hidden: true }).click());
+    await act(async () => ui.getByRole("combobox", { name: "Service" }).focus());
+    await input("Service", "acme");
+    await wait(() => expect(ui.getByRole("option", { name: "acme-worker", hidden: true })).toBeTruthy());
+    expect(ui.queryByRole("option", { name: "checkout" })).toBeNull();
   });
 
   it("closes the service suggestions on Escape without asking to discard", async () => {
@@ -275,7 +291,7 @@ describe("AlertsPage", () => {
     await act(async () => ui.getByRole("menuitem", { name: "Test against current data", hidden: true }).click());
     await wait(() => expect(ui.getByText("Testing the rule")).toBeTruthy());
     await act(async () => ui.getByRole("button", { name: "Close test" }).click());
-    await act(async () => answer(json({ rule, results: [{ service: "checkout", triggered: true, env: {} }] })));
+    await act(async () => answer(json({ rule, results: [{ namespace: "acme", service: "checkout", triggered: true, env: {} }] })));
     await act(async () => {});
     expect(ui.queryByText("Would fire")).toBeNull();
   });

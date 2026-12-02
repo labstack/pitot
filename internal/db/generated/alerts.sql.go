@@ -67,18 +67,19 @@ func (q *Queries) DeleteAlertsByRuleIDAndState(ctx context.Context, arg DeleteAl
 }
 
 const getAlert = `-- name: GetAlert :one
-SELECT id, rule_id, service, state, value, fired_at, resolved_at, repeated_at, last_evaluated_at, last_delivery_status, last_delivery_at, created_at FROM alerts WHERE rule_id = ? AND service = ?
+SELECT id, rule_id, service, state, value, fired_at, resolved_at, repeated_at, last_evaluated_at, last_delivery_status, last_delivery_at, created_at, namespace FROM alerts WHERE rule_id = ? AND namespace = ? AND service = ?
 ORDER BY state IN ('pending', 'firing') DESC, created_at DESC
 LIMIT 1
 `
 
 type GetAlertParams struct {
-	RuleID  string `json:"rule_id"`
-	Service string `json:"service"`
+	RuleID    string `json:"rule_id"`
+	Namespace string `json:"namespace"`
+	Service   string `json:"service"`
 }
 
 func (q *Queries) GetAlert(ctx context.Context, arg GetAlertParams) (Alert, error) {
-	row := q.db.QueryRowContext(ctx, getAlert, arg.RuleID, arg.Service)
+	row := q.db.QueryRowContext(ctx, getAlert, arg.RuleID, arg.Namespace, arg.Service)
 	var i Alert
 	err := row.Scan(
 		&i.ID,
@@ -93,12 +94,13 @@ func (q *Queries) GetAlert(ctx context.Context, arg GetAlertParams) (Alert, erro
 		&i.LastDeliveryStatus,
 		&i.LastDeliveryAt,
 		&i.CreatedAt,
+		&i.Namespace,
 	)
 	return i, err
 }
 
 const getAlertByID = `-- name: GetAlertByID :one
-SELECT id, rule_id, service, state, value, fired_at, resolved_at, repeated_at, last_evaluated_at, last_delivery_status, last_delivery_at, created_at FROM alerts WHERE id = ?
+SELECT id, rule_id, service, state, value, fired_at, resolved_at, repeated_at, last_evaluated_at, last_delivery_status, last_delivery_at, created_at, namespace FROM alerts WHERE id = ?
 `
 
 func (q *Queries) GetAlertByID(ctx context.Context, id string) (Alert, error) {
@@ -117,16 +119,34 @@ func (q *Queries) GetAlertByID(ctx context.Context, id string) (Alert, error) {
 		&i.LastDeliveryStatus,
 		&i.LastDeliveryAt,
 		&i.CreatedAt,
+		&i.Namespace,
 	)
 	return i, err
 }
 
 const listAlerts = `-- name: ListAlerts :many
-SELECT id, rule_id, service, state, value, fired_at, resolved_at, repeated_at, last_evaluated_at, last_delivery_status, last_delivery_at, created_at FROM alerts ORDER BY created_at DESC
+SELECT id, rule_id, service, state, value, fired_at, resolved_at, repeated_at, last_evaluated_at, last_delivery_status, last_delivery_at, created_at, namespace FROM alerts
+WHERE (CAST(?1 AS TEXT) = '' OR state = ?1)
+  AND (CAST(?2 AS TEXT) = '' OR namespace = ?2)
+  AND (CAST(?3 AS TEXT) = '' OR service = ?3)
+  AND (CAST(?4 AS TEXT) = '' OR rule_id = ?4)
+ORDER BY created_at DESC
 `
 
-func (q *Queries) ListAlerts(ctx context.Context) ([]Alert, error) {
-	rows, err := q.db.QueryContext(ctx, listAlerts)
+type ListAlertsParams struct {
+	StateFilter     string `json:"state_filter"`
+	NamespaceFilter string `json:"namespace_filter"`
+	ServiceFilter   string `json:"service_filter"`
+	RuleFilter      string `json:"rule_filter"`
+}
+
+func (q *Queries) ListAlerts(ctx context.Context, arg ListAlertsParams) ([]Alert, error) {
+	rows, err := q.db.QueryContext(ctx, listAlerts,
+		arg.StateFilter,
+		arg.NamespaceFilter,
+		arg.ServiceFilter,
+		arg.RuleFilter,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -147,6 +167,7 @@ func (q *Queries) ListAlerts(ctx context.Context) ([]Alert, error) {
 			&i.LastDeliveryStatus,
 			&i.LastDeliveryAt,
 			&i.CreatedAt,
+			&i.Namespace,
 		); err != nil {
 			return nil, err
 		}
@@ -161,12 +182,12 @@ func (q *Queries) ListAlerts(ctx context.Context) ([]Alert, error) {
 	return items, nil
 }
 
-const listAlertsByRuleID = `-- name: ListAlertsByRuleID :many
-SELECT id, rule_id, service, state, value, fired_at, resolved_at, repeated_at, last_evaluated_at, last_delivery_status, last_delivery_at, created_at FROM alerts WHERE rule_id = ? ORDER BY created_at DESC
+const listOpenRuleAlerts = `-- name: ListOpenRuleAlerts :many
+SELECT id, rule_id, service, state, value, fired_at, resolved_at, repeated_at, last_evaluated_at, last_delivery_status, last_delivery_at, created_at, namespace FROM alerts WHERE rule_id = ? AND state IN ('pending', 'firing')
 `
 
-func (q *Queries) ListAlertsByRuleID(ctx context.Context, ruleID string) ([]Alert, error) {
-	rows, err := q.db.QueryContext(ctx, listAlertsByRuleID, ruleID)
+func (q *Queries) ListOpenRuleAlerts(ctx context.Context, ruleID string) ([]Alert, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenRuleAlerts, ruleID)
 	if err != nil {
 		return nil, err
 	}
@@ -187,86 +208,7 @@ func (q *Queries) ListAlertsByRuleID(ctx context.Context, ruleID string) ([]Aler
 			&i.LastDeliveryStatus,
 			&i.LastDeliveryAt,
 			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listAlertsByService = `-- name: ListAlertsByService :many
-SELECT id, rule_id, service, state, value, fired_at, resolved_at, repeated_at, last_evaluated_at, last_delivery_status, last_delivery_at, created_at FROM alerts WHERE service = ? ORDER BY created_at DESC
-`
-
-func (q *Queries) ListAlertsByService(ctx context.Context, service string) ([]Alert, error) {
-	rows, err := q.db.QueryContext(ctx, listAlertsByService, service)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Alert{}
-	for rows.Next() {
-		var i Alert
-		if err := rows.Scan(
-			&i.ID,
-			&i.RuleID,
-			&i.Service,
-			&i.State,
-			&i.Value,
-			&i.FiredAt,
-			&i.ResolvedAt,
-			&i.RepeatedAt,
-			&i.LastEvaluatedAt,
-			&i.LastDeliveryStatus,
-			&i.LastDeliveryAt,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listAlertsByState = `-- name: ListAlertsByState :many
-SELECT id, rule_id, service, state, value, fired_at, resolved_at, repeated_at, last_evaluated_at, last_delivery_status, last_delivery_at, created_at FROM alerts WHERE state = ? ORDER BY created_at DESC
-`
-
-func (q *Queries) ListAlertsByState(ctx context.Context, state string) ([]Alert, error) {
-	rows, err := q.db.QueryContext(ctx, listAlertsByState, state)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Alert{}
-	for rows.Next() {
-		var i Alert
-		if err := rows.Scan(
-			&i.ID,
-			&i.RuleID,
-			&i.Service,
-			&i.State,
-			&i.Value,
-			&i.FiredAt,
-			&i.ResolvedAt,
-			&i.RepeatedAt,
-			&i.LastEvaluatedAt,
-			&i.LastDeliveryStatus,
-			&i.LastDeliveryAt,
-			&i.CreatedAt,
+			&i.Namespace,
 		); err != nil {
 			return nil, err
 		}
@@ -307,9 +249,9 @@ func (q *Queries) UpdateDeliveryStatus(ctx context.Context, arg UpdateDeliverySt
 
 const upsertAlert = `-- name: UpsertAlert :one
 INSERT INTO alerts (
-    id, rule_id, service, state, value, fired_at, resolved_at,
+    id, rule_id, namespace, service, state, value, fired_at, resolved_at,
     repeated_at, last_evaluated_at, last_delivery_status, last_delivery_at, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
     state = excluded.state,
     value = excluded.value,
@@ -320,12 +262,13 @@ ON CONFLICT(id) DO UPDATE SET
     last_delivery_status = excluded.last_delivery_status,
     last_delivery_at = excluded.last_delivery_at,
     created_at = COALESCE(NULLIF(excluded.created_at, ''), alerts.created_at)
-RETURNING id, rule_id, service, state, value, fired_at, resolved_at, repeated_at, last_evaluated_at, last_delivery_status, last_delivery_at, created_at
+RETURNING id, rule_id, service, state, value, fired_at, resolved_at, repeated_at, last_evaluated_at, last_delivery_status, last_delivery_at, created_at, namespace
 `
 
 type UpsertAlertParams struct {
 	ID                 string          `json:"id"`
 	RuleID             string          `json:"rule_id"`
+	Namespace          string          `json:"namespace"`
 	Service            string          `json:"service"`
 	State              string          `json:"state"`
 	Value              sql.NullFloat64 `json:"value"`
@@ -342,6 +285,7 @@ func (q *Queries) UpsertAlert(ctx context.Context, arg UpsertAlertParams) (Alert
 	row := q.db.QueryRowContext(ctx, upsertAlert,
 		arg.ID,
 		arg.RuleID,
+		arg.Namespace,
 		arg.Service,
 		arg.State,
 		arg.Value,
@@ -367,6 +311,7 @@ func (q *Queries) UpsertAlert(ctx context.Context, arg UpsertAlertParams) (Alert
 		&i.LastDeliveryStatus,
 		&i.LastDeliveryAt,
 		&i.CreatedAt,
+		&i.Namespace,
 	)
 	return i, err
 }

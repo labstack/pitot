@@ -151,7 +151,7 @@ func TestAnomalyScatterFloorsRetainFlatAndSingleBucketBaselines(t *testing.T) {
 					}
 					var service string
 					var current, baseline, z float64
-					if err := db.QueryRow(statement).Scan(&service, &current, &baseline, &z); err != nil {
+					if err := db.QueryRow(statement).Scan(new(string), &service, &current, &baseline, &z); err != nil {
 						t.Fatal(err)
 					}
 					denominator := 1.0
@@ -212,7 +212,7 @@ func assertEffectSizeFinding(t *testing.T, d *Detector, anomalies []Anomaly, ser
 		if score := d.calculateHealthScore(found, nil); score != 100 {
 			t.Fatalf("noise lowered health to %g", score)
 		}
-		if len(detectorAnnotations(Snapshot{Anomalies: found}, "default")) != 0 || len(d.generateInsights(found, nil)) != 0 {
+		if len(detectorAnnotations(Snapshot{Anomalies: found})) != 0 || len(d.generateInsights(found, nil)) != 0 {
 			t.Fatal("noise emitted annotations or insights")
 		}
 		return
@@ -223,7 +223,7 @@ func assertEffectSizeFinding(t *testing.T, d *Detector, anomalies []Anomaly, ser
 	if score := d.calculateHealthScore(found, nil); score >= 100 {
 		t.Fatalf("qualified finding did not lower health: %g", score)
 	}
-	annotations := detectorAnnotations(Snapshot{Anomalies: found}, "default")
+	annotations := detectorAnnotations(Snapshot{Anomalies: found})
 	severity := "warn"
 	if math.Abs(found[0].ZScore) >= 4 {
 		severity = "bad"

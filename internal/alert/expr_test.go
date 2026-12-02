@@ -128,10 +128,14 @@ func TestEnvVariablesDeclaredAndBound(t *testing.T) {
 			t.Errorf("Env.%s has no `expr` tag", f.Name)
 			continue
 		}
-		tags[name] = true
+		binding := name
+		if name == "namespace" {
+			binding = namespaceBinding
+		}
+		tags[binding] = true
 
 		// (1) bound at eval time.
-		if _, ok := act[name]; !ok {
+		if _, ok := act[binding]; !ok {
 			t.Errorf("variable %q (Env.%s) is not bound in celActivation", name, f.Name)
 		}
 
@@ -209,5 +213,17 @@ func TestCompileExpression_ReadableErrors(t *testing.T) {
 				t.Errorf("CompileExpression(%q) = %q, contains %q", tc.expr, got, raw)
 			}
 		}
+	}
+}
+
+func TestNamespaceExpressionsPreserveLiteralsCommentsAndMapFields(t *testing.T) {
+	prog, err := CompileExpression(`"é namespace" != namespace && // namespace
+ {"namespace": namespace}.namespace == "acme" && namespace == "acme"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := EvalExpression(prog, Env{Namespace: "acme"})
+	if err != nil || !got {
+		t.Fatalf("evaluated %v, %v", got, err)
 	}
 }

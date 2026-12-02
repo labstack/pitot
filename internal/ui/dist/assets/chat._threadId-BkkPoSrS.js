@@ -1,1 +1,0 @@
-import{t as e}from"./chat-CAv_AvQL.js";var t=e;export{t as component};
