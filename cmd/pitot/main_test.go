@@ -182,7 +182,7 @@ func TestCheckHealth(t *testing.T) {
 				writer.WriteHeader(test.statusCode)
 			}))
 			defer server.Close()
-			if err := checkHealth(server.URL, false, "", "", ""); (err != nil) != test.wantErr {
+			if err := checkHealth(server.URL, false, config.Config{}); (err != nil) != test.wantErr {
 				t.Fatalf("checkHealth() error = %v, wantErr %v", err, test.wantErr)
 			}
 		})
@@ -441,12 +441,12 @@ func TestHealthcheckURL(t *testing.T) {
 		{"localhost:9000", "", "http://localhost:9000/healthz"},
 		{"example.com:9000", "", "http://example.com:9000/healthz"},
 	} {
-		got, err := healthcheckURL(tc.addr, tc.cert)
+		got, err := healthcheckURL(config.Config{Addr: tc.addr, TLSCertFile: tc.cert})
 		if err != nil || got != tc.want {
 			t.Fatalf("healthcheckURL(%q) = %q, %v; want %q", tc.addr, got, err, tc.want)
 		}
 	}
-	if _, err := healthcheckURL("invalid", ""); err == nil {
+	if _, err := healthcheckURL(config.Config{Addr: "invalid", TLSCertFile: ""}); err == nil {
 		t.Fatal("expected invalid address error")
 	}
 }
@@ -455,7 +455,7 @@ func TestHealthcheckUsesEnvironmentWithoutValidatingSecrets(t *testing.T) {
 	t.Setenv("PITOT_ADDR", "[::]:9090")
 	t.Setenv("PITOT_TLS_CERT_FILE", "cert.pem")
 	t.Setenv("PITOT_AUTH_CODE_SECRET_FILE", "/missing")
-	probe, err := healthcheckURL(os.Getenv("PITOT_ADDR"), os.Getenv("PITOT_TLS_CERT_FILE"))
+	probe, err := healthcheckURL(config.Config{Addr: os.Getenv("PITOT_ADDR"), TLSCertFile: os.Getenv("PITOT_TLS_CERT_FILE")})
 	if err != nil || probe != "https://127.0.0.1:9090/healthz" {
 		t.Fatalf("probe = %s, %v", probe, err)
 	}
@@ -465,11 +465,11 @@ func TestCheckHealthWithLocalTLS(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
 	defer server.Close()
 	certFile := writeHealthcheckCertificate(t, server.Certificate().Raw)
-	if err := checkHealth(server.URL+"/healthz", true, certFile, "", ""); err != nil {
+	if err := checkHealth(server.URL+"/healthz", true, config.Config{TLSCertFile: certFile}); err != nil {
 		t.Fatal(err)
 	}
 	var verificationError *tls.CertificateVerificationError
-	if err := checkHealth(server.URL+"/healthz", false, certFile, "", ""); !errors.As(err, &verificationError) {
+	if err := checkHealth(server.URL+"/healthz", false, config.Config{TLSCertFile: certFile}); !errors.As(err, &verificationError) {
 		t.Fatalf("explicit URL must verify the certificate, got %v", err)
 	}
 	other := *server.Certificate()
@@ -484,11 +484,11 @@ func TestCheckHealthWithLocalTLS(t *testing.T) {
 	if err := os.WriteFile(otherFile, chain, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkHealth(server.URL+"/healthz", true, otherFile, "", ""); !errors.As(err, &verificationError) {
+	if err := checkHealth(server.URL+"/healthz", true, config.Config{TLSCertFile: otherFile}); !errors.As(err, &verificationError) {
 		t.Fatalf("derived IP probe must reject a different certificate, got %v", err)
 	}
 	probe := strings.Replace(server.URL, "127.0.0.1", "localhost", 1) + "/healthz"
-	if err := checkHealth(probe, true, certFile, "", ""); !errors.As(err, &verificationError) {
+	if err := checkHealth(probe, true, config.Config{TLSCertFile: certFile}); !errors.As(err, &verificationError) {
 		t.Fatalf("derived hostname probe must verify the certificate, got %v", err)
 	}
 }
@@ -588,21 +588,21 @@ func TestCheckHealthWithClientCertificate(t *testing.T) {
 	defer ts.Close()
 	certFile := writeHealthcheckCertificate(t, ts.Certificate().Raw)
 
-	probe, err := healthcheckURL(ts.Listener.Addr().String(), certFile)
+	probe, err := healthcheckURL(config.Config{Addr: ts.Listener.Addr().String(), TLSCertFile: certFile})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := checkHealth(probe, true, certFile, clientCertFile, clientKeyFile); err != nil {
+	if err := checkHealth(probe, true, config.Config{TLSCertFile: certFile, HealthcheckCertFile: clientCertFile, HealthcheckKeyFile: clientKeyFile}); err != nil {
 		t.Fatalf("healthcheck with client certificate: %v", err)
 	}
-	if err := checkHealth(probe, true, certFile, "", ""); err == nil {
+	if err := checkHealth(probe, true, config.Config{TLSCertFile: certFile}); err == nil {
 		t.Fatal("healthcheck without a client certificate must fail")
 	}
-	if err := checkHealth(probe, true, certFile, clientCertFile, ""); err == nil || !strings.Contains(err.Error(), "PITOT_HEALTHCHECK_KEY_FILE") {
+	if err := checkHealth(probe, true, config.Config{TLSCertFile: certFile, HealthcheckCertFile: clientCertFile}); err == nil || !strings.Contains(err.Error(), "PITOT_HEALTHCHECK_KEY_FILE") {
 		t.Fatalf("partial client pair must name both variables, got %v", err)
 	}
 	missing := filepath.Join(dir, "missing-key.pem")
-	if err := checkHealth(probe, true, certFile, clientCertFile, missing); err == nil || !strings.Contains(err.Error(), missing) {
+	if err := checkHealth(probe, true, config.Config{TLSCertFile: certFile, HealthcheckCertFile: clientCertFile, HealthcheckKeyFile: missing}); err == nil || !strings.Contains(err.Error(), missing) {
 		t.Fatalf("unreadable client key must name its path, got %v", err)
 	}
 	keyPEM, err := os.ReadFile(clientKeyFile)
@@ -610,7 +610,7 @@ func TestCheckHealthWithClientCertificate(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A key passed as the certificate must fail without echoing key material.
-	if err := checkHealth(probe, true, certFile, clientKeyFile, clientKeyFile); err == nil || !strings.Contains(err.Error(), clientKeyFile) || strings.Contains(err.Error(), string(keyPEM[40:80])) {
+	if err := checkHealth(probe, true, config.Config{TLSCertFile: certFile, HealthcheckCertFile: clientKeyFile, HealthcheckKeyFile: clientKeyFile}); err == nil || !strings.Contains(err.Error(), clientKeyFile) || strings.Contains(err.Error(), string(keyPEM[40:80])) {
 		t.Fatalf("invalid client pair must name its path without contents, got %v", err)
 	}
 }
@@ -633,7 +633,7 @@ func TestCheckHealthCertificateFileErrors(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			err := checkHealth("https://127.0.0.1:7520/healthz", true, path, "", "")
+			err := checkHealth("https://127.0.0.1:7520/healthz", true, config.Config{TLSCertFile: path})
 			if err == nil || !strings.HasPrefix(err.Error(), "healthcheck:") || !strings.Contains(err.Error(), path) || strings.Contains(err.Error(), contents) {
 				t.Fatalf("certificate file error must name its path without contents, got %v", err)
 			}
@@ -678,7 +678,7 @@ func TestCheckHealthTLSCertificate(t *testing.T) {
 			server.StartTLS()
 			defer server.Close()
 			certFile := writeHealthcheckCertificate(t, server.Certificate().Raw)
-			err := checkHealth(server.URL+"/healthz", true, certFile, "", "")
+			err := checkHealth(server.URL+"/healthz", true, config.Config{TLSCertFile: certFile})
 			if (err != nil) != test.wantErr {
 				t.Fatalf("checkHealth() error = %v, wantErr %v", err, test.wantErr)
 			}
@@ -725,11 +725,11 @@ func TestCheckHealthWithInterfaceTLS(t *testing.T) {
 			})
 			t.Setenv("PITOT_ADDR", addr)
 			t.Setenv("PITOT_TLS_CERT_FILE", certFile)
-			probe, err := healthcheckURL(os.Getenv("PITOT_ADDR"), os.Getenv("PITOT_TLS_CERT_FILE"))
+			probe, err := healthcheckURL(config.Config{Addr: os.Getenv("PITOT_ADDR"), TLSCertFile: os.Getenv("PITOT_TLS_CERT_FILE")})
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = checkHealth(probe, true, certFile, "", "")
+			err = checkHealth(probe, true, config.Config{TLSCertFile: certFile})
 			var verificationError *tls.CertificateVerificationError
 			if strings.HasSuffix(addr, "example.com:7520") {
 				if !errors.As(err, &verificationError) {
@@ -742,7 +742,7 @@ func TestCheckHealthWithInterfaceTLS(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = checkHealth(explicitProbe, derivedProbe, certFile, "", "")
+			err = checkHealth(explicitProbe, derivedProbe, config.Config{TLSCertFile: certFile})
 			if !errors.As(err, &verificationError) {
 				t.Fatalf("explicit TLS probe must use system verification, got %v", err)
 			}
@@ -817,14 +817,14 @@ func TestCheckHealthDerivedIgnoresEnvironmentProxy(t *testing.T) {
 			})
 			t.Setenv("PITOT_ADDR", addr)
 			t.Setenv("PITOT_TLS_CERT_FILE", certFile)
-			probe, err := healthcheckURL(os.Getenv("PITOT_ADDR"), os.Getenv("PITOT_TLS_CERT_FILE"))
+			probe, err := healthcheckURL(config.Config{Addr: os.Getenv("PITOT_ADDR"), TLSCertFile: os.Getenv("PITOT_TLS_CERT_FILE")})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := checkHealth(probe, true, certFile, "", ""); err != nil {
+			if err := checkHealth(probe, true, config.Config{TLSCertFile: certFile}); err != nil {
 				t.Fatalf("derived %s probe with unreachable proxy: %v", scheme, err)
 			}
-			if err := checkHealth(probe, false, certFile, "", ""); err == nil || !strings.Contains(err.Error(), strings.TrimPrefix(os.Getenv("HTTP_PROXY"), "http://")) {
+			if err := checkHealth(probe, false, config.Config{TLSCertFile: certFile}); err == nil || !strings.Contains(err.Error(), strings.TrimPrefix(os.Getenv("HTTP_PROXY"), "http://")) {
 				t.Fatalf("explicit %s probe must use the unreachable proxy, got %v", scheme, err)
 			}
 		})
@@ -871,5 +871,36 @@ func TestApplyConfiguredIngestTokenLogsWithoutToken(t *testing.T) {
 	}
 	if strings.Count(output, "PITOT_INGEST_TOKEN") != 2 {
 		t.Fatalf("logs must report both outcomes by setting name: %s", output)
+	}
+}
+
+func TestDerivedACMEHealthProbeVerifiesDomainOnLoopback(t *testing.T) {
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS.ServerName != "example.com" || r.URL.Path != "/healthz" {
+			t.Errorf("probe name %q path %q", r.TLS.ServerName, r.URL.Path)
+		}
+	}))
+	defer ts.Close()
+	original := http.DefaultTransport
+	http.DefaultTransport = ts.Client().Transport.(*http.Transport).Clone()
+	defer func() { http.DefaultTransport = original }()
+	cfg := config.Config{Addr: ts.Listener.Addr().String(), TLSACMEDomain: "EXAMPLE.com"}
+	probe, err := healthcheckURL(cfg)
+	if err != nil || probe != ts.URL+"/healthz" {
+		t.Fatalf("derived probe = %s, %v", probe, err)
+	}
+	if err := checkHealth(probe, true, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := browserLoginURL(cfg).String(); got != "https://example.com/login" {
+		t.Fatal(got)
+	}
+	cfg.TLSACMEDomain = "wrong.example"
+	if err := checkHealth(probe, true, cfg); err == nil {
+		t.Fatal("probe trusted certificate for wrong domain")
+	}
+	cfg.TLSCertFile = "manual.pem"
+	if _, err := healthcheckURL(cfg); err == nil {
+		t.Fatal("probe accepted conflicting certificate sources")
 	}
 }

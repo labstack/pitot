@@ -13,6 +13,37 @@ Use direct TLS or terminate TLS at a reverse proxy.
 
 ## Direct TLS
 
+### Automatic certificates with ACME
+
+Point the public DNS record for a single hostname at Pitot and let incoming TCP
+connections on port 443 reach its listener. Configure the same hostname in Pitot.
+
+```sh
+export PITOT_ADDR=:443
+export PITOT_TLS_ACME_DOMAIN=pitot.example.com
+# Optional account contact
+export PITOT_TLS_ACME_EMAIL=ops@example.com
+```
+
+On the first connection for that hostname, Pitot requests a certificate from
+Let's Encrypt and accepts its subscriber agreement. The CA validates the name
+on port 443 using TLS-ALPN-01. Port 80 can stay closed. Any load balancer on
+this path must pass the TLS handshake through to Pitot.
+
+Browse to `https://pitot.example.com`. Pitot uses this origin for setup,
+MCP and suggested ingest endpoints. OIDC still requires an explicit
+`PITOT_PUBLIC_URL`. The listener accepts only the configured TLS server name.
+Leave `PITOT_TLS_CERT_FILE`, `PITOT_TLS_KEY_FILE` and `PITOT_TLS_CLIENT_CA_FILE`
+unset when using ACME.
+
+Pitot renews in the background while active connections continue. If issuance
+fails, the log includes the CA error and the next attempt time. Keep
+`PITOT_DATA_DIR/acme/` in backups so restarts can reuse a valid certificate.
+The derived `pitot healthcheck` verifies the ACME domain even when dialing
+the loopback IP.
+
+### Use your own certificate files
+
 Set both files; supplying only one fails startup:
 
 ```sh

@@ -12,7 +12,11 @@ Pitot is one process and one persistent data directory. Back up the directory
 as a unit.
 
 The directory holds atomic telemetry Parquet batches, rebuildable query state,
-and the control SQLite database. Preserve all three together.
+and the control SQLite database. With automatic TLS it also holds the ACME
+account key and certificate with its private key. Include `PITOT_DATA_DIR/acme/`
+in the backup. Preserve owner-only permissions (`0700` directory, `0600` files)
+so the restored instance can serve its cached certificate and avoid CA rate
+limits from repeated issuance.
 
 ## Take a cold backup
 

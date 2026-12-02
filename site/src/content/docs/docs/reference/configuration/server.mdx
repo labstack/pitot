@@ -25,6 +25,8 @@ Vendor credentials and endpoints keep the vendor's documented names.
 | `PITOT_PPROF_ENABLED` | boolean | `false` |
 | `PITOT_PUBLIC_URL` | string | — |
 | `PITOT_QUERY_CACHE_TTL` | duration | `1m` |
+| `PITOT_TLS_ACME_DOMAIN` | string | — |
+| `PITOT_TLS_ACME_EMAIL` | string | — |
 | `PITOT_TLS_CERT_FILE` | string | — |
 | `PITOT_TLS_CLIENT_CA_FILE` | string | — |
 | `PITOT_TLS_KEY_FILE` | string | — |
@@ -50,11 +52,19 @@ Exposes Go's net/http/pprof handlers at /debug/pprof/* for CPU/heap/mutex/gorout
 
 ### `PITOT_PUBLIC_URL`
 
-Sets the external browser origin, MCP token audience, and trusted MCP request origin. Required for OIDC; HTTPS is required with MCP.
+Sets the external browser origin, MCP token audience, and trusted MCP request origin. Defaults to HTTPS on the ACME domain. Required explicitly for OIDC; HTTPS is required with MCP.
 
 ### `PITOT_QUERY_CACHE_TTL`
 
 The oldest a dashboard panel, exemplar or trace detail result served from memory may be, measured from the end of the time window it covers (for traces and exemplars, from when their run started). A result younger than half the TTL is served as is; one younger than the TTL is served while one background run refreshes it; an older one is rerun. A request with Cache-Control: no-cache, such as a dashboard's manual refresh, always reruns. Zero disables the cache; concurrent identical requests still share one execution.
+
+### `PITOT_TLS_ACME_DOMAIN`
+
+Selects a single public DNS hostname for automatic HTTPS with Let's Encrypt on port 443. Excludes manual TLS and client certificates.
+
+### `PITOT_TLS_ACME_EMAIL`
+
+Sets an optional ACME account contact address. Requires PITOT_TLS_ACME_DOMAIN.
 
 ### `PITOT_TLS_CERT_FILE`
 

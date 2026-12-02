@@ -182,6 +182,13 @@ mobile SDK or a public Pitot listener.
 
 ## TLS and reverse proxies
 
+For automatic TLS, set `PITOT_ADDR=:443` and `PITOT_TLS_ACME_DOMAIN` to the
+public DNS name pointing at the listener. Optionally set `PITOT_TLS_ACME_EMAIL`
+as the account contact. Pitot obtains and renews certificates from Let's Encrypt
+using TLS-ALPN-01 on port 443. Port 80 can stay closed. ACME is mutually
+exclusive with manual certificate, key and client CA settings. The ACME
+hostname supplies the default HTTPS public origin. Set it explicitly for OIDC.
+
 Setting both `PITOT_TLS_CERT_FILE` and `PITOT_TLS_KEY_FILE` enables TLS 1.3 on
 the shared listener. A proxy must forward HTTP/2 to Pitot for gRPC: use
 h2c for a plaintext backend, or HTTP/2 over TLS when Pitot has a certificate.
@@ -206,8 +213,9 @@ MCP also validates `Origin` before authentication; see
 
 `pitot healthcheck` derives `/healthz` from `PITOT_ADDR` or its built-in
 default. Empty, `0.0.0.0`, and `::` bind hosts become `127.0.0.1`.
-`PITOT_TLS_CERT_FILE` selects HTTPS. Derived probes bypass environment proxies.
-HTTPS IP-literal probes trust only the configured certificate and verify its
+Either `PITOT_TLS_ACME_DOMAIN` or `PITOT_TLS_CERT_FILE` selects HTTPS. Derived
+probes bypass environment proxies. In ACME mode IP probes send and verify the
+configured DNS name using the system trust store. With manual TLS, IP probes trust only the configured certificate and verify its
 first DNS or IP SAN, which may differ from the bind IP; hostname probes verify
 normally. Derived HTTPS probes present `PITOT_HEALTHCHECK_CERT_FILE` and
 `PITOT_HEALTHCHECK_KEY_FILE` when set, so they pass a listener with
@@ -284,8 +292,9 @@ and pgx are not required.
 
 The supported portable baseline is a **cold backup** of the complete
 `PITOT_DATA_DIR`. It contains atomic telemetry Parquet batches, query state,
-and the control SQLite database; copying only one
-subdirectory does not produce a recoverable installation.
+and the control SQLite database. When using ACME, include `acme/` with its
+account key and certificate/private key. Preserve directory mode `0700` and file
+mode `0600`. Restoring a valid certificate avoids new orders and CA rate limits.
 
 1. Record the running Pitot version and configuration, excluding secrets from
    ordinary logs or tickets.

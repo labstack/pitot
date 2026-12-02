@@ -58,10 +58,11 @@ mode. See
 ## Health probes
 
 With no URL, `healthcheck` reads only `PITOT_ADDR`,
-`PITOT_TLS_CERT_FILE`, `PITOT_HEALTHCHECK_CERT_FILE` and
+`PITOT_TLS_CERT_FILE`, `PITOT_TLS_ACME_DOMAIN`, `PITOT_HEALTHCHECK_CERT_FILE` and
 `PITOT_HEALTHCHECK_KEY_FILE`. Unspecified bind hosts become `127.0.0.1`.
-A certificate selects HTTPS. Derived probes bypass environment proxies;
-HTTPS IP probes trust the configured certificate and verify its first DNS or
+Either TLS setting selects HTTPS. Derived probes bypass environment proxies.
+With `PITOT_TLS_ACME_DOMAIN`, an IP probe sends that hostname in SNI and
+verifies its certificate using system roots. With manual TLS, IP probes trust the configured certificate and verify its first DNS or
 IP SAN. Hostname probes use normal verification. Derived HTTPS probes present
 the healthcheck client certificate when one is configured, for a listener that
 [requires client certificates](/docs/guides/tls#require-client-certificates).

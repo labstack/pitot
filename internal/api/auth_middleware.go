@@ -68,7 +68,7 @@ func RegisterAuthMiddleware(e *echo.Echo, users *auth.UserStore, sessions *auth.
 	}
 	// Pre-routing middleware runs before session loading and authentication,
 	// including on the browser MCP mount and methods other than POST.
-	publicOrigin := serializedMCPOrigin(cfg.PublicURL)
+	publicOrigin := serializedMCPOrigin(cfg.EffectivePublicURL())
 	e.Pre(func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
 			if path := c.Request().URL.Path; (path == "/mcp" || path == "/api/mcp") && !trustedMCPOrigin(c.Request(), publicOrigin) {

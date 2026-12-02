@@ -75,24 +75,23 @@ func main() {
 		fmt.Println(version)
 		return
 	}
-	var healthEnvironment map[string]string
-	if healthURL != "" || derivedProbe {
-		healthEnvironment = make(map[string]string)
-		for _, assignment := range os.Environ() {
-			name, value, _ := strings.Cut(assignment, "=")
-			healthEnvironment[name] = value
-		}
-	}
+	var probeConfig config.Config
 	if derivedProbe {
-		healthURL, err = healthcheckURL(healthEnvironment["PITOT_ADDR"], healthEnvironment["PITOT_TLS_CERT_FILE"])
+		probeConfig = config.Config{
+			Addr:                os.Getenv("PITOT_ADDR"),
+			TLSCertFile:         os.Getenv("PITOT_TLS_CERT_FILE"),
+			TLSACMEDomain:       os.Getenv("PITOT_TLS_ACME_DOMAIN"),
+			HealthcheckCertFile: os.Getenv("PITOT_HEALTHCHECK_CERT_FILE"),
+			HealthcheckKeyFile:  os.Getenv("PITOT_HEALTHCHECK_KEY_FILE"),
+		}
+		healthURL, err = healthcheckURL(probeConfig)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
 	}
 	if healthURL != "" || derivedProbe {
-		if err := checkHealth(healthURL, derivedProbe, healthEnvironment["PITOT_TLS_CERT_FILE"],
-			healthEnvironment["PITOT_HEALTHCHECK_CERT_FILE"], healthEnvironment["PITOT_HEALTHCHECK_KEY_FILE"]); err != nil {
+		if err := checkHealth(healthURL, derivedProbe, probeConfig); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -122,10 +121,18 @@ func main() {
 	}
 	cfg.LogStartup()
 	var certificate *server.CertificateReloader
-	if cfg.TLSEnabled() {
+	if cfg.ManualTLSEnabled() {
 		certificate, err = server.LoadCertificate(cfg.TLSCertFile, cfg.TLSKeyFile)
 		if err != nil {
 			slog.Error("invalid configuration", "err", err)
+			os.Exit(1)
+		}
+	}
+	var acmeManager *server.ACMEManager
+	if cfg.ACMEEnabled() {
+		acmeManager, err = server.NewACMEManager(cfg)
+		if err != nil {
+			slog.Error("initialize ACME cache failed", "err", err)
 			os.Exit(1)
 		}
 	}
@@ -259,7 +266,7 @@ func main() {
 			slog.Error("setup token init failed", "err", err)
 			os.Exit(1)
 		}
-		printSetupBanner(cfg.Addr, token)
+		printSetupBanner(cfg, token)
 	}
 
 	stopIngestTokenFlusher := settingsStore.StartIngestTokenLastUsedFlusher()
@@ -449,13 +456,17 @@ func main() {
 	if certificate != nil {
 		httpSrv.TLSConfig.GetCertificate = certificate.GetCertificate
 	}
+	if acmeManager != nil {
+		acmeManager.Configure(httpSrv)
+		go acmeManager.Run(ctx)
+	}
 	if clientCAs != nil {
 		server.RequireClientCertificates(httpSrv, clientCAs)
 	}
 	go func() {
 		slog.Info("HTTP and OTLP listening", "addr", cfg.Addr, "tls", cfg.TLSEnabled(), "client_certificates", clientCAs != nil)
 		var err error
-		if certificate != nil {
+		if cfg.TLSEnabled() {
 			err = httpSrv.ListenAndServeTLS("", "")
 		} else {
 			err = httpSrv.ListenAndServe()
@@ -617,7 +628,16 @@ func runRepair(root string, command repairCommand, output io.Writer) error {
 	}
 }
 
-func healthcheckURL(addr, certFile string) (string, error) {
+func healthcheckURL(cfg config.Config) (string, error) {
+	if cfg.TLSACMEDomain != "" {
+		if cfg.TLSCertFile != "" {
+			return "", errors.New("PITOT_TLS_CERT_FILE and PITOT_TLS_ACME_DOMAIN cannot both be set")
+		}
+		if _, err := config.ParseACMEDomain(cfg.TLSACMEDomain); err != nil {
+			return "", err
+		}
+	}
+	addr := cfg.Addr
 	if addr == "" {
 		addr = config.DefaultAddr
 	}
@@ -632,17 +652,18 @@ func healthcheckURL(addr, certFile string) (string, error) {
 		host = "127.0.0.1"
 	}
 	scheme := "http"
-	if certFile != "" {
+	if cfg.TLSCertFile != "" || cfg.ACMEEnabled() {
 		scheme = "https"
 	}
 	return (&url.URL{Scheme: scheme, Host: net.JoinHostPort(host, port), Path: "/healthz"}).String(), nil
 }
 
-func checkHealth(healthURL string, derivedProbe bool, certFile, clientCertFile, clientKeyFile string) error {
+func checkHealth(healthURL string, derivedProbe bool, cfg config.Config) error {
+	clientCertFile, clientKeyFile := cfg.HealthcheckCertFile, cfg.HealthcheckKeyFile
 	client := &http.Client{Timeout: 3 * time.Second}
 	if derivedProbe {
-		// Derived probes bypass proxies. HTTPS IP literals trust only the configured
-		// certificate and verify its first DNS or IP SAN instead of the bind IP.
+		// Derived probes bypass proxies. IP probes verify the ACME domain or
+		// trust the configured manual certificate and verify its first SAN.
 		// Hostnames verify normally; explicit URLs retain all default behaviour.
 		// A configured healthcheck client certificate is presented on derived
 		// HTTPS probes so the check passes a listener that requires one.
@@ -652,6 +673,9 @@ func checkHealth(healthURL string, derivedProbe bool, certFile, clientCertFile, 
 		}
 		transport := http.DefaultTransport.(*http.Transport).Clone()
 		transport.Proxy = nil
+		if transport.TLSClientConfig == nil {
+			transport.TLSClientConfig = &tls.Config{}
+		}
 		if probe.Scheme == "https" && (clientCertFile != "" || clientKeyFile != "") {
 			if clientCertFile == "" || clientKeyFile == "" {
 				return fmt.Errorf("healthcheck: PITOT_HEALTHCHECK_CERT_FILE and PITOT_HEALTHCHECK_KEY_FILE must both be set")
@@ -661,42 +685,18 @@ func checkHealth(healthURL string, derivedProbe bool, certFile, clientCertFile, 
 				// Key-pair errors describe structure only, never key material.
 				return fmt.Errorf("healthcheck: load client certificate %q and key %q: %w", clientCertFile, clientKeyFile, err)
 			}
-			transport.TLSClientConfig = &tls.Config{Certificates: []tls.Certificate{pair}}
+			transport.TLSClientConfig.Certificates = []tls.Certificate{pair}
 		}
 		if _, err := netip.ParseAddr(probe.Hostname()); probe.Scheme == "https" && err == nil {
-			data, err := os.ReadFile(certFile)
-			if err != nil {
-				return fmt.Errorf("healthcheck: read certificate %q: %w", certFile, err)
-			}
-			var block *pem.Block
-			for len(data) > 0 {
-				block, data = pem.Decode(data)
-				if block == nil || block.Type == "CERTIFICATE" {
-					break
+			if cfg.ACMEEnabled() {
+				domain, err := config.ParseACMEDomain(cfg.TLSACMEDomain)
+				if err != nil {
+					return err
 				}
+				transport.TLSClientConfig.ServerName = domain
+			} else if err := trustHealthcheckCert(transport.TLSClientConfig, cfg.TLSCertFile); err != nil {
+				return err
 			}
-			if block == nil || block.Type != "CERTIFICATE" {
-				return fmt.Errorf("healthcheck: no certificate in %q", certFile)
-			}
-			leaf, err := x509.ParseCertificate(block.Bytes)
-			if err != nil {
-				return fmt.Errorf("healthcheck: parse certificate %q: %w", certFile, err)
-			}
-			var serverName string
-			if len(leaf.DNSNames) > 0 {
-				serverName = leaf.DNSNames[0]
-			} else if len(leaf.IPAddresses) > 0 {
-				serverName = leaf.IPAddresses[0].String()
-			} else {
-				return fmt.Errorf("healthcheck: certificate %q has no DNS or IP SAN", certFile)
-			}
-			roots := x509.NewCertPool()
-			roots.AddCert(leaf)
-			if transport.TLSClientConfig == nil {
-				transport.TLSClientConfig = &tls.Config{}
-			}
-			transport.TLSClientConfig.RootCAs = roots
-			transport.TLSClientConfig.ServerName = serverName
 		}
 		defer transport.CloseIdleConnections()
 		client.Transport = transport
@@ -710,6 +710,41 @@ func checkHealth(healthURL string, derivedProbe bool, certFile, clientCertFile, 
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("healthcheck: %s returned %s", healthURL, response.Status)
 	}
+	return nil
+}
+
+func trustHealthcheckCert(clientTLS *tls.Config, certFile string) error {
+	data, err := os.ReadFile(certFile)
+	if err != nil {
+		return fmt.Errorf("healthcheck: read certificate %q: %w", certFile, err)
+	}
+	var block *pem.Block
+	for len(data) > 0 {
+		block, data = pem.Decode(data)
+		if block == nil || block.Type == "CERTIFICATE" {
+			break
+		}
+	}
+	if block == nil || block.Type != "CERTIFICATE" {
+		return fmt.Errorf("healthcheck: no certificate in %q", certFile)
+	}
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return fmt.Errorf("healthcheck: parse certificate %q: %w", certFile, err)
+	}
+	var serverName string
+	if len(leaf.DNSNames) > 0 {
+		serverName = leaf.DNSNames[0]
+	} else if len(leaf.IPAddresses) > 0 {
+		serverName = leaf.IPAddresses[0].String()
+	} else {
+		return fmt.Errorf("healthcheck: certificate %q has no DNS or IP SAN", certFile)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(leaf)
+
+	clientTLS.RootCAs = roots
+	clientTLS.ServerName = serverName
 	return nil
 }
 
@@ -795,7 +830,7 @@ func applyConfiguredIngestToken(ctx context.Context, store *settings.Store, toke
 }
 
 func browserLoginURL(cfg config.Config) *url.URL {
-	if publicURL, err := url.Parse(strings.TrimSpace(cfg.PublicURL)); err == nil && publicURL.Scheme != "" && publicURL.Host != "" {
+	if publicURL, err := url.Parse(cfg.EffectivePublicURL()); err == nil && publicURL.Scheme != "" && publicURL.Host != "" {
 		publicURL.Path = "/login"
 		publicURL.RawQuery = ""
 		publicURL.Fragment = ""
@@ -812,12 +847,12 @@ func setupBannerRequired(userCount int64, cfg config.Config) bool {
 	return userCount == 0 && cfg.SCIMToken == ""
 }
 
-func printSetupBanner(httpAddr, token string) {
+func printSetupBanner(cfg config.Config, token string) {
 	lines := []string{
 		"============================================================",
 		" PITOT SETUP",
 		"",
-		" Open:  " + setupLoginURL(httpAddr) + "?setup_token=" + url.QueryEscape(token),
+		" Open:  " + browserLoginURL(cfg).String() + "?setup_token=" + url.QueryEscape(token),
 		" Valid: one-time use, expires in 1 hour",
 		" Note:  this URL disappears after the first admin is created",
 		" Warn:  it contains an administrator credential — this output may",
