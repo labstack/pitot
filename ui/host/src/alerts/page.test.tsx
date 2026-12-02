@@ -4,7 +4,6 @@ import { fireEvent, within } from "@testing-library/dom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import exploreCases from "../../../../internal/api/testdata/alert-explore.json";
 import type { Rule } from "./api";
 
 const viewer = vi.hoisted(() => ({ role: "operator" }));
@@ -66,6 +65,17 @@ describe("AlertsPage", () => {
   });
 
   it("opens what each rule watches in Explore", async () => {
+    // The API parse test checks these same query strings in testdata/alert-explore.json.
+    const exploreCases: Array<Pick<Rule, "namespace" | "service" | "expression"> & { text: string }> = [
+      { namespace: "acme", service: "checkout", expression: "error_rate > 0.05",
+        text: 'spans where namespace:"acme" service:"checkout" | error_rate() every auto' },
+      { namespace: "*", service: "", expression: 'service == "error_rate" && [1].exists(p95x, p95x > 0) && log_count_delta > 50',
+        text: "logs | count() by namespace, service" },
+      { namespace: "", service: 'a"b', expression: "p95 > 500",
+        text: 'spans where service:"a""b" | p95(duration) by namespace every auto' },
+      { namespace: "acme", service: "*", expression: "throughput == 0",
+        text: 'spans where namespace:"acme" | count() by service every auto' },
+    ];
     rules = exploreCases.map(({ namespace, service, expression }, i) => ({ ...rule, id: `r${i}`, namespace, service, expression }));
     const { ui, wait } = await render();
     await wait(() => expect(ui.getAllByRole("button", { name: "Open in Explore" })).toHaveLength(exploreCases.length));
