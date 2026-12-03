@@ -185,7 +185,7 @@ quality gate. See the [performance methodology](https://pitot.dev/docs/concepts/
   the wrapper supplies DuckDB's pinned headers, static libraries, and CGO flags.
   The first build needs network access to download the checksum-verified engine.
 - **[Bun](https://bun.sh)** — compiles the browser assets
-- **Node.js 24.19.0** — runs development helpers and builds the documentation site
+- **Node.js 26.14.0** — runs development helpers and builds the documentation site
 - **[just](https://just.systems)** — task runner
 - A 32-character **authentication code secret**
 

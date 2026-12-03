@@ -129,7 +129,7 @@ panel and show populated series or rows, and the gauge must have a numeric value
 The dashboard checks topology edge paths and a checkout deploy annotation's HTML
 tooltip text without reading canvas pixels. Fragment height is capped at 2000
 pixels to match the host, and messages must stop for five seconds after the first
-settled frame. CI pins Node 24.19.0 and limits the job to 15 minutes. It runs the same recipe on
+settled frame. CI pins Node 26.14.0 and limits the job to 15 minutes. It runs the same recipe on
 pull requests and pushes. Failures write `ui/host/playwright-report/index.html`
 and retain failure screenshots and first-retry traces in `ui/host/test-results/`; both directories are
 ignored by git. CI uploads available browser evidence after every run.
