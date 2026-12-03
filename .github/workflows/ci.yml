@@ -257,12 +257,11 @@ jobs:
         run: cd ui/host && bun install --frozen-lockfile
       - name: Check image driver version
         run: node scripts/playwright-image-check.mjs
-      - name: Visual comparisons
-        run: cd ui/host && bun run e2e --project visual
-      # Recorded MCP App protocol and accessibility checks; no Go server.
-      - name: MCP specs
-        if: always()
-        run: cd ui/host && bun run e2e --project mcp
+      # One run, so a failure in either project keeps its evidence: a second
+      # run would clear the first one's report and results. The MCP specs are
+      # recorded protocol and accessibility checks; neither needs a Go server.
+      - name: Visual comparisons and MCP specs
+        run: cd ui/host && bun run e2e --project visual --project mcp
       - name: Upload browser evidence and Linux baselines
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
