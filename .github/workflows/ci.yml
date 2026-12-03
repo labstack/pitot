@@ -177,6 +177,10 @@ jobs:
 
   # The performance spec runs in its own job so neither group nears Playwright's
   # 12-minute global timeout; one worker keeps its timings uncontended.
+  #
+  # Every project here drives the runner's own Google Chrome (`channel:
+  # "chrome"`), so no job installs a browser. The specs that need Playwright's
+  # Chromium run in its pinned image below.
   e2e:
     name: Browser ${{ matrix.group }}
     runs-on: ubuntu-24.04
@@ -187,7 +191,7 @@ jobs:
         include:
           # The suite runs on one worker, and most of its time is the 1100
           # viewport's accessibility and smoke specs, so each 1100 scheme gets a
-          # runner and the 1440 viewport shares one with the short MCP specs.
+          # runner and the 1440 viewport's two schemes share one.
           - group: smoke and accessibility (1100 light)
             slug: smoke-1100-light
             skip_performance: "1"
@@ -196,20 +200,14 @@ jobs:
             slug: smoke-1100-dark
             skip_performance: "1"
             args: --project=app-1100-dark
-          - group: smoke and accessibility (1440, MCP)
-            slug: smoke-1440-mcp
+          - group: smoke and accessibility (1440)
+            slug: smoke-1440
             skip_performance: "1"
-            args: --project=app-1440-light --project=app-1440-dark --project=mcp
+            args: --project=app-1440-light --project=app-1440-dark
           - group: performance
             slug: performance
             skip_performance: ""
             args: e2e/specs/app/performance.spec.ts
-          # The local Storybook catalog runs in its own job so the smoke group
-          # stays inside its timeout; `just check` stays browser-free.
-          - group: catalog
-            slug: catalog
-            skip_performance: "1"
-            args: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -226,14 +224,7 @@ jobs:
           node-version: 24.19.0
       - name: just ui-deps
         run: just ui-deps
-      - name: just e2e-browsers
-        if: startsWith(matrix.slug, 'smoke') || matrix.slug == 'catalog'
-        run: just e2e-browsers
-      - name: just design-check
-        if: matrix.slug == 'catalog'
-        run: just design-check
       - name: just e2e
-        if: matrix.slug != 'catalog'
         run: just e2e ${{ matrix.args }}
         env:
           PITOT_E2E_SKIP_PERFORMANCE: ${{ matrix.skip_performance }}
@@ -248,8 +239,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The pinned Playwright image already holds Chromium and its OS libraries, so
+  # these jobs skip the browser download and the package installs behind it.
   visual:
-    name: Browser visual
+    name: Browser visual and MCP
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     container:
@@ -266,6 +259,10 @@ jobs:
         run: node scripts/playwright-image-check.mjs
       - name: Visual comparisons
         run: cd ui/host && bun run e2e --project visual
+      # Recorded MCP App protocol and accessibility checks; no Go server.
+      - name: MCP specs
+        if: always()
+        run: cd ui/host && bun run e2e --project mcp
       - name: Upload browser evidence and Linux baselines
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -275,6 +272,36 @@ jobs:
             ui/host/playwright-report/
             ui/host/test-results/
             ui/host/e2e/__screenshots__/visual/linux/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The local Storybook catalog; `just check` stays browser-free.
+  catalog:
+    name: Browser catalog
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The browser image lacks unzip, which setup-bun needs.
+      - name: Install Bun
+        run: npm install --global bun@1.4.2
+      - name: Install UI dependencies
+        run: cd ui/host && bun install --frozen-lockfile
+      - name: Check image driver version
+        run: node scripts/playwright-image-check.mjs
+      - name: Catalog checks
+        run: cd ui/host && bun run design-check
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-evidence-catalog
+          path: |
+            ui/host/playwright-report/
+            ui/host/test-results/
           if-no-files-found: ignore
           retention-days: 7
 
