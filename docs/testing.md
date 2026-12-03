@@ -2,9 +2,9 @@
 
 Install Go, Bun, just and Google Chrome, then run `just ui-deps` and
 `just e2e-browsers`. The latter invokes the locked Playwright CLI to install its
-bundled Chromium and required Linux OS libraries; CI smoke uses the same recipe
-before running MCP tests on a clean Ubuntu runner. Linux may request sudo for OS
-packages. From `ui/host`, run `bun run e2e --help` for the pinned Playwright CLI.
+bundled Chromium and required Linux OS libraries. CI does not run it: the MCP
+specs and the catalog use the pinned Playwright image, which already holds both.
+Linux may request sudo for OS packages. From `ui/host`, run `bun run e2e --help` for the pinned Playwright CLI.
 The app matrix uses system Google Chrome. No AI provider key is
 needed. Run `just e2e` from the repository root to rebuild the embedded SPA,
 MCP App and `bin/pitot`, then run every surface. `just check` remains browser-free.
@@ -341,7 +341,7 @@ and 1024×768 using the toolbar.
   schemes at both widths. Install the locked browser with `just e2e-browsers`
   first. Accessibility errors, clipped or overlapping text, horizontal page
   overflow, covered scrollbars, and unexpected API requests fail the check.
-- CI runs the catalog in the browser smoke job, after installing Chromium;
+- CI runs the catalog in its own job, in the pinned Playwright image;
   `just check` stays browser-free. The check uses one worker, no file
   parallelism, and a 60-second story timeout to remain runnable on shared
   machines.
