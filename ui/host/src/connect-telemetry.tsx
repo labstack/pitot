@@ -91,10 +91,14 @@ function CopyIconButton({ value, label }: { value: string; label: string }) {
 }
 
 function Field({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return <KeyValueList layout="stacked" items={[{ label, hint, value: <Group gap="xs" wrap="nowrap" align="center">
+  return <Stack gap={4}>
+    <Text size="sm" fw={600}>{label}</Text>
+    <Group gap="xs" wrap="nowrap" align="center">
       <Code style={{ flex: 1, overflowX: "auto" }}>{value}</Code>
       <CopyIconButton value={value} label={`Copy ${label.toLowerCase()}`} />
-    </Group> }]} />;
+    </Group>
+    {hint && <Text c="dimmed" size="xs">{hint}</Text>}
+  </Stack>;
 }
 
 function hintLabel(token: IngestToken) {
@@ -127,17 +131,17 @@ function CreatedToken({ created, config, onDone }: { created: { name: string; va
 }
 
 function TokenRow({ token, onRevoke, disabled }: { token: IngestToken; onRevoke: () => void; disabled: boolean }) {
-  return <Group justify="space-between" align="center">
-    <Box style={{ minWidth: 0, overflowWrap: "anywhere" }}>
-      <Text size="sm" fw={600}>{token.name}</Text>
-      <KeyValueList items={[
+  return <Stack gap="xs">
+    <Group justify="space-between" align="center" wrap="nowrap">
+      <Text size="sm" fw={600} style={{ minWidth: 0, overflowWrap: "anywhere" }}>{token.name}</Text>
+      <Button variant="default" size="compact-sm" onClick={onRevoke} disabled={disabled} style={{ flex: "none" }}>Revoke</Button>
+    </Group>
+    <KeyValueList layout="grid" columns={3} items={[
         { label: "Hint", value: <Text span ff="monospace" size="sm">{hintLabel(token)}</Text> },
         { label: "Created", value: <time style={{ fontFamily: "var(--mantine-font-family-monospace)" }} dateTime={token.created_at}>{formatTimestamp(Date.parse(token.created_at))}</time> },
         { label: "Last used", value: <Text span ff="monospace" size="sm">{lastUsedLabel(token)}</Text> },
       ]} />
-    </Box>
-    <Button variant="default" size="sm" onClick={onRevoke} disabled={disabled}>Revoke</Button>
-  </Group>;
+  </Stack>;
 }
 
 function IngestTokens({ hasToken, config }: { hasToken: boolean; config: string }) {
@@ -216,7 +220,7 @@ function IngestTokens({ hasToken, config }: { hasToken: boolean; config: string 
         <form onSubmit={submit}>
           <Stack gap="xs">
             <Group align="flex-end" wrap="nowrap">
-              <TextInput label="Token name" description="Name the Collector or environment that will use it." placeholder="production-collector" maxLength={64} value={name} onChange={(event) => { create.reset(); setName(event.currentTarget.value); }} style={{ flex: 1 }} />
+              <TextInput label="Token name" description="Name the Collector or environment that will use it." placeholder="production-collector" inputWrapperOrder={["label", "description", "input", "error"]} maxLength={64} value={name} onChange={(event) => { create.reset(); setName(event.currentTarget.value); }} style={{ flex: 1 }} />
               <Button type="submit" leftSection={<Plus size={16} weight="bold" />} loading={create.isPending} disabled={name.trim() === "" || atLimit}>Create token</Button>
             </Group>
             {create.isError && <Notice tone="danger">{create.error.message}</Notice>}

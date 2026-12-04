@@ -1,1 +1,0 @@
-import{_ as e,ci as t,fi as n,i as r,m as i}from"./index-BwhZihoL.js";import{t as a}from"./page-avOGFFS_.js";var o=n();function s(){let n=i(r.useSearch()),s=t();return(0,o.jsx)(a,{search:n,onSearch:()=>void 0,onOpen:(t,r)=>void s({to:`/dashboards/$dashboardId`,params:{dashboardId:t},search:e(n),replace:r})})}export{s as component};

@@ -1,1 +1,0 @@
-import{Pr as e,Xr as t,fi as n}from"./index-BwhZihoL.js";var r=n(),i={timeout:1e3};function a(n){let{children:a,timeout:o,value:s,...c}=e(`CopyButton`,i,n),l=t({timeout:o});return(0,r.jsx)(r.Fragment,{children:a({copy:()=>l.copy(s),copied:l.copied,...c})})}a.displayName=`@mantine/core/CopyButton`;export{a as t};
