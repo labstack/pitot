@@ -127,9 +127,9 @@ function AccountMenu({ onError }: { onError: (message: string) => void }) {
       {/* Account actions only. This menu carried two outbound marketing links
           and no way to reach the workspace's own settings, so the one thing an
           operator came here for was the one thing missing. */}
-      <Menu.Item leftSection={<PlugsConnected size={15} />} onClick={() => void navigate({ to: "/settings" })}>Connect telemetry</Menu.Item>
+      <Menu.Item leftSection={<PlugsConnected size={16} />} onClick={() => void navigate({ to: "/settings" })}>Connect telemetry</Menu.Item>
       <Menu.Divider />
-      <Menu.Item leftSection={<SignOut size={15} />} onClick={() => void logout().catch((cause) => onError(cause instanceof Error ? cause.message : "Sign-out failed — your session is still active."))}>Sign out</Menu.Item>
+      <Menu.Item leftSection={<SignOut size={16} />} onClick={() => void logout().catch((cause) => onError(cause instanceof Error ? cause.message : "Sign-out failed — your session is still active."))}>Sign out</Menu.Item>
     </Menu.Dropdown>
   </Menu>;
 }

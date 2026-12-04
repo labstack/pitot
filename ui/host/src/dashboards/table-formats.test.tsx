@@ -158,10 +158,10 @@ it("accepts described SQL arrays and preserves custom cell overrides",async()=>{
  const frame:Frame={columns:[{name:"trend",type:"json",role:"dimension"}],values:[["[1,null,3]"]],rows:1};
  const props={panel:{id:"p",title:"SQL",viz:"table" as const,sql:"SELECT 1",options:{columns:[{field:"trend",format:"sparkline" as const}]}},result:{...result,frame},height:200};
  const {host,rerender}=await render(<TableViz {...props}/>);
- expect(host.querySelector("svg path")?.getAttribute("d")).toBe("M0.0,30.0M200.0,2.0");
+ expect(host.querySelector("tbody svg path")?.getAttribute("d")).toBe("M0.0,30.0M200.0,2.0");
  expect(host.querySelector('[role="status"]')).toBeNull();
  await rerender(<TableViz {...props} renderCell={()=> <span>Custom cell</span>}/>);
- expect(host.textContent).toContain("Custom cell");expect(host.querySelector("svg")).toBeNull();
+ expect(host.textContent).toContain("Custom cell");expect(host.querySelector("tbody svg")).toBeNull();
 });
 
 it("shows No trend for structured measures when their trend is unavailable",async()=>{

@@ -125,7 +125,7 @@ it("highlights log pattern body templates while preserving monospace text", asyn
   expect(marks()).toEqual(["FAILED"]);
   expect(container.querySelector("tbody td")?.textContent).toBe("FAILED <*> café");
   expect(container.querySelector<HTMLElement>("[data-row-text] span")?.style.fontFamily).toContain("monospace");
-  expect(container.querySelector<HTMLElement>("[data-row-text] span")?.style.fontSize).toBe("12px");
+  expect(container.querySelector<HTMLElement>("[data-row-text] span")?.style.fontSize).toBe("var(--mantine-font-size-xs)");
   await render({ ...panel, viz: "log_patterns", options: { highlight: "cafe" } }, resultFor("body_template", "FAILED <*> café"));
   expect(marks()).toEqual([]);
 });

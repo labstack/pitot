@@ -76,7 +76,7 @@ export function Waterfall({ spans, dark, onSpan, selected, showCriticalPath = tr
               <Box style={{ display: "flex", alignItems: "center", gap: 6, paddingLeft: Math.min(depth, 16) * 10, minWidth: 0 }}>
                 <Box w={8} h={8} bg={color} style={{ borderRadius: "50%", flex: "0 0 auto" }} />
                 <Box miw={0}>
-                  <Text fw={600} size="sm" truncate>{failed && <WarningCircle size={14} aria-label="Error" color="var(--mantine-color-bad-text)" />}{span.operation}</Text>
+                  <Text fw={600} size="sm" truncate>{failed && <WarningCircle size={16} aria-label="Error" color="var(--mantine-color-bad-text)" />}{span.operation}</Text>
                   <Text c="dimmed" size="xs" truncate>{span.service}</Text>
                 </Box>
               </Box>

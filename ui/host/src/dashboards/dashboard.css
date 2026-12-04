@@ -138,3 +138,9 @@
 @container (max-width: 799px) {
   .dashboard-loading-panel[data-skeleton-columns] { grid-column: span 12; }
 }
+
+/* Column names stay on one line; a long name widens its column and the table
+   scrolls inside its box. */
+.dashboard-table th [data-labstack-sort-header] > span:first-child {
+  white-space: nowrap;
+}

@@ -29,7 +29,7 @@ export function RangeMenu({ time, onRange, onAbsolute, inHeader = false }: { tim
   useEffect(() => { setHost(portal ? document.getElementById("shell-time-range") : null); }, [portal]);
   const menu = <Menu position="bottom-end" withinPortal opened={opened} onChange={setOpened}>
     <Menu.Target>
-      <Button variant="default" size="sm" leftSection={<Clock size={15} />} rightSection={<CaretDown size={12} weight="bold" />}>{timeLabel(time)}</Button>
+      <Button variant="default" size="sm" leftSection={<Clock size={16} />} rightSection={<CaretDown size={12} weight="bold" />}>{timeLabel(time)}</Button>
     </Menu.Target>
     <Menu.Dropdown miw={260}>
       <Menu.Label>Relative</Menu.Label>
@@ -55,14 +55,14 @@ export function Toolbar({ time, refresh, compare, editing, fetching, updatedAt, 
 }) {
   return <Group gap="xs" wrap="wrap" role="group" aria-label="Dashboard controls">
     <RangeMenu inHeader time={time} onRange={onRange} onAbsolute={onAbsolute} />
-    <Tooltip label="Zoom out"><Button variant="default" size="sm" px={10} aria-label="Zoom out" onClick={onZoomOut}><MagnifyingGlassMinus size={15} /></Button></Tooltip>
+    <Tooltip label="Zoom out"><Button variant="default" size="sm" px={10} aria-label="Zoom out" onClick={onZoomOut}><MagnifyingGlassMinus size={16} /></Button></Tooltip>
     <Group data-refresh-controls gap={4} wrap="nowrap">
-      <Tooltip label={updatedAt ? `Updated ${exactTimestamp(updatedAt)}` : "Refresh now"}><Button variant="default" size="sm" px={10} aria-label="Refresh now" loading={fetching} onClick={onRefreshNow}><ArrowClockwise size={15} /></Button></Tooltip>
+      <Tooltip label={updatedAt ? `Updated ${exactTimestamp(updatedAt)}` : "Refresh now"}><Button variant="default" size="sm" px={10} aria-label="Refresh now" loading={fetching} onClick={onRefreshNow}><ArrowClockwise size={16} /></Button></Tooltip>
       <SegmentedControl size="sm" aria-label="Auto refresh" value={refresh} onChange={onRefresh} data={refreshes.map((r) => ({ value: r, label: r === "off" ? "Off" : r }))} />
     </Group>
     <Switch size="sm" label="Compare with previous period" checked={compare} onChange={(e) => onCompare(e.currentTarget.checked)} />
-    <Button variant={editing ? "filled" : "default"} size="sm" leftSection={<PencilSimple size={15} />} onClick={onEdit}>{editing ? "Done" : "Edit layout"}</Button>
-    <Button variant="default" size="sm" leftSection={<ClockCounterClockwise size={15} />} onClick={onHistory}>History</Button>
+    <Button variant={editing ? "filled" : "default"} size="sm" leftSection={<PencilSimple size={16} />} onClick={onEdit}>{editing ? "Done" : "Edit layout"}</Button>
+    <Button variant="default" size="sm" leftSection={<ClockCounterClockwise size={16} />} onClick={onHistory}>History</Button>
     {selecting && <Text data-range-paused size="sm" c="dimmed" role="status">Paused while selecting</Text>}
   </Group>;
 }

@@ -17,8 +17,8 @@ export function HelpMenu() {
       <Tooltip label="Help"><ActionIcon ref={trigger} variant="subtle" color="gray" aria-label="Help"><Question size={18} weight="bold" /></ActionIcon></Tooltip>
     </Menu.Target>
     <Menu.Dropdown>
-      <Menu.Item component="a" href={docs.home} target="_blank" rel="noopener noreferrer" leftSection={<BookOpen size={15} />}>Documentation</Menu.Item>
-      {shortcuts && <Menu.Item leftSection={<Keyboard size={15} />} rightSection={<Kbd size="xs">?</Kbd>} onClick={openShortcuts}>Keyboard shortcuts</Menu.Item>}
+      <Menu.Item component="a" href={docs.home} target="_blank" rel="noopener noreferrer" leftSection={<BookOpen size={16} />}>Documentation</Menu.Item>
+      {shortcuts && <Menu.Item leftSection={<Keyboard size={16} />} rightSection={<Kbd size="xs">?</Kbd>} onClick={openShortcuts}>Keyboard shortcuts</Menu.Item>}
     </Menu.Dropdown>
   </Menu>;
 }

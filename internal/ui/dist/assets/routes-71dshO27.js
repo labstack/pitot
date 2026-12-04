@@ -1,0 +1,1 @@
+import{fi as e,si as t}from"./index-BwhZihoL.js";var n=e();function r(){return(0,n.jsx)(t,{to:`/dashboards`,replace:!0})}export{r as component};

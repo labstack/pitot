@@ -131,7 +131,7 @@ export function Builder({ query, schema, variables = [], labels = {}, onChange, 
             onChange={fn => fn && set({ measures: replace(measures, index, printMeasure({ fn, field: fieldless.has(fn) ? "" : m.field || (numeric.values().next().value ?? "") })) })} />
           {!fieldless.has(m.fn) && <Select aria-label={`Measure ${index + 1} field`} w={260} searchable value={m.field || null} data={measureFields(m.fn, fieldData, numeric, rowField(m.field))}
             onChange={field => field && set({ measures: replace(measures, index, printMeasure({ ...m, field })) })} />}
-          <ActionIcon variant="subtle" color="gray" aria-label={`Remove measure ${index + 1}`} onClick={() => set({ measures: remove(measures, index) })}><X size={14} /></ActionIcon>
+          <ActionIcon variant="subtle" color="gray" aria-label={`Remove measure ${index + 1}`} onClick={() => set({ measures: remove(measures, index) })}><X size={16} /></ActionIcon>
         </Group>;
       })}
       <Group><Button size="compact-sm" variant="subtle" leftSection={<Plus size={12} />} onClick={() => set({ measures: [...measures, "count()"] })}>Add measure</Button></Group>
@@ -174,7 +174,7 @@ export function Builder({ query, schema, variables = [], labels = {}, onChange, 
             ? <Select aria-label={`Filter ${index + 1} value`} w={220} searchable value={c.value || null} data={[...variables.map(name => `$${name}`), ...schema.services.map(s => s.value)]} onChange={value => update({ value: value ?? "" })} />
             : <TextInput aria-label={`Filter ${index + 1} value`} w={220} placeholder={isDraft ? "Value" : undefined} value={shown} error={wrong}
               onBlur={() => setTyping(undefined)} onChange={event => { const text = event.currentTarget.value; setTyping({ row: index, text }); update({ value: text }); }} />}
-          <ActionIcon variant="subtle" color="gray" aria-label={`Remove filter ${index + 1}`} onClick={() => isDraft ? setDraft(undefined) : drop()}><X size={14} /></ActionIcon>
+          <ActionIcon variant="subtle" color="gray" aria-label={`Remove filter ${index + 1}`} onClick={() => isDraft ? setDraft(undefined) : drop()}><X size={16} /></ActionIcon>
         </Group>;
       })}
       <Group><Button size="compact-sm" variant="subtle" leftSection={<Plus size={12} />} disabled={draft !== undefined} onClick={() => setDraft({ at: where.length, condition: { field: "service", op: "=", value: "", quoted: true } })}>Add filter</Button></Group>

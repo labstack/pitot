@@ -216,7 +216,7 @@ describe("connect telemetry", () => {
     await submitTokenForm();
     const value = `foi_${"A".repeat(43)}`;
     await vi.waitFor(() => expect(document.body.textContent).toContain(`INGEST_TOKEN=${value}`));
-    const copyConfiguration = [...document.querySelectorAll<HTMLButtonElement>("button")].filter((candidate) => candidate.textContent?.trim() === "Copy configuration");
+    const copyConfiguration = [...document.querySelectorAll<HTMLButtonElement>("button")].filter((candidate) => candidate.textContent?.startsWith("Copy configuration"));
     await act(async () => copyConfiguration.at(-1)?.click());
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     const copied = String((writeText.mock.calls[0] as unknown[])[0]);
