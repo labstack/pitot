@@ -16,7 +16,7 @@
         "@dagrejs/dagre": "3.1.4",
         "@fontsource-variable/geist": "5.3.0",
         "@fontsource-variable/geist-mono": "5.3.0",
-        "@labstack/ui": "2026.11.12",
+        "@labstack/ui": "2026.12.3",
         "@lezer/highlight": "1.2.5",
         "@mantine/core": "9.8.2",
         "@mantine/hooks": "9.8.2",
@@ -226,7 +226,7 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
-    "@labstack/ui": ["@labstack/ui@2026.11.12", "", { "peerDependencies": { "@mantine/core": ">=9.4 <10", "@mantine/hooks": ">=9.4 <10", "@phosphor-icons/react": "^2.1.10", "react": "^19.2.0", "react-dom": "^19.2.0" } }, "sha512-TthmnL3VWw2MTkeoMnFroc9TarF8emQ/9EnOYI3KncqteBJ/L2iEOlKQSI1Z0BUUM2e2yt9gs4e8FnHB9+1KLA=="],
+    "@labstack/ui": ["@labstack/ui@2026.12.3", "", { "peerDependencies": { "@mantine/core": ">=9.4 <10", "@mantine/hooks": ">=9.4 <10", "@phosphor-icons/react": "^2.1.10", "react": "^19.2.0", "react-dom": "^19.2.0" } }, "sha512-2IYIB+5VjuFzS53yahC1wvwtu1gTT57XNpo8Cu9wOV/g8TX46eJEJeChZV8qdQrYYbkV2yjcJ1miGO+0r+sMXg=="],
 
     "@lezer/common": ["@lezer/common@1.5.3", "", {}, "sha512-H0iErY4e43LpXbYDyBci5W4v/RwTgGV3YzYOlJPiGZ8RY8w51kVE+xLn1tg3Z6UmSfyETvtsUK3r7YsgDQEI7Q=="],
 

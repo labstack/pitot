@@ -43,7 +43,7 @@ function ConnectedAgents() {
 
   return <Stack gap="sm">
     <Box>
-      <Title order={2} fz={22} lts="-0.02em">Connected agents</Title>
+      <Title order={2}>Connected agents</Title>
       <Text c="dimmed" size="sm" mt={2}>Agents you have authorized to access Pitot through MCP.</Text>
     </Box>
     <Paper withBorder radius="md" p="lg">
@@ -87,7 +87,7 @@ function AccountOwnership() {
   const { account_ownership: ownership } = useRuntimeStatus();
   if (ownership === "local") return null;
   return <Stack gap="sm">
-    <Title order={2} fz={22} lts="-0.02em">User accounts</Title>
+    <Title order={2}>User accounts</Title>
     <Notice tone={accountOwnershipNotice[ownership].tone} title={accountOwnershipNotice[ownership].title}>
       {accountOwnershipNotice[ownership].reason} <Anchor href={docs.authentication} target="_blank" rel="noopener noreferrer" underline="always">Authentication</Anchor> covers what stays in Pitot.
     </Notice>
@@ -102,7 +102,7 @@ export default function Settings() {
       <PageHeader title="Settings" description="Manage telemetry connections and authorized agents." />
       <ConnectTelemetry />
       {!agentAvailable && <Stack gap="sm">
-        <Title order={2} fz={22} lts="-0.02em">Chat is disabled</Title>
+        <Title order={2}>Chat is disabled</Title>
         <Paper withBorder radius="md" p="lg">
           <Stack gap="sm">
             <Text size="sm">To enable chat on a self-hosted instance, set <Code>PITOT_AI_PROVIDER</Code> to <Code>anthropic</Code> with <Code>ANTHROPIC_API_KEY</Code>, or <Code>openai</Code> with <Code>OPENAI_API_KEY</Code>, then restart Pitot.</Text>

@@ -151,7 +151,7 @@ export default function Rail({ collapsed = false, agentAvailable, activeThreadID
         {dashboards.isError && <Menu.Item onClick={() => void dashboards.refetch()}>Dashboards could not be loaded. Retry</Menu.Item>}
         {(dashboards.data ?? []).map(dashboard => <Menu.Item key={dashboard.id} aria-current={dashboard.id === activeDashboardID ? "page" : undefined} fw={dashboard.id === activeDashboardID ? 600 : undefined} onClick={() => onSelectDashboard(dashboard.id)}><Text size="sm" truncate>{dashboard.name}</Text></Menu.Item>)}
         {dashboards.data?.length ? <Menu.Divider /> : null}
-        <Menu.Item leftSection={<Plus size={14} />} onClick={onNewDashboard}>New dashboard</Menu.Item>
+        <Menu.Item leftSection={<Plus size={16} />} onClick={onNewDashboard}>New dashboard</Menu.Item>
       </Menu.Dropdown>
     </Menu>
   </Stack>;
@@ -221,12 +221,12 @@ export default function Rail({ collapsed = false, agentAvailable, activeThreadID
               </UnstyledButton>}
             </Stack>;
           })}
-          <Button variant="subtle" color="gray" size="sm" px="sm" justify="flex-start" leftSection={<Plus size={14} />} onClick={onNewDashboard}>New dashboard</Button>
-          {agentAvailable && <Button variant="subtle" color="gray" size="sm" px="sm" justify="flex-start" leftSection={<Sparkle size={14} weight="fill" />} onClick={onCreateDashboard}>Create with AI</Button>}
+          <Button variant="subtle" color="gray" size="sm" px="sm" justify="flex-start" leftSection={<Plus size={16} />} onClick={onNewDashboard}>New dashboard</Button>
+          {agentAvailable && <Button variant="subtle" color="gray" size="sm" px="sm" justify="flex-start" leftSection={<Sparkle size={16} weight="fill" />} onClick={onCreateDashboard}>Create with AI</Button>}
         </Stack>
       </Stack>
     </ScrollArea>
-    <TextInput ref={searchRef} value={search} onChange={(event) => setSearch(event.currentTarget.value)} leftSection={<MagnifyingGlass size={15} />} rightSection={<Kbd size="xs">⌘K</Kbd>} rightSectionWidth={44} placeholder="Search" aria-label="Search chats, dashboards and services" size="sm" />
+    <TextInput ref={searchRef} value={search} onChange={(event) => setSearch(event.currentTarget.value)} leftSection={<MagnifyingGlass size={16} />} rightSection={<Kbd size="xs">⌘K</Kbd>} rightSectionWidth={44} placeholder="Search" aria-label="Search chats, dashboards and services" size="sm" />
     <Modal opened={renaming !== null} onClose={() => !busy && setRenaming(null)} title="Rename chat" centered>
       <form onSubmit={(event) => { event.preventDefault(); void renameThread(); }}>
         <Stack>
@@ -267,8 +267,8 @@ function ThreadRow({ thread, active, onSelect, onRename, onDelete }: { thread: T
           <ActionIcon className="rail-row-actions" variant="subtle" color="gray" size="sm" mr={4} aria-label={`Actions for ${thread.title}`}><DotsThree size={18} weight="bold" /></ActionIcon>
         </Menu.Target>
         <Menu.Dropdown>
-          <Menu.Item leftSection={<PencilSimple size={15} />} onClick={onRename}>Rename</Menu.Item>
-          <Menu.Item color="bad" leftSection={<Trash size={15} />} onClick={onDelete}>Delete</Menu.Item>
+          <Menu.Item leftSection={<PencilSimple size={16} />} onClick={onRename}>Rename</Menu.Item>
+          <Menu.Item color="bad" leftSection={<Trash size={16} />} onClick={onDelete}>Delete</Menu.Item>
         </Menu.Dropdown>
       </Menu>
     </Group>

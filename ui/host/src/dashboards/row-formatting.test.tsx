@@ -181,7 +181,7 @@ it.each([false,true])("one padded muted footer stacks distinct data notes outsid
  const notes=[...footer.querySelectorAll<HTMLElement>("[data-panel-note]")];
  expect(host.querySelector("[data-panel-subtitle]")?.textContent).toContain("click to open trace");
  expect(notes.map(n=>n.textContent)).toEqual(["Truncated: showing limited data",note,"Annotation service scope is limited."]);
- for(const n of notes){expect(n.style.fontSize).toBe("calc(0.75rem * var(--mantine-scale))");expect(n.style.color).toBe("var(--mantine-color-dimmed)");}
+ for(const n of notes){expect(n.style.fontSize).toBe("var(--mantine-font-size-xs)");expect(n.style.color).toBe("var(--mantine-color-dimmed)");}
  expect(host.textContent).not.toContain("Showing 2 rows.");
 });
 

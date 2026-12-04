@@ -34,7 +34,7 @@ export function RowPanel(props: AnalysisProps) {
     const name = column.name;
     if (name === "trace_id" && value) {
       const target = makeDrill(props.panel, props.result, selection);
-      if (!target) return <TraceIdCopy value={String(value)}><Text fz={12} ff="monospace" style={traceIdStyle} title={String(value)} data-trace-id={String(value)}>{(String(value).length > 16 ? `${String(value).slice(0,16)}…` : String(value))}</Text></TraceIdCopy>;
+      if (!target) return <TraceIdCopy value={String(value)}><Text fz="xs" ff="monospace" style={traceIdStyle} title={String(value)} data-trace-id={String(value)}>{(String(value).length > 16 ? `${String(value).slice(0,16)}…` : String(value))}</Text></TraceIdCopy>;
       if (props.traceLinks === "button") return <TraceIdCopy value={String(value)}><Anchor component="button" type="button" style={traceIdStyle} title={String(value)} data-trace-id={String(value)} ff="monospace" onClick={event => {
         event.stopPropagation(); props.onPoint?.(selection);
       }}>{(String(value).length > 16 ? `${String(value).slice(0,16)}…` : String(value))}</Anchor></TraceIdCopy>;
@@ -49,13 +49,13 @@ export function RowPanel(props: AnalysisProps) {
     if (exclude && props.panel.viz === "traces" && (name === "service" || name === "operation") && value) {
       const text = String(value);
       return <Group gap={2} wrap="nowrap" className="dashboard-dimension-nowrap">
-        <Text fz={12} style={{ ...serviceStyle, minWidth: 0 }} title={text}>{text}</Text>
-        <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Exclude ${name} ${text}`} title={`Exclude ${name} ${text}`} style={{ flex: "none" }} onClick={event => { event.stopPropagation(); exclude(name, text); }}><MinusCircle size={14} /></ActionIcon>
+        <Text fz="xs" style={{ ...serviceStyle, minWidth: 0 }} title={text}>{text}</Text>
+        <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Exclude ${name} ${text}`} title={`Exclude ${name} ${text}`} style={{ flex: "none" }} onClick={event => { event.stopPropagation(); exclude(name, text); }}><MinusCircle size={16} /></ActionIcon>
       </Group>;
     }
     if (name === "service" && value) return props.onSelect
       ? <Anchor fz="inherit" component="button" type="button" className="dashboard-dimension-nowrap" style={serviceStyle} title={String(value)} onClick={() => props.onSelect?.(String(value))}>{String(value)}</Anchor>
-      : <Text fz={12} className="dashboard-dimension-nowrap" style={serviceStyle} title={String(value)}>{String(value)}</Text>;
+      : <Text fz="xs" className="dashboard-dimension-nowrap" style={serviceStyle} title={String(value)}>{String(value)}</Text>;
     if (name === "health" || name === "severity" || name === "status") {
       const severity = name === "severity" ? severityLabel(value) : undefined;
       const bad = severity ? severity === "ERROR" || severity === "FATAL" : String(value).includes("ERROR") || value === "FATAL" || value === "CRITICAL" || value === "unhealthy";
@@ -88,7 +88,7 @@ export function RowPanel(props: AnalysisProps) {
   }, [props.panel, props.result, props.onSelect, props.onPoint, props.dark, props.traceLinks, props.controls, model]);
   return <div role="region" aria-label={`${props.title ?? props.panel.title}: ${model.rows.length} rows`}>
     <TableViz foldConstants={props.foldConstants} traceLinks={props.traceLinks} controls={props.controls} panel={props.panel} result={props.result} height={props.height} renderCell={cell} onPoint={props.onPoint} />
-    {props.panel.viz === "log_patterns" && <Text data-pattern-summary c="dimmed" fz={12} style={{marginTop:8,flexShrink:0}}>
+    {props.panel.viz === "log_patterns" && <Text data-pattern-summary c="dimmed" fz="xs" style={{marginTop:8,flexShrink:0}}>
       {plural(model.rows.length, "pattern")} · {patternEvents.toLocaleString()} {patternEvents === 1 ? "event" : "events"} in the window{props.result.frame?.truncated ? " (shown)" : ""}
     </Text>}
   </div>;

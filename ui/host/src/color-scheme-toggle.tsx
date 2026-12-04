@@ -18,7 +18,7 @@ export function ColorSchemeToggle() {
       onMouseEnter={() => setTip(true)} onMouseLeave={() => setTip(false)}
       onFocus={() => setTip(true)} onBlur={() => setTip(false)}
       onClick={() => { setTip(false); setColorScheme(next); }}>
-      {scheme === "dark" ? <Sun size={17} weight="bold" /> : <Moon size={17} weight="bold" />}
+      {scheme === "dark" ? <Sun size={16} weight="bold" /> : <Moon size={16} weight="bold" />}
     </ActionIcon>
   </Tooltip>;
 }

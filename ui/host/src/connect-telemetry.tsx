@@ -1,6 +1,6 @@
 import { LoadingSkeleton } from "./loading-skeleton";
 import { formatTimestamp } from "../../panels/units";
-import { ConfirmDialog, DataState, KeyValueList, Notice } from "@labstack/ui";
+import { ConfirmDialog, CopyCode, DataState, KeyValueList, Notice } from "@labstack/ui";
 import { Anchor, Box, Button, Code, CopyButton, Group, Paper, Stack, Text, TextInput, Title, Tooltip } from "@mantine/core";
 import { Check, Copy, Plus } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -84,15 +84,9 @@ function CopyIconButton({ value, label }: { value: string; label: string }) {
   return <CopyButton value={value} timeout={1500}>
     {({ copied, copy }) => <Tooltip label={copied ? "Copied" : label} withArrow>
       <Button variant="subtle" color="gray" size="sm" onClick={copy} aria-label={label}>
-        {copied ? <Check size={15} weight="bold" /> : <Copy size={15} />}
+        {copied ? <Check size={16} weight="bold" /> : <Copy size={16} />}
       </Button>
     </Tooltip>}
-  </CopyButton>;
-}
-
-function CopyConfigButton({ config }: { config: string }) {
-  return <CopyButton value={config} timeout={1500}>
-    {({ copied, copy }) => <Button variant="light" size="compact-sm" leftSection={copied ? <Check size={15} weight="bold" /> : <Copy size={15} />} onClick={copy}>{copied ? "Copied" : "Copy configuration"}</Button>}
   </CopyButton>;
 }
 
@@ -122,11 +116,10 @@ function CreatedToken({ created, config, onDone }: { created: { name: string; va
       <Stack gap={4}>
         <Text size="sm" fw={600}>Collector configuration</Text>
         <Text c="dimmed" size="xs">Set INGEST_TOKEN in the Collector&apos;s environment, not in a file you commit.</Text>
-        <Code block style={{ fontSize: 12 }}>{`INGEST_TOKEN=${created.value}`}</Code>
-        <Code block style={{ fontSize: 12 }}>{config}</Code>
+        <Code block fz="xs">{`INGEST_TOKEN=${created.value}`}</Code>
+        <CopyCode title="Configuration file" value={config} label="Copy configuration" />
       </Stack>
       <Group>
-        <CopyConfigButton config={config} />
         <Button variant="subtle" color="gray" size="compact-sm" onClick={onDone}>Done</Button>
       </Group>
     </Stack>
@@ -224,7 +217,7 @@ function IngestTokens({ hasToken, config }: { hasToken: boolean; config: string 
           <Stack gap="xs">
             <Group align="flex-end" wrap="nowrap">
               <TextInput label="Token name" description="Name the Collector or environment that will use it." placeholder="production-collector" maxLength={64} value={name} onChange={(event) => { create.reset(); setName(event.currentTarget.value); }} style={{ flex: 1 }} />
-              <Button type="submit" leftSection={<Plus size={15} weight="bold" />} loading={create.isPending} disabled={name.trim() === "" || atLimit}>Create token</Button>
+              <Button type="submit" leftSection={<Plus size={16} weight="bold" />} loading={create.isPending} disabled={name.trim() === "" || atLimit}>Create token</Button>
             </Group>
             {create.isError && <Notice tone="danger">{create.error.message}</Notice>}
             {atLimit && <Text c="dimmed" size="xs">This workspace has {limit} active tokens, the maximum. Revoke one to create another.</Text>}
@@ -273,8 +266,10 @@ export function ConnectTelemetry() {
   const config = collectorConfig(endpoint, header, tlsConfigured);
 
   return <Stack gap="xl">
-    <Title order={2} fz={18}>Connect telemetry</Title>
-    <Text c="dimmed" size="sm">Point an OpenTelemetry collector or SDK at this workspace.</Text>
+    <Box>
+      <Title order={2}>Connect telemetry</Title>
+      <Text c="dimmed" size="sm" mt={2}>Point an OpenTelemetry collector or SDK at this workspace.</Text>
+    </Box>
 
     <Paper withBorder radius="md" p="lg">
       <Stack gap="lg">
@@ -292,22 +287,15 @@ export function ConnectTelemetry() {
 
     <Stack gap="sm">
       <Box>
-        <Title order={2} fz={22} lts="-0.02em">Collector configuration</Title>
+        <Title order={2}>Collector configuration</Title>
         <Text c="dimmed" size="sm" mt={2}>Merge these blocks into your collector configuration, alongside the receivers it already has, and set INGEST_TOKEN in its environment.</Text>
       </Box>
-      <Paper withBorder radius="md" p="md">
-        <Stack gap="sm">
-          <Code block style={{ fontSize: 12 }}>{config}</Code>
-          <Group justify="flex-end">
-            <CopyConfigButton config={config} />
-          </Group>
-        </Stack>
-      </Paper>
+      <CopyCode value={config} label="Copy configuration" codeLabel="Collector configuration" />
     </Stack>
 
     <Stack gap="sm">
       <Box>
-        <Title order={2} fz={22} lts="-0.02em">Ingest tokens</Title>
+        <Title order={2}>Ingest tokens</Title>
         <Text c="dimmed" size="sm" mt={2}>
           {hasToken
             ? "Each Collector can have its own token. To rotate one, create a replacement, move the Collector across, then revoke the old token."

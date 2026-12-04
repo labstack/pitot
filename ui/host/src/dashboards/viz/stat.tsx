@@ -19,7 +19,7 @@ export function StatViz({ panel, result, dark = false, compare = true, range }: 
   const thresholdLabel = panel.thresholds?.find(t => t.status === status && value !== null && (better === "higher" ? value <= t.value : value >= t.value))?.label;
   return <Box h="100%" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 4 }}>
     <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
-      <Text data-stat-value fz={24} fw={500} lh={1.1} lts="-0.02em" ff="var(--mantine-font-family-monospace)">{formatValue(unit, value)}</Text>
+      <Text data-stat-value fz="xl" fw={500} lh={1.1} ff="var(--mantine-font-family-monospace)">{formatValue(unit, value)}</Text>
       {status && <Box data-stat-status><StatusBadge tone={status === "bad" ? "danger" : status === "warn" ? "warning" : "success"}>{thresholdLabel ?? (status === "bad" ? "Unhealthy" : status === "warn" ? "Degraded" : "Healthy")}</StatusBadge></Box>}
     </Group>
     {compare && previous !== null && value !== null && <Delta dark={dark} value={value} previous={previous} better={better} unit={unit} period={previousPeriod(range, result)} />}
@@ -34,8 +34,8 @@ function Delta({ value, previous, better, unit, period, dark }: { value: number;
   const good = change === 0 || !better ? null : (up ? better === "higher" : better === "lower");
   const text = !Number.isFinite(change) ? "new" : percentUnit ? `${up ? "+" : "−"}${Math.abs(change).toFixed(1)} pts` : `${up ? "+" : "−"}${Math.abs(change).toFixed(0)}%`;
   return <Group gap={6}>
-    <Text data-stat-delta fz={12} fw={600} style={{ color: good === null ? "var(--mantine-color-dimmed)" : statusInk(good ? "ok" : "bad",dark) }}>{up ? "▲" : "▼"} {text}</Text>
-    <Text fz={12} c="dimmed">vs previous {period}</Text>
+    <Text data-stat-delta fz="xs" fw={600} style={{ color: good === null ? "var(--mantine-color-dimmed)" : statusInk(good ? "ok" : "bad",dark) }}>{up ? "▲" : "▼"} {text}</Text>
+    <Text fz="xs" c="dimmed">vs previous {period}</Text>
   </Group>;
 }
 

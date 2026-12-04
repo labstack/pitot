@@ -7,6 +7,7 @@ import "react-resizable/css/styles.css";
 import "../src/index.css";
 import "../src/dashboards/dashboard.css";
 import { MantineProvider } from "@mantine/core";
+import { IconContext } from "@phosphor-icons/react";
 import { type Args, INTERNAL_DEFAULT_PROJECT_ANNOTATIONS, type Preview, type StoryContext } from "@storybook/react-vite";
 import { UPDATE_STORY_ARGS } from "storybook/internal/core-events";
 import { addons } from "storybook/preview-api";
@@ -83,6 +84,6 @@ const preview: Preview = {
     assertTextLayout(document.body);
     assertScrollbarsClear(document.body);
   },
-  decorators: [(Story, { globals, parameters }) => <MantineProvider key={globals.colorScheme} theme={pitotTheme} cssVariablesResolver={pitotCssVariables} defaultColorScheme={globals.colorScheme === "dark" ? "dark" : "light"} forceColorScheme={parameters.interactiveColorScheme ? undefined : globals.colorScheme === "dark" ? "dark" : "light"}><Story /></MantineProvider>],
+  decorators: [(Story, { globals, parameters }) => <MantineProvider key={globals.colorScheme} theme={pitotTheme} cssVariablesResolver={pitotCssVariables} defaultColorScheme={globals.colorScheme === "dark" ? "dark" : "light"} forceColorScheme={parameters.interactiveColorScheme ? undefined : globals.colorScheme === "dark" ? "dark" : "light"}><IconContext.Provider value={{ size: 16, weight: "regular" }}><Story /></IconContext.Provider></MantineProvider>],
 };
 export default preview;

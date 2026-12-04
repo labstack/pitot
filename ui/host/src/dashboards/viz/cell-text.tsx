@@ -27,9 +27,9 @@ export function RowText({ text, template = false, highlight = "" }: { text: stri
   let cursor = 0;
   if (template) for (const match of text.matchAll(/<\*>|<str>|<num>|<ip>|<time>/g)) {
     parts.push(...decorate(cursor,match.index));
-    parts.push(<span key={`chip-${match.index}`} data-template-chip style={{background:surfaces[dark ? "dark" : "light"].inset,color:chart[dark ? "dark" : "light"].text,borderRadius:3,padding:"0 3px",fontSize:12}}>{decorate(match.index,match.index+match[0].length)}</span>);
+    parts.push(<span key={`chip-${match.index}`} data-template-chip style={{background:surfaces[dark ? "dark" : "light"].inset,color:chart[dark ? "dark" : "light"].text,borderRadius:3,padding:"0 3px",fontSize:"var(--mantine-font-size-xs)"}}>{decorate(match.index,match.index+match[0].length)}</span>);
     cursor = match.index+match[0].length;
   }
   parts.push(...decorate(cursor,text.length));
-  return <span title={text} style={{fontFamily:template ? fonts.display : undefined,color:chart[dark ? "dark" : "light"].text,fontSize:12}}>{parts}</span>;
+  return <span title={text} style={{fontFamily:template ? fonts.display : undefined,color:chart[dark ? "dark" : "light"].text,fontSize:"var(--mantine-font-size-xs)"}}>{parts}</span>;
 }

@@ -146,6 +146,6 @@ export function ServiceMapViz({ panel, title = panel.title, result, dark, height
       <StatusBadge tone="danger" icon={<span aria-hidden>◆</span>}>Unhealthy</StatusBadge>
       <StatusBadge tone="neutral" icon={<span aria-hidden>○</span>}>Unknown</StatusBadge>
     </Group>
-    <Text c="dimmed" fz={12} mt={4} style={{ flexShrink: 0 }}>{model.nodes.length} services · {plural(model.edges.length, "route")}</Text>
+    <Text c="dimmed" fz="xs" mt={4} style={{ flexShrink: 0 }}>{model.nodes.length} services · {plural(model.edges.length, "route")}</Text>
   </div>;
 }

@@ -286,7 +286,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     return <AuthFrame surface="plain" brand={<BrandMark />} footer={<Anchor href={docs.home} size="xs" target="_blank" rel="noopener noreferrer">Docs</Anchor>}><Stack gap={28}>
       <PageHeader title="Sign in to Pitot" description="Use your organization’s identity provider to continue." />
       {error && <Notice tone="danger">{error}</Notice>}
-      <Button component="a" href={target} size="md" radius="md" rightSection={<ArrowRight size={17} weight="bold" />}>Continue with SSO</Button>
+      <Button component="a" href={target} size="md" radius="md" rightSection={<ArrowRight size={16} weight="bold" />}>Continue with SSO</Button>
     </Stack></AuthFrame>;
   }
 
@@ -382,7 +382,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       <TextInput label="Display name" placeholder="Your display name" value={displayName} onChange={event => setDisplayName(event.currentTarget.value)} />
       <TextInput label="Setup token" placeholder="from the setup URL printed at startup" required value={setupToken} onChange={event => setSetupToken(event.currentTarget.value)} autoComplete="one-time-code" />
       {error && <Notice tone="danger">{error}</Notice>}
-      <Button type="submit" loading={busy} leftSection={<UserPlus size={17} weight="bold" />}>Create admin</Button>
+      <Button type="submit" loading={busy} leftSection={<UserPlus size={16} weight="bold" />}>Create admin</Button>
     </Stack></form>
   </Stack></AuthFrame>;
 }

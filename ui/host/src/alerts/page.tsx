@@ -84,10 +84,10 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
   const history = [...(alerts.data ?? [])].sort((a, b) => (b.fired_at ?? b.created_at).localeCompare(a.fired_at ?? a.created_at));
 
   return <Stack gap="lg" px={{base:"md",sm:"xl"}} pt="lg" pb="xl" maw={1600} mx="auto" data-alerts>
-    <PageHeader title="Alerts" description="Evaluate service rules and deliver notifications when they fire." meta={<LiveDataMeta updatedAt={alerts.dataUpdatedAt} />} actions={canManage && <Button ref={newRule} leftSection={<Plus size={14} />} onClick={event => { opener.remember(event.currentTarget); setEditing({}); }}>New rule</Button>} />
+    <PageHeader title="Alerts" description="Evaluate service rules and deliver notifications when they fire." meta={<LiveDataMeta updatedAt={alerts.dataUpdatedAt} />} actions={canManage && <Button ref={newRule} leftSection={<Plus size={16} />} onClick={event => { opener.remember(event.currentTarget); setEditing({}); }}>New rule</Button>} />
 
     <Stack gap="xs">
-      <Title order={2} fz={18}>Rules</Title>
+      <Title order={2}>Rules</Title>
       {rules.data && rules.data.length > 0 && <Text size="xs" c="dimmed">{exploreNote}</Text>}
       {rules.isLoading ? <DataState state="loading" loadingLabel="Loading alert rules" skeleton={<LoadingSkeleton shape="table" columns={8} rows={4} />} /> : rules.error ? <DataState state="error" error={{ message: `Rules could not be loaded: ${rules.error.message}`, onRetry: () => void rules.refetch() }} />
         : rules.data?.length === 0 ? <DataState state="empty" empty={{title: "No rules yet", description: canManage ? "Create a rule to get notified when a service misbehaves." : "An operator or admin can create rules.", action: canManage && <Button onClick={event => { opener.remember(event.currentTarget); setEditing({}); }}>New rule</Button>}} />
@@ -119,7 +119,7 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
     </Stack>
 
     <Stack gap="xs">
-      <Title order={2} fz={18}>History</Title>
+      <Title order={2}>History</Title>
       {alerts.isLoading ? <DataState state="loading" loadingLabel="Loading alert history" skeleton={<LoadingSkeleton shape="table" columns={8} rows={4} />} /> : alerts.error ? <Notice tone="danger">Alert history could not be loaded: {alerts.error.message}</Notice>
         : history.length === 0 ? <DataState state="empty" empty={{title: "Nothing has fired yet", description: "Alerts appear here when a rule fires."}} />
         : <Table.ScrollContainer minWidth={760} scrollAreaProps={{ viewportProps: { tabIndex: 0, role: "region", "aria-label": "Alert history" } }}><Table verticalSpacing="xs">

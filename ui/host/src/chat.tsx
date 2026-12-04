@@ -109,7 +109,7 @@ function ToolFailures({failures}:{failures:ToolFailure[]}) {
     {failures.some(f => f.readOnly) && <Text size="sm" c="dimmed">Not saved: Explain is read-only</Text>}
     {groups.map(({key,items,label}) => items.length > 0 && <Box key={key}>
       <UnstyledButton className="chat-app-toggle" aria-expanded={expanded[key]} onClick={()=>setExpanded(v=>({...v,[key]:!v[key]}))} style={{color:"var(--mantine-color-dimmed)"}}>
-        <span className="chat-app-chevron" aria-hidden="true">{expanded[key]?<CaretDown size={14}/>:<CaretRight size={14}/>}</span><span className="chat-app-summary">{label}</span>
+        <span className="chat-app-chevron" aria-hidden="true">{expanded[key]?<CaretDown size={16}/>:<CaretRight size={16}/>}</span><span className="chat-app-summary">{label}</span>
       </UnstyledButton>
       {expanded[key] && <Stack gap="xs" pl="md">{items.flatMap((failure,i)=>(failure.details.length ? failure.details : [`${failure.name}: ${failure.message}`]).map((text,j)=><Text key={`${i}-${j}`} size="sm" c="dimmed" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{text}</Text>))}</Stack>}
     </Box>)}
@@ -129,7 +129,7 @@ function ChatAppView({ view }: { view: AppView }) {
     ? Array.from(counts,([status,count])=>`${count} ${status}`).join(" · ")
     : counts.size ? [...counts.keys()].join(", ") : plural(rows, "row");
   return <Paper data-chat-app data-chat-anchor withBorder radius="md" style={{ overflow: "hidden" }}>
-    <UnstyledButton className="chat-app-toggle" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><span className="chat-app-chevron" aria-hidden="true">{expanded ? <CaretDown size={14} /> : <CaretRight size={14} />}</span><span className="chat-app-summary">{[title, viz, status].filter(Boolean).join(" · ")}</span></UnstyledButton>
+    <UnstyledButton className="chat-app-toggle" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><span className="chat-app-chevron" aria-hidden="true">{expanded ? <CaretDown size={16} /> : <CaretRight size={16} />}</span><span className="chat-app-summary">{[title, viz, status].filter(Boolean).join(" · ")}</span></UnstyledButton>
     {expanded && <Suspense fallback={<DataState state="loading" loadingLabel="Preparing view…" />}><MCPAppFrame content={view.content} /></Suspense>}
   </Paper>;
 }
@@ -235,7 +235,7 @@ function Composer() {
           <Textarea ref={inputRef} aria-label="Message Pitot" value={input} onChange={(event) => setInput(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} placeholder={running ? "Pitot is working…" : "Ask about health, errors, or latency…"} disabled={!ready} autosize minRows={1} maxRows={8} variant="unstyled" flex={1} />
           {running
             ? <Tooltip label="Stop"><ActionIcon type="button" variant="default" size={40} aria-label="Stop" onClick={stop}><Stop size={16} weight="fill" /></ActionIcon></Tooltip>
-            : <ActionIcon type="submit" variant="filled" size={40} disabled={!input.trim() || !ready} aria-label="Send message"><PaperPlaneTilt size={17} weight="fill" /></ActionIcon>}
+            : <ActionIcon type="submit" variant="filled" size={40} disabled={!input.trim() || !ready} aria-label="Send message"><PaperPlaneTilt size={16} weight="fill" /></ActionIcon>}
         </Group>
       </Paper>
       <Text c="dimmed" size="xs" ta="center" mt={6}>Enter to send, Shift+Enter for a new line</Text>
@@ -246,7 +246,7 @@ function Composer() {
 function Welcome({ onSelect }: { onSelect: (text: string) => Promise<void> }) {
   return <Stack align="center" gap="md" pt={{ base: 32, sm: 88 }} pb="xl" ta="center">
     <BrandMark size="large" />
-    <Title order={2} fz={24} fw={500} lh={1.25} maw={560}>What do you want to know about your system?</Title>
+    <Title order={2} maw={560}>What do you want to know about your system?</Title>
     <Group justify="center" gap="xs" mt="xs" maw={defaultContentWidths.prose}>
       {suggestions.map((suggestion) => <Button key={suggestion} variant="default" size="sm" onClick={() => void onSelect(suggestion)}>{suggestion}</Button>)}
     </Group>
@@ -282,7 +282,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   const { state, copy } = useCopy();
   return <Tooltip label={state === "failed" ? "Could not copy" : state === "copied" ? "Copied" : label}>
     <ActionIcon variant="subtle" color="gray" size="sm" aria-label={label} data-state={state === "idle" ? undefined : state} onClick={() => copy(text)}>
-      {state === "copied" ? <Check size={13} weight="bold" /> : <Copy size={13} />}
+      {state === "copied" ? <Check size={16} weight="bold" /> : <Copy size={16} />}
     </ActionIcon>
   </Tooltip>;
 }

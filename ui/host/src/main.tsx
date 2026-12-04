@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "@tanstack/react-router";
 import { MantineProvider } from "@mantine/core";
+import { IconContext } from "@phosphor-icons/react";
 import { router } from "./router";
 import { pitotTheme, pitotCssVariables } from "../../theme";
 import "@mantine/core/styles.css";
@@ -18,7 +19,7 @@ import "./dashboards/dashboard.css";
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <MantineProvider theme={pitotTheme} defaultColorScheme="auto" cssVariablesResolver={pitotCssVariables}>
-      <RouterProvider router={router} />
+      <IconContext.Provider value={{ size: 16, weight: "regular" }}><RouterProvider router={router} /></IconContext.Provider>
     </MantineProvider>
   </StrictMode>,
 );
