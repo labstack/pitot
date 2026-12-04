@@ -6,7 +6,7 @@ import { fonts } from "../../../tokens";
 export const sqlTheme = EditorView.theme({
   "&": { color: "var(--mantine-color-text)", backgroundColor: "var(--labstack-inset)", border: "1px solid var(--mantine-color-default-border)", borderRadius: "var(--mantine-radius-sm)" },
   "&.cm-focused": { outline: "2px solid var(--mantine-color-accent-filled)", outlineOffset: "2px" },
-  ".cm-scroller": { fontFamily: fonts.display, fontSize: "13px", lineHeight: "1.6", minHeight: "160px", maxHeight: "40vh", overflow: "auto" },
+  ".cm-scroller": { fontFamily: fonts.display, fontSize: "var(--mantine-font-size-sm)", lineHeight: "1.6", minHeight: "160px", maxHeight: "40vh", overflow: "auto" },
   ".cm-content": { padding: "10px 0", caretColor: "var(--labstack-focus)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--labstack-focus)" },
   ".cm-gutters": { backgroundColor: "var(--mantine-color-default)", color: "var(--mantine-color-dimmed)", borderColor: "var(--mantine-color-default-border)", borderRadius: "var(--mantine-radius-sm) 0 0 var(--mantine-radius-sm)" },

@@ -1,0 +1,1 @@
+import{t as e}from"./settings-D7o-mMSe.js";var t=e;export{t as component};

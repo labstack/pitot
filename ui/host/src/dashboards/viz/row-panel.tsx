@@ -13,7 +13,7 @@ import { RowText } from "./cell-text";
 import { seriesSlot } from "../../../../chart";
 import { plural } from "../../../../format";
 
-const traceIdStyle: CSSProperties = { display: "block", width: "17ch", fontSize: "12px", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+const traceIdStyle: CSSProperties = { display: "block", width: "17ch", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
 const traceStatuses: Record<string, string> = { STATUS_CODE_ERROR: "Error", STATUS_CODE_OK: "OK", STATUS_CODE_UNSET: "Unset" };
 
 const serviceStyle: CSSProperties = { display: "block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
@@ -35,11 +35,11 @@ export function RowPanel(props: AnalysisProps) {
     if (name === "trace_id" && value) {
       const target = makeDrill(props.panel, props.result, selection);
       if (!target) return <TraceIdCopy value={String(value)}><Text fz="xs" ff="monospace" style={traceIdStyle} title={String(value)} data-trace-id={String(value)}>{(String(value).length > 16 ? `${String(value).slice(0,16)}…` : String(value))}</Text></TraceIdCopy>;
-      if (props.traceLinks === "button") return <TraceIdCopy value={String(value)}><Anchor component="button" type="button" style={traceIdStyle} title={String(value)} data-trace-id={String(value)} ff="monospace" onClick={event => {
+      if (props.traceLinks === "button") return <TraceIdCopy value={String(value)}><Anchor component="button" type="button" fz="xs" style={traceIdStyle} title={String(value)} data-trace-id={String(value)} ff="monospace" onClick={event => {
         event.stopPropagation(); props.onPoint?.(selection);
       }}>{(String(value).length > 16 ? `${String(value).slice(0,16)}…` : String(value))}</Anchor></TraceIdCopy>;
       const href = drillHref(window.location.href, target);
-      return <TraceIdCopy value={String(value)}><Anchor style={traceIdStyle} title={String(value)} data-trace-id={String(value)} ff="monospace" href={href} onClick={event => {
+      return <TraceIdCopy value={String(value)}><Anchor fz="xs" style={traceIdStyle} title={String(value)} data-trace-id={String(value)} ff="monospace" href={href} onClick={event => {
         if (props.onPoint && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
           event.preventDefault(); event.stopPropagation(); props.onPoint(selection);
         }
