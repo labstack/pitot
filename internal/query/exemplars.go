@@ -9,9 +9,9 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/labstack/pitot/internal/metrics"
+	"github.com/labstack/pitot/internal/observability"
 	"github.com/labstack/pitot/internal/queryrows"
 	"github.com/labstack/pitot/internal/telemetry"
 )
@@ -62,12 +62,10 @@ func selectionWhere(p *Panel, filters []Filter, scope Scope, dimensions map[stri
 	sort.Strings(names)
 	for _, name := range names {
 		serviceIdentity := (p.Viz == "health" || p.Viz == "service_map") && (name == "namespace" || name == "service")
-		const limit = 500
 		value := dimensions[name]
-		tooLong := len(value) > limit
-		if tooLong && serviceIdentity && name == "namespace" && len(value) <= 3*limit {
-			// Browser string lengths are measured in UTF-16 code units.
-			tooLong = len(utf16.Encode([]rune(value))) > limit
+		tooLong := len(value) > 500
+		if serviceIdentity && name == "namespace" {
+			tooLong = !observability.NamespaceFilterFits(value)
 		}
 		if (!slices.Contains(p.Query.By, name) && !serviceIdentity) || tooLong {
 			return "", nil, Problems{{Path: "dimensions", Message: "dimensions must name query.by fields and values at most 500 characters", Hint: "select one of the panel grouping fields"}}

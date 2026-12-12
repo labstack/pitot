@@ -83,6 +83,11 @@ into segments before decoding a name, then strip its first `~` and decode the
 remainder. Names like `.` and `..` become `~.` and `~..`, so URL normalization
 keeps their segments.
 
+The namespace-page delivery step updates the SPA fallback to match the
+encoded namespace and service routes before checking for file extensions.
+A direct request for `/namespaces/~shop/services/~api.v1` serves the app.
+Missing static assets still return 404.
+
 API (follows AGENTS.md naming; read views use GET):
 
 - `GET /api/namespaces` returns `namespaces: [{namespace, services, signals,

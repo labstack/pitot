@@ -1,4 +1,7 @@
 import type { Panel, PanelResult, Selection } from "../../../panels/types";
+
+const maxFilterLength = 500;
+
 export type DrillTarget = {
   panel_id: string;
   kind: "traces" | "logs";
@@ -47,7 +50,7 @@ export function parseDrill(raw: unknown): DrillTarget | undefined {
       typeof x.dimensions !== "object" ||
       Object.keys(x.dimensions).length > 3 ||
       Object.values(x.dimensions).some(
-        (v) => typeof v !== "string" || v.length > 500,
+        (v) => typeof v !== "string" || v.length > maxFilterLength,
       )
     )
       return undefined;
@@ -58,7 +61,7 @@ export function parseDrill(raw: unknown): DrillTarget | undefined {
       return undefined;
     if (
       x.namespace !== undefined &&
-      (typeof x.namespace !== "string" || x.namespace.length > 200)
+      (typeof x.namespace !== "string" || x.namespace.length > maxFilterLength)
     )
       return undefined;
     if (

@@ -8,6 +8,8 @@ import (
 	"github.com/labstack/pitot/internal/query"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -81,6 +83,30 @@ func TestTraceRouteRejectsInvalidScopesAndRetiredPaths(t *testing.T) {
 		t.Fatalf("anonymous=%d", rec.Code)
 	}
 }
+
+func TestTraceRouteAcceptsNamespaceFromExemplar(t *testing.T) {
+	s := newTestAuthServer(t)
+	admin, err := s.users.CreateWithAudit("admin@example.com", "", "admin", auth.AuditEvent{EventType: "user.created", Outcome: "success"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &traceProbe{}
+	RegisterTraceRoutes(s.e, p, 7)
+	cookie := s.login(t, admin)
+	namespace := strings.Repeat("界", 498) + "🌕"
+	route := "/api/traces/abc?from=2026-10-01T12:00:00Z&to=2026-10-01T13:00:00Z&namespace="
+	rec := httptest.NewRecorder()
+	s.e.ServeHTTP(rec, sessionRequest(http.MethodGet, route+url.QueryEscape(namespace), nil, cookie))
+	if rec.Code != http.StatusOK || p.scope.Namespace != namespace {
+		t.Fatalf("status=%d, exact namespace=%t", rec.Code, p.scope.Namespace == namespace)
+	}
+	rec = httptest.NewRecorder()
+	s.e.ServeHTTP(rec, sessionRequest(http.MethodGet, route+url.QueryEscape(namespace+"x"), nil, cookie))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("overlong namespace returned status %d", rec.Code)
+	}
+}
+
 func TestTraceRouteClassifiesQueryFailures(t *testing.T) {
 	s := newTestAuthServer(t)
 	admin, err := s.users.CreateWithAudit("admin@example.com", "", "admin", auth.AuditEvent{EventType: "user.created", Outcome: "success"})

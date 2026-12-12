@@ -1,6 +1,9 @@
 package observability
 
-import "time"
+import (
+	"time"
+	"unicode/utf16"
+)
 
 // Scope is the mandatory boundary for every telemetry query. Namespace is a
 // query filter, not an authorization boundary: every MCP tool input exposes
@@ -12,6 +15,13 @@ type Scope struct {
 	Namespace string    `json:"namespace"`
 	Start     time.Time `json:"start"`
 	End       time.Time `json:"end"`
+}
+
+// NamespaceFilterFits matches the dashboard's 500 UTF-16 code unit limit.
+func NamespaceFilterFits(namespace string) bool {
+	const limit = 500
+	return len(namespace) <= limit ||
+		len(namespace) <= 3*limit && len(utf16.Encode([]rune(namespace))) <= limit
 }
 
 // Provenance describes the observed window and freshness.

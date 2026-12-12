@@ -79,6 +79,9 @@ describe("drill URL", () => {
     expect(drill?.dimensions).toEqual(dimensions);
     expect(drill?.namespace).toBeUndefined();
     expect(makeDrill({ ...panel, viz }, result, { dimensions: { ...dimensions, namespace: namespace + "x" } })).toBeUndefined();
+    const trace = { ...drill, trace_id: "abc", namespace };
+    expect(parseDrill(JSON.stringify(trace))?.namespace).toBe(namespace);
+    expect(parseDrill(JSON.stringify({ ...trace, namespace: namespace + "x" }))).toBeUndefined();
   });
 });
 
