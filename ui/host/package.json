@@ -55,7 +55,7 @@
     "@storybook/addon-a11y": "10.6.9",
     "@storybook/addon-docs": "10.6.9",
     "@storybook/addon-vitest": "10.6.9",
-    "@storybook/react-vite": "10.6.9",
+    "@storybook/react-vite": "11.0.3",
     "@tanstack/router-plugin": "1.170.1",
     "@testing-library/dom": "10.4.2",
     "@types/react": "19.3.3",
