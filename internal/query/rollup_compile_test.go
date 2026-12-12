@@ -164,21 +164,34 @@ func TestRollupCoveredSecondsAndInterval(t *testing.T) {
 	d, repo := newTestEngine(t)
 	spans := shopSpans()[:3]
 	for i := range spans {
-		spans[i].StartUnixNanos = fixtureStart.Add(35 * time.Second).UnixNano()
+		at := fixtureStart.Add(65 * time.Second)
+		spans[i].StartUnixNanos = at.UnixNano()
+		spans[i].EndUnixNanos = at.Add(time.Duration(spans[i].DurationMS) * time.Millisecond).UnixNano()
 	}
 	commit(t, repo, spans, nil)
 	p := &Panel{Viz: "timeseries", Query: &Spec{From: "spans", Bucket: "auto"}}
-	scope := Scope{Start: fixtureStart.Add(30 * time.Second), End: fixtureStart.Add(2 * time.Minute), FreshTo: fixtureStart.Add(45 * time.Second), Interval: time.Second}
-	c, err := compileQuery(p, measuresOf(t, "spans", "rate()"), nil, scope)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := readCompiledFrame(t, d, c, scope)
-	if f.Rows != 1 || math.Abs(f.Values[1][0].(float64)-0.2) > 1e-9 {
-		t.Fatalf("frame=%+v", f)
-	}
-	if !strings.Contains(c.SQL, "INTERVAL '60 seconds'") {
-		t.Fatal(c.SQL)
+	scope := Scope{Start: fixtureStart.Add(30 * time.Second), End: fixtureStart.Add(2 * time.Minute), FreshTo: fixtureStart.Add(75 * time.Second)}
+	for _, tc := range []struct {
+		interval time.Duration
+		sql      string
+	}{
+		{time.Second, "INTERVAL '60 seconds'"},
+		{2 * time.Minute, "INTERVAL '120 seconds'"},
+	} {
+		t.Run(tc.interval.String(), func(t *testing.T) {
+			scope.Interval = tc.interval
+			c, err := compileQuery(p, measuresOf(t, "spans", "rate()"), nil, scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := readCompiledFrame(t, d, c, scope)
+			if f.Rows != 1 || math.Abs(f.Values[1][0].(float64)-0.2) > 1e-9 {
+				t.Fatalf("expected 3 spans over 15 covered seconds, frame=%+v", f)
+			}
+			if !strings.Contains(c.SQL, tc.sql) {
+				t.Fatal(c.SQL)
+			}
+		})
 	}
 }
 

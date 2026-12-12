@@ -107,12 +107,11 @@ func TestServiceWindowAgreesAcrossOverviewAlertsDetectorAndDashboards(t *testing
 			}
 
 			panel := Panel{Viz: "table", Query: &Spec{From: "spans", By: []string{"service"}}}
-			scope := Scope{Start: start, End: end}
 			filter, err := checkFilter(t.Context(), d, signals["spans"], nil, rollupsql.Served)
 			if err != nil {
 				t.Fatal(err)
 			}
-			dashboard := func(filters []Filter, measures []string, values ...any) {
+			dashboard := func(t *testing.T, scope Scope, filters []Filter, measures []string, values ...any) {
 				t.Helper()
 				compiled, err := compileQuery(&panel, measuresOf(t, "spans", measures...), filters, scope)
 				if err != nil {
@@ -123,12 +122,26 @@ func TestServiceWindowAgreesAcrossOverviewAlertsDetectorAndDashboards(t *testing
 					t.Fatal(err)
 				}
 			}
-			var p50, p95, rate float64
-			dashboard([]Filter{filter}, []string{"p50(duration_ms)", "p95(duration_ms)"}, &p50, &p95)
-			dashboard(nil, []string{"error_rate()"}, &rate)
-			if p50 != svc.P50MS || p95 != *svc.P95MS || rate != *svc.ErrorRate*100 {
-				t.Fatalf("dashboard %g/%g/%g, overview %+v", p50, p95, rate, svc)
+			for _, offset := range []time.Duration{0, 30 * time.Second} {
+				t.Run(offset.String(), func(t *testing.T) {
+					scope := Scope{Start: start.Add(offset), End: end}
+					window, err := observability.New(d, d, 30).Overview(t.Context(), observability.Scope{
+						Start: scope.Start, End: scope.End, Service: svc.Service,
+					}, 100)
+					if err != nil || len(window.Services) != 1 {
+						t.Fatalf("overview: %+v %v", window, err)
+					}
+					health := window.Services[0]
+					var p50, p95, rate, requests float64
+					dashboard(t, scope, []Filter{filter}, []string{"p50(duration_ms)", "p95(duration_ms)", "count()"}, &p50, &p95, &requests)
+					dashboard(t, scope, nil, []string{"error_rate()"}, &rate)
+					if health.P95MS == nil || p50 != health.P50MS || p95 != *health.P95MS ||
+						rate != window.ErrorRate*100 || requests != float64(health.Requests) {
+						t.Errorf("dashboard p50/p95/error rate/requests = %g/%g/%g/%g, overview = %+v", p50, p95, rate, requests, health)
+					}
+				})
 			}
+			var p50, p95 float64
 			if err := d.QueryRowScan(t.Context(), []any{&p50, &p95}, "SELECT "+rollupQuantileSQL(.5)+","+rollupQuantileSQL(.95)+" FROM span_rollup WHERE service=? AND bucket>=? AND bucket<?"+" AND "+rollupsql.Served, svc.Service, start, end); err != nil {
 				t.Fatal(err)
 			}
