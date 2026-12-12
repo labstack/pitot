@@ -1,7 +1,7 @@
 {
   "view": {
     "kind": "preset",
-    "key": "94e1c24eb73eda10e09d381342ae019a0dcf9724ee5529ed7fc8148b459abf2c"
+    "key": "d91334747ff7c974e254fd9278c9e8cbe1d9e0a2bbce536a7608349c3de7ba51"
   },
   "dashboard": {
     "version": 1,
@@ -93,6 +93,17 @@
             "type": "number",
             "role": "measure",
             "unit": "count"
+          },
+          {
+            "name": "namespace",
+            "type": "string",
+            "role": "dimension"
+          },
+          {
+            "name": "requests",
+            "type": "number",
+            "role": "measure",
+            "unit": "count"
           }
         ],
         "values": [
@@ -135,6 +146,14 @@
           [
             107.1880787361571,
             null
+          ],
+          [
+            30,
+            null
+          ],
+          [
+            "shop",
+            "shop"
           ],
           [
             30,

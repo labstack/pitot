@@ -28,7 +28,8 @@ func makeTestCtx(state, service string) ActionContext {
 
 func TestRenderTemplate_Basic(t *testing.T) {
 	ctx := makeTestCtx("firing", "api")
-	body, err := RenderTemplate(`{"service":"{{.Alert.Service}}","state":"{{.Alert.State}}"}`, ctx)
+	ctx.Env.ErrorRate = new(0.05)
+	body, err := RenderTemplate(`{"service":"{{.Alert.Service}}","state":"{{.Alert.State}}","request_error":{{printf "%.2f" .Env.ErrorRate}},"call_error":{{json .Env.CallErrorRate}}}`, ctx)
 	if err != nil {
 		t.Fatalf("RenderTemplate: %v", err)
 	}
@@ -37,6 +38,9 @@ func TestRenderTemplate_Basic(t *testing.T) {
 	}
 	if !strings.Contains(body, `"firing"`) {
 		t.Errorf("body missing state: %q", body)
+	}
+	if !strings.Contains(body, `"request_error":0.05,"call_error":null`) {
+		t.Errorf("body missing numeric request and null call error rates: %q", body)
 	}
 }
 
@@ -59,6 +63,27 @@ func TestDefaultWebhookEncodesTheEpisodeNamespace(t *testing.T) {
 	// Default template contains the rule name and state.
 	if !strings.Contains(body, "test-rule") {
 		t.Errorf("default template body missing rule name: %q", body)
+	}
+}
+
+func TestRootWebhookJSONUsesCanonicalEnvKey(t *testing.T) {
+	ctx := makeTestCtx("firing", "api")
+	ctx.Env.CallErrorRate = new(0.4)
+	body, err := RenderTemplate(`{{json .}}`, ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(body), &payload); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"rule", "alert", "env", "event", "time"} {
+		if _, ok := payload[key]; !ok {
+			t.Errorf("payload missing key %q", key)
+		}
+	}
+	if len(payload) != 5 || !strings.Contains(string(payload["env"]), `"call_error_rate":0.4`) {
+		t.Fatalf("unexpected root payload: %s", body)
 	}
 }
 

@@ -193,7 +193,7 @@ Severity bands, lowest first: `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `FATAL`
 
 Every stored log severity is normalized once: a positive severity number has authority (21+ FATAL, 17+ ERROR, 13+ WARN, 9+ INFO, 5+ DEBUG, 1+ TRACE); absent/nonpositive numbers fall back to text. Invariant: no stored log row bypasses normalization. Severity ranges expand to contiguous band membership, never CASE. `severity>=warn` means WARN, ERROR, FATAL; `severity<error` means TRACE, DEBUG, INFO, WARN; `between info and error` is inclusive. Unknown and UNSPECIFIED levels have no rank and never satisfy a range. Use `severity_number>=14` for sublevels. Empty or reversed ranges are problems.
 
-On normalized log rows, `error_rate()` counts exactly `severity>=error`. Its backend test is `upper(severity) IN ('ERROR', 'FATAL', 'CRITICAL') OR severity_number >= 17`; normalization makes legacy CRITICAL redundant. Span `error_rate()` counts `status:error`.
+On normalized log rows, `error_rate()` counts exactly `severity>=error`. Its backend test is `upper(severity) IN ('ERROR', 'FATAL', 'CRITICAL') OR severity_number >= 17`; normalization makes legacy CRITICAL redundant. On spans, Request errors (`error_rate()`) reports the percentage of served spans with `status:error`. Served spans exclude CLIENT and PRODUCER. The rate is null when there are no served spans.
 
 ## Literals and durations
 
@@ -222,7 +222,7 @@ The registry defines accepted functions and signal availability. Fields follow t
 | `avg` | `avg(f)` | spans, logs, metrics | field unit | Numeric average. Metrics: gauge/updown point average; histogram sum/count; counter has no value and reports a diagnosis. |
 | `count` | `count()` | spans, logs, metrics | count | Rows; metric observation/point count according to kind. |
 | `count_distinct` | `count_distinct(f)` | spans, logs, metrics | count | Distinct values of any field, including string attributes. |
-| `error_rate` | `error_rate()` | spans, logs | percent | Spans: percent status:error. Logs: percent severity>=error on normalized rows. Unavailable for metrics. |
+| `error_rate` | `error_rate()` | spans, logs | percent | Spans: percent of served spans with status:error. Logs: percent severity>=error on normalized rows. Unavailable for metrics. |
 | `last` | `last(f)` | metrics | field unit | Metrics only: kind-aware last value. |
 | `max` | `max(f)` | spans, logs, metrics | field unit | Maximum numeric value, retaining metric-kind semantics. |
 | `min` | `min(f)` | spans, logs, metrics | field unit | Minimum numeric value, retaining metric-kind semantics. |

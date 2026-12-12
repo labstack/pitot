@@ -37,13 +37,13 @@ function frame(columns: Column[], rows: Cell[][]): Frame {
 }
 const times = Array.from({ length: 12 }, (_, i) => storyNow - (11 - i) * 300_000);
 const healthFrame: Frame = {
-  ...frame([dimension("service"), dimension("health"), column("spans", "number", "measure", "count"), column("error_rate", "number", "measure", "percent"), column("p50_ms", "number", "measure", "ms"), column("p95_ms", "number", "measure", "ms"), column("log_count"), column("metric_count")], [
+  ...frame([dimension("service"), dimension("health"), column("requests", "number", "measure", "count"), column("error_rate", "number", "measure", "percent"), column("p50_ms", "number", "measure", "ms"), column("p95_ms", "number", "measure", "ms"), column("log_count"), column("metric_count")], [
     ["checkout", "degraded", serviceSpans[0], serviceErrors[0], 86, serviceP95[0], 3860, 720],
     ["cart", "healthy", serviceSpans[1], serviceErrors[1], 24, serviceP95[1], 2140, 720],
     ["accounting", "healthy", serviceSpans[2], serviceErrors[2], 42, serviceP95[2], 860, 720],
     ["payment", "healthy", serviceSpans[3], serviceErrors[3], 63, serviceP95[3], 1740, 720],
   ]),
-  health: { health: "degraded", counts: { healthy: 3, degraded: 1, unhealthy: 0 }, service_count: 4, total_spans: 108900, error_rate: 0.39, error_trend: [0.12, 0.11, 0.14, 0.13, 0.18, 0.24, 0.32, 0.41, 0.48, 0.44, 0.40, 0.39] },
+  health: { health: "degraded", counts: { healthy: 3, degraded: 1, unhealthy: 0, unknown: 0 }, service_count: 4, total_spans: 108900, requests: 108900, request_errors: 425, error_rate: 0.39, error_trend: [0.12, 0.11, 0.14, 0.13, 0.18, 0.24, 0.32, 0.41, 0.48, 0.44, 0.40, 0.39] },
 };
 
 export const panels: Panel[] = [
@@ -89,7 +89,7 @@ const frames: Record<string, Frame> = {
   ]),
   patterns: frame([dimension("body_template"), column("count", "number", "measure", "count"), column("trend", "json", "dimension")], [["Payment authorization retried after <*> ms", 42, "[2,3,4,8,12,13]"], ["Order completed in <*> ms", 3600, "[500,560,600,610,650,680]"], ["Inventory reservation timed out after <*> ms", 64, "[1,2,3,14,20,24]"]]),
   traces: frame([dimension("trace_id"), dimension("namespace"), dimension("service"), dimension("operation"), column("duration_ms", "number", "measure", "ms"), dimension("status"), column("start", "time", "time")], [[traceIDs[0], "shop", "checkout", "POST /checkout", 342, "STATUS_CODE_OK", storyNow - 60342], [traceIDs[2], "shop", "checkout", "POST /checkout", 512, "STATUS_CODE_ERROR", storyNow - 180000]]),
-  topology: frame([dimension("kind"), dimension("service"), dimension("caller"), dimension("callee"), dimension("edge_type"), column("calls"), column("average_ms", "number", "measure", "ms"), column("error_rate", "number", "measure", "percent"), dimension("health"), column("p95_ms", "number", "measure", "ms"), column("spans")], [
+  topology: frame([dimension("kind"), dimension("service"), dimension("caller"), dimension("callee"), dimension("edge_type"), column("calls"), column("average_ms", "number", "measure", "ms"), column("error_rate", "number", "measure", "percent"), dimension("health"), column("p95_ms", "number", "measure", "ms"), column("requests")], [
     ...services.map((service, i) => ["node", service, "", "", "", null, null, serviceErrors[i], i === 0 ? "degraded" : "healthy", serviceP95[i], serviceSpans[i]]),
     ...[["checkout", "cart", 28, 28420, 0.08], ["checkout", "payment", 86, 25640, 0.12], ["payment", "accounting", 42, 12680, 0.04]].map(([caller, callee, ms, calls, errorRate]) => ["edge", "", caller, callee, "call", calls, ms, errorRate, "", null, null]),
   ]),

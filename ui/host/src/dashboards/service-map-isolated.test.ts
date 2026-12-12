@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { fitServiceMap, layoutServiceMapRaw, serviceCardLabels } from "./viz/service-map-layout";
 
 const names = ["ad", "cart", "checkout", "currency", "email", "flagd", "fraud-detection", "frontend", "frontend-proxy", "image-provider", "kafka", "load-generator", "payment", "product-catalog", "product-reviews", "quote", "recommendation", "shipping"];
-const nodes = names.map(id => ({ id, health: "healthy" as const, spans: 10, p95_ms: 20, error_rate: 0, request_rate: 1 }));
+const nodes = names.map(id => ({ id, name: id, service: id, namespace: "", health: "healthy" as const, requests: 10, p95_ms: 20, error_rate: 0, request_rate: 1 }));
 
 it.each([{ width: 1120, height: 420 }, { width: 520, height: 360 }])("wraps 18 isolated services into centred, readable rows inside $width × $height", size => {
   const model = { nodes, edges: [] };

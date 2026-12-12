@@ -42,14 +42,13 @@ func TestOverviewPrefersBucketsWhereTheServiceServedSomething(t *testing.T) {
 	for _, service := range result.Services {
 		got[service.Service] = service
 	}
-	if p95 := got["reviews"].P95MS; p95 > 100 {
-		t.Fatalf("reviews p95 = %.0fms, want the minute it served (40ms), not the subscription it was holding", p95)
+	if p95 := got["reviews"].P95MS; p95 == nil || *p95 > 100 {
+		t.Fatalf("reviews p95 should reflect the minute it served (40ms): %+v", got["reviews"])
 	}
 	if got["reviews"].Health != HealthHealthy {
 		t.Fatalf("reviews health = %q, want healthy", got["reviews"].Health)
 	}
-	// A service that served nothing all window keeps the only number it has.
-	if p95 := got["generator"].P95MS; p95 < 230 || p95 > 273 {
-		t.Fatalf("generator p95 = %.0fms, want 250ms rather than a flat zero", p95)
+	if got["generator"].P95MS != nil || got["generator"].Health != HealthUnknown {
+		t.Fatalf("client-only service should have no request p95: %+v", got["generator"])
 	}
 }

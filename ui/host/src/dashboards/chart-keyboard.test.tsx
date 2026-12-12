@@ -87,6 +87,16 @@ it.each([false,true])('uses real focus and ECharts highlight; Enter and mouse di
   }finally{await act(async()=>root.unmount());el.remove();}
 });
 
+it('updates the matching drill variable from a namespace-qualified service selection', () => {
+  const servicePanel: Panel = { ...panel, viz: 'health' };
+  const selection = { dimensions: { namespace: 'orbit', service: 'server' } };
+  expect(drillSelection(servicePanel, result, selection, {})?.vars).toEqual({ service: 'server' });
+  expect(drillSelection({ ...servicePanel, click: { set_variable: 'namespace' } }, result, selection, {})?.vars)
+    .toEqual({ namespace: 'orbit' });
+  expect(drillSelection({ ...servicePanel, click: { set_variable: 'target' } }, result, selection, {})?.vars)
+    .toEqual({ target: 'server' });
+});
+
 it('extends and explicitly commits a compact UTC range once without local dataZoom',async()=>{
   const el=document.createElement('div');document.body.append(el);const root=createRoot(el);const zoom=vi.fn();
   chart.dispatchAction.mockClear();

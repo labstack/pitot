@@ -74,7 +74,11 @@ test("default system overview shows all six self-observation scenarios within tw
   await map.scrollIntoViewIfNeeded();
   const wholeGraph = map.getByRole("button", { name: "Show whole Services and external dependencies graph", exact: true });
   if (await wholeGraph.isVisible()) await wholeGraph.click();
-  await expect(map.getByRole("button", { name: /^warehouse-api\.example\.te.*, unhealthy/ })).toBeVisible();
+  const warehouse = map.getByRole("button", { name: /^smoke\/warehouse-api\./ });
+  await expect(warehouse).toBeVisible();
+  await expect(warehouse).toHaveAttribute("title", /^smoke\/warehouse-api\.example\.test · unknown\n/);
+  const inbound = map.locator("svg path > title").filter({ hasText: "smoke/inventory → smoke/warehouse-api.example.test" });
+  await expect(inbound).toContainText(/100(?:\.0+)?% failed/);
 
   const versions = page.locator(cardSelector("versions"));
   await versions.scrollIntoViewIfNeeded();

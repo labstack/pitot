@@ -5,9 +5,19 @@ package rollupsql
 import "fmt"
 
 const (
-	Served     = "coalesce(kind,'') NOT IN ('SPAN_KIND_CLIENT','SPAN_KIND_PRODUCER')"
-	ErrorSpans = "coalesce(sum(spans) FILTER (WHERE status='STATUS_CODE_ERROR'),0)"
-	ErrorRate  = "(" + ErrorSpans + "::DOUBLE / nullif(sum(spans),0))"
+	outboundKinds       = "('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER')"
+	outbound            = "kind IN " + outboundKinds
+	Served              = "(kind IS NULL OR kind NOT IN " + outboundKinds + ")"
+	servedError         = Served + " AND status='STATUS_CODE_ERROR'"
+	ServedSpans         = "coalesce(sum(spans) FILTER (WHERE " + Served + "),0)"
+	ServedErrorSpans    = "coalesce(sum(spans) FILTER (WHERE " + servedError + "),0)"
+	RequestErrorRate    = "(" + ServedErrorSpans + "::DOUBLE / nullif(" + ServedSpans + ",0))"
+	outboundSpans       = "sum(spans) FILTER (WHERE " + outbound + ")"
+	outboundErrorSpans  = "coalesce(sum(spans) FILTER (WHERE " + outbound + " AND status='STATUS_CODE_ERROR'),0)"
+	CallErrorRate       = "(" + outboundErrorSpans + "::DOUBLE / nullif(" + outboundSpans + ",0))"
+	RawServedSpans      = "count(*) FILTER (WHERE " + Served + ")"
+	RawServedErrorSpans = "count(*) FILTER (WHERE " + servedError + ")"
+	RawRequestErrorRate = "(" + RawServedErrorSpans + "::DOUBLE / nullif(" + RawServedSpans + ",0))"
 )
 
 // Bin maps a duration in milliseconds to a scale-3 exponential histogram key.
@@ -30,19 +40,10 @@ func Quantile(q, k, n, cum, total string) string {
 	return "min(" + Interpolate(q, k, n, cum, total) + ") FILTER (WHERE " + cum + " >= " + q + "*" + total + ")"
 }
 
-// ServiceWindow groups span_rollup by service and an optional bucket expression.
-// Counts include all spans. Only latency prefers work performed by the service,
-// falling back to outbound calls when they are its whole window.
-func ServiceWindow(where, bucket string) string {
-	return serviceWindow(where, bucket, "service")
-}
-
 // NamespaceServiceWindow keeps each namespace's counts and latency population independent.
+// Latency falls back to outbound calls when they are the service's whole window.
 func NamespaceServiceWindow(where, bucket string) string {
-	return serviceWindow(where, bucket, "namespace,service")
-}
-
-func serviceWindow(where, bucket, dimensions string) string {
+	const dimensions = "namespace,service"
 	group, projection := dimensions, ""
 	if bucket != "" {
 		group += ",period"
@@ -52,9 +53,10 @@ func serviceWindow(where, bucket, dimensions string) string {
     SELECT ` + dimensions + projection + `, kind, status, spans, hist
     FROM span_rollup WHERE service <> '' AND (` + where + `)
 ), counts AS (
-    SELECT ` + group + `, sum(spans)::BIGINT AS spans, ` + ErrorSpans + `::BIGINT AS error_spans,
-           ` + ErrorRate + ` AS error_rate,
-           coalesce(sum(spans) FILTER (WHERE ` + Served + `), 0) AS served_spans
+    SELECT ` + group + `, sum(spans)::BIGINT AS spans, ` + ServedErrorSpans + `::BIGINT AS error_spans,
+           ` + RequestErrorRate + ` AS error_rate,
+           ` + CallErrorRate + ` AS call_error_rate,
+           ` + ServedSpans + `::BIGINT AS served_spans
     FROM scoped GROUP BY ` + group + `
 ), entries AS (
     SELECT ` + group + `, unnest(map_entries(hist)) AS entry
@@ -72,7 +74,7 @@ func serviceWindow(where, bucket, dimensions string) string {
            ` + Quantile("0.95", "k", "n", "cum", "total") + ` AS p95
     FROM cdf GROUP BY ` + group + `
 )
-SELECT ` + group + `, spans, served_spans, error_spans, coalesce(error_rate,0) AS error_rate,
-       coalesce(p50,0) AS p50, coalesce(p95,0) AS p95
+SELECT ` + group + `, spans, served_spans, error_spans, error_rate,
+       coalesce(p50,0) AS p50, coalesce(p95,0) AS p95, call_error_rate
 FROM counts LEFT JOIN latency USING (` + group + `)`
 }

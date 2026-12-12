@@ -21,18 +21,22 @@ type mistakes, and non-boolean results are rejected before the rule is saved.
 Use CEL's standard operators and functions, such as `&&`, `||`, `!`, and
 `service.startsWith("checkout")`. Numeric variables are doubles; cross-type
 numeric comparisons let you compare them with integer literals, as in
-`error_rate > 0.02 && throughput > 10` or `p95 > 500`.
+`error_rate > 0.02 && throughput > 10`, `p95 > 500`, or `call_error_rate > 0.1`.
+
+A rule skips a target when any variable it references is null. Services with no served spans
+can be evaluated by rules that read `call_error_rate` and require no served-span metrics.
 
 | Variable | Type | Means |
 |---|---|---|
-| `error_rate` | number | Fraction of all spans in the current window with error status, from 0 to 1. |
-| `error_rate_delta` | number | Relative change in error rate against the preceding rollup window, as a percentage; zero when the baseline is missing or zero. |
+| `call_error_rate` | number | Fraction of CLIENT and PRODUCER spans with error status in the current window, from 0 to 1. Null without outbound spans. |
+| `error_rate` | number | Fraction of served spans with error status in the current window, from 0 to 1. Null without served spans. |
+| `error_rate_delta` | number | Relative change in request error rate against the preceding rollup window, as a percentage; zero when the baseline is missing or zero. |
 | `health_score` | number | The detector's instance-wide composite 0-100 health score. Every service receives the same score; it is not a per-service value. |
 | `log_count` | number | Log records recorded for the service over the window. |
 | `namespace` | string | The namespace of the service being evaluated. |
-| `p50` | number | Approximate whole-window median latency in milliseconds for served spans, or all spans if none were served. |
-| `p95` | number | Approximate whole-window 95th percentile latency in milliseconds, using the same span population as p50. |
-| `p95_delta` | number | Relative change in p95 latency against the preceding rollup window, as a percentage; zero when the baseline is missing or zero. |
+| `p50` | number | Approximate whole-window median latency in milliseconds for served spans. |
+| `p95` | number | Approximate whole-window 95th percentile latency in milliseconds for served spans. |
+| `p95_delta` | number | Relative change in served p95 latency against the preceding rollup window, as a percentage; zero when the baseline is missing or zero. |
 | `service` | string | The service name being evaluated, as a string. Compare it when one rule needs to behave differently for one service. |
 | `throughput` | number | Total span count over the current rollup window, not requests per second. Pair it with an error threshold to avoid firing on very little traffic. |
 | `throughput_delta` | number | Relative change in span count against the preceding rollup window, as a percentage. Negative when traffic drops; zero when the baseline is missing or zero. |

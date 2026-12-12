@@ -47,9 +47,12 @@
           "counts": {
             "healthy": 0,
             "degraded": 0,
-            "unhealthy": 1
+            "unhealthy": 1,
+            "unknown": 0
           },
           "total_spans": 30,
+          "requests": 30,
+          "request_errors": 30,
           "error_rate": 100,
           "service_count": 1,
           "error_trend_times": [
@@ -105,6 +108,23 @@
             "type": "number",
             "role": "measure",
             "unit": "count"
+          },
+          {
+            "name": "namespace",
+            "type": "string",
+            "role": "dimension"
+          },
+          {
+            "name": "requests",
+            "type": "number",
+            "role": "measure",
+            "unit": "count"
+          },
+          {
+            "name": "request_errors",
+            "type": "number",
+            "role": "measure",
+            "unit": "count"
           }
         ],
         "values": [
@@ -131,6 +151,15 @@
           ],
           [
             0
+          ],
+          [
+            "shop"
+          ],
+          [
+            30
+          ],
+          [
+            30
           ]
         ],
         "rows": 1

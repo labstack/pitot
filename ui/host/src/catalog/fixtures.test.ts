@@ -11,7 +11,7 @@ it("presents the same hourly service volumes and errors across health, tables an
   const health = rows("health"), performance = rows("services"), topology = rows("topology");
   services.forEach((service, i) => {
     const node = topology.find(row => row.kind === "node" && row.service === service)!;
-    expect([health[i].spans, performance[i].requests, node.spans]).toEqual(Array(3).fill(serviceSpans[i]));
+    expect([health[i].requests, performance[i].requests, node.requests]).toEqual(Array(3).fill(serviceSpans[i]));
     expect([performance[i].error_rate, node.error_rate]).toEqual(Array(2).fill(health[i].error_rate));
   });
   expect(serviceSpans.reduce((sum, count) => sum + count, 0)).toBe(108900);

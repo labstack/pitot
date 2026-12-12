@@ -4,13 +4,13 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { fitServiceMap, layoutServiceMapRaw } from "./viz/service-map-layout";
 import { ServiceMapViz } from "./viz/service-map";
-const node=(id:string)=>({id,health:"healthy" as const,spans:10,p95_ms:20,error_rate:0,request_rate:1});
+const node=(id:string)=>({id,name:id,service:id,namespace:"",health:"healthy" as const,requests:10,p95_ms:20,error_rate:0,request_rate:1});
 const edge=(a:string,b:string)=>({id:`${a}->${b}`,caller:a,callee:b,edge_type:"call",calls:10,average_ms:5,error_rate:0,request_rate:1,status:null});
 const size={width:1100,height:220};
-it.each([1,2,3])("caps %s-service fit at natural scale and centres it",n=>{
+it.each([1,2,3])("enlarges a sparse %s-service map within its viewport",n=>{
  const nodes=Array.from({length:n},(_,i)=>node(`svc-${i}`)),edges=nodes.slice(1).map((s,i)=>edge(nodes[i].id,s.id)),m={nodes,edges};
- const fit=fitServiceMap(layoutServiceMapRaw(m,size),m,size);expect(fit.scale).toBe(1);
- for(const card of fit.nodes) {expect(card.width).toBeLessThanOrEqual(200);expect(card.height).toBe(44);}
+ const fit=fitServiceMap(layoutServiceMapRaw(m,size),m,size);expect(fit.scale).toBeGreaterThan(1);expect(fit.scale).toBeLessThanOrEqual(1.5);
+ for(const card of fit.nodes) {expect(card.width).toBeLessThanOrEqual(350);expect(card.height).toBeCloseTo(44*fit.scale);}
  const xs=fit.nodes.flatMap(n=>[n.x,n.x+n.width]);expect((Math.min(...xs)+Math.max(...xs))/2).toBeCloseTo(size.width/2);
 });
 it("starts a dense 20-service pitot at the readable floor with its entry centred",()=>{
@@ -26,7 +26,7 @@ it("keeps dense pitot labels in their boxes and allows pan then Fit",async()=>{
  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
  vi.spyOn(HTMLElement.prototype,"getBoundingClientRect").mockImplementation(()=>DOMRect.fromRect(size));
  const names=["gateway",...Array.from({length:19},(_,i)=>`service-${i}-backend`)];
- const cols=["kind","service","caller","callee","health","spans"];
+ const cols=["kind","service","caller","callee","health","requests"];
  const rows=[...names.map(n=>["node",n,"","","healthy",10]),...names.slice(1).map(n=>["edge","","gateway",n,"",10])];
  const frame={rows:rows.length,columns:cols.map(name=>({name,type:"string" as const,role:"dimension" as const})),values:cols.map((_,i)=>rows.map(r=>r[i]))};
  const host=document.createElement("div"),root=createRoot(host);cleanup=()=>root.unmount();const view=vi.fn();

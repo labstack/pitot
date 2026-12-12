@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/labstack/pitot/internal/metrics"
+	"github.com/labstack/pitot/internal/observability"
 	"github.com/labstack/pitot/internal/queryrows"
 	"github.com/labstack/pitot/internal/telemetry"
 )
@@ -60,7 +61,13 @@ func selectionWhere(p *Panel, filters []Filter, scope Scope, dimensions map[stri
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		if (!slices.Contains(p.Query.By, name) && !((p.Viz == "health" || p.Viz == "service_map") && name == "service")) || len(dimensions[name]) > 500 {
+		serviceIdentity := (p.Viz == "health" || p.Viz == "service_map") && (name == "namespace" || name == "service")
+		value := dimensions[name]
+		tooLong := len(value) > 500
+		if serviceIdentity && name == "namespace" {
+			tooLong = !observability.NamespaceFilterFits(value)
+		}
+		if (!slices.Contains(p.Query.By, name) && !serviceIdentity) || tooLong {
 			return "", nil, Problems{{Path: "dimensions", Message: "dimensions must name query.by fields and values at most 500 characters", Hint: "select one of the panel grouping fields"}}
 		}
 		if (dimensions[name] == "Other" || strings.HasPrefix(dimensions[name], "Other (") && strings.HasSuffix(dimensions[name], ")")) && p.Viz == "timeseries" && len(p.Query.By) == 1 && p.Top() > 0 {
@@ -71,7 +78,7 @@ func selectionWhere(p *Panel, filters []Filter, scope Scope, dimensions map[stri
 			return "", nil, err
 		}
 		where += " AND coalesce(" + ref.stringSQL() + ",'')=?"
-		args = append(args, dimensions[name])
+		args = append(args, value)
 	}
 	if bucket != nil {
 		if p.Query.From != "spans" || p.Query.Histogram == nil || p.Query.Histogram.Field != "duration_ms" || math.IsNaN(bucket.Lower) || math.IsInf(bucket.Lower, 0) || bucket.Lower < 0 {

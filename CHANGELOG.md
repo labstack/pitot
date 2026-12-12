@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Alert rules now evaluate error_rate over served spans; services with no served spans are not evaluated. Use call_error_rate to alert on failed outbound calls.
+  Missing data resets pending holds. Firing alerts stay open until the rule's required data returns.
+
 ## Unreleased — Pitot rename (2026-11-11)
 
 The product is now **Pitot** (pronounced **PEE-toh**) at

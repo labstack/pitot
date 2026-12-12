@@ -22,7 +22,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function mapFragment(count: number): PanelFragment {
   const f = fixture("service_map");
   f.results[0] = { ...f.results[0], status: "ok", frame: {
-    rows: count, columns: ["kind", "service", "health", "spans", "error_rate", "p95_ms"].map(name => ({ name, type: "string", role: "dimension" })),
+    rows: count, columns: ["kind", "service", "health", "requests", "error_rate", "p95_ms"].map(name => ({ name, type: "string", role: "dimension" })),
     values: [Array(count).fill("node"), Array.from({ length: count }, (_, i) => `service_${i}`), Array(count).fill("healthy"), Array(count).fill(10), Array(count).fill(0), Array(count).fill(2)],
   } };
   return f;

@@ -99,12 +99,12 @@ it.each(["scatter","histogram"] as const)("%s reserves grid space for titles out
  expect(o.yAxis.nameGap).toBeGreaterThanOrEqual(8);expect(o.yAxis.nameTextStyle.verticalAlign).toBe("bottom");expect(o.grid.top).toBeGreaterThanOrEqual(28);
  if(viz==="scatter"){expect(o.xAxis.nameLocation).toBe("middle");expect(o.xAxis.nameGap).toBeGreaterThanOrEqual(28);expect(o.grid.bottom).toBeGreaterThanOrEqual(32);}
 });
-it.each([false,true])("health rows have fixed icon/name/value columns and explicit alignment (interactive=%s)",async interactive=>{
- const frame={columns:[{name:"service",type:"string" as const,role:"dimension" as const},{name:"health",type:"string" as const,role:"dimension" as const},{name:"error_rate",type:"number" as const,role:"measure" as const}],values:[["cart"],["unhealthy"],[7]],rows:1,health:{health:"unhealthy" as const,service_count:1,total_spans:100,error_rate:7,error_trend:[],counts:{healthy:0,degraded:0,unhealthy:1}}};
+it.each([false,true])("health rows align service identity, request errors and p95 (interactive=%s)",async interactive=>{
+ const frame={columns:[{name:"service",type:"string" as const,role:"dimension" as const},{name:"health",type:"string" as const,role:"dimension" as const},{name:"error_rate",type:"number" as const,role:"measure" as const}],values:[["cart"],["unhealthy"],[7]],rows:1,health:{health:"unhealthy" as const,service_count:1,total_spans: 100, requests: 100, request_errors: 7,error_rate:7,error_trend:[],counts:{healthy:0,degraded:0,unhealthy:1, unknown: 0}}};
  const h=await render({id:"p",title:"Health",viz:"health"},{...result,frame},interactive?vi.fn():undefined);
  const row=h.querySelector<HTMLElement>('[data-health-service]')!;
- expect(row.style.display).toBe("grid");expect(row.style.gridTemplateColumns).toBe("12px minmax(0, 1fr) 64px");expect(row.style.textAlign).toBe("left");
- expect((row.children[1] as HTMLElement).style.textAlign).toBe("left");expect((row.children[2] as HTMLElement).style.textAlign).toBe("right");
+ expect(row.style.display).toBe("grid");expect(row.style.gridTemplateColumns).toBe("12px minmax(0, 1fr) auto 80px");expect(row.style.textAlign).toBe("left");
+ expect((row.children[1] as HTMLElement).style.textAlign).toBe("left");expect((row.children[2] as HTMLElement).style.textAlign).toBe("right");expect((row.children[3] as HTMLElement).style.textAlign).toBe("right");
 });
 it.each([false,true])("table body shows a 16px fade only for measured scrolling (%s)",async overflow=>{
  vi.spyOn(HTMLElement.prototype,"scrollHeight","get").mockImplementation(function(this:HTMLElement){return this.hasAttribute("data-panel-body")&&overflow?300:100;});

@@ -184,7 +184,7 @@ func TestSpanHistogramHandlesNonfiniteDurationsAndEmptyBins(t *testing.T) {
 		t.Fatal(err)
 	}
 	var p50, p95 float64
-	if err := db.QueryRow("SELECT p50,p95 FROM ("+rollupsql.ServiceWindow("true", "")+")").Scan(&p50, &p95); err != nil || p50 != 0 || p95 != 0 {
+	if err := db.QueryRow("SELECT p50,p95 FROM ("+rollupsql.NamespaceServiceWindow("true", "")+")").Scan(&p50, &p95); err != nil || p50 != 0 || p95 != 0 {
 		t.Fatalf("empty bin returned p50=%g p95=%g err=%v", p50, p95, err)
 	}
 }

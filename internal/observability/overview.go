@@ -11,15 +11,16 @@ import (
 const overviewScope = `bucket >= $1::TIMESTAMP_NS AND bucket < $2::TIMESTAMP_NS
  AND ($3='' OR namespace=$3) AND ($4='' OR service=$4)`
 
-var overviewQuery = `WITH latency AS (` + rollupsql.ServiceWindow(overviewScope, "") + `),
- log_counts AS (SELECT service,sum(logs)::BIGINT AS logs FROM log_rollup
- WHERE service<>'' AND ` + overviewScope + ` GROUP BY service),
- metric_resources AS (SELECT service,count(DISTINCT resource) AS resources FROM resource_rollup
- WHERE signal='metrics' AND service<>'' AND ` + overviewScope + ` GROUP BY service)
- SELECT service,coalesce(spans,0) AS spans,coalesce(error_rate,0) AS error_rate,
- coalesce(p50,0),coalesce(p95,0) AS p95_ms,coalesce(logs,0),coalesce(resources,0),coalesce(error_spans,0)
- FROM latency FULL JOIN log_counts USING(service) FULL JOIN metric_resources USING(service)
- ORDER BY error_rate DESC,p95_ms DESC,spans DESC,service LIMIT $5`
+var overviewQuery = `WITH latency AS (` + rollupsql.NamespaceServiceWindow(overviewScope, "") + `),
+ log_counts AS (SELECT namespace,service,sum(logs)::BIGINT AS logs FROM log_rollup
+ WHERE service<>'' AND ` + overviewScope + ` GROUP BY namespace,service),
+ metric_resources AS (SELECT namespace,service,count(DISTINCT resource) AS resources FROM resource_rollup
+ WHERE signal='metrics' AND service<>'' AND ` + overviewScope + ` GROUP BY namespace,service)
+ SELECT namespace,service,coalesce(spans,0) AS spans,coalesce(served_spans,0),
+ error_rate,coalesce(p50,0),CASE WHEN served_spans>0 THEN p95 END AS p95_ms,
+ coalesce(logs,0),coalesce(resources,0),coalesce(error_spans,0)
+ FROM latency FULL JOIN log_counts USING(namespace,service) FULL JOIN metric_resources USING(namespace,service)
+ ORDER BY error_rate DESC NULLS LAST,p95_ms DESC NULLS LAST,spans DESC,namespace,service LIMIT $5`
 
 func (s *Service) Overview(ctx context.Context, scope Scope, limit int) (Overview, error) {
 	scope, err := s.normalizeScope(scope)
@@ -37,20 +38,23 @@ func (s *Service) Overview(ctx context.Context, scope Scope, limit int) (Overvie
 		return Overview{}, err
 	}
 
-	data := Overview{Services: services, ServiceCount: len(services)}
+	data := Overview{Services: services, ServiceCount: len(services), RequestErrors: errors}
 	for _, service := range services {
 		data.TotalSpans += service.Spans
+		data.Requests += service.Requests
 		switch service.Health {
 		case HealthUnhealthy:
 			data.Counts.Unhealthy++
 		case HealthDegraded:
 			data.Counts.Degraded++
-		default:
+		case HealthHealthy:
 			data.Counts.Healthy++
+		case HealthUnknown:
+			data.Counts.Unknown++
 		}
 	}
-	if data.TotalSpans > 0 {
-		data.ErrorRate = float64(errors) / float64(data.TotalSpans)
+	if data.Requests > 0 {
+		data.ErrorRate = float64(errors) / float64(data.Requests)
 	}
 	data.Health = overallHealth(data.Counts)
 
@@ -68,20 +72,21 @@ func (s *Service) serviceHealth(ctx context.Context, scope Scope, limit int) ([]
 	services := make([]ServiceHealth, 0)
 	for rows.Next() {
 		var service ServiceHealth
-		var errorSpans int64
 		if err := rows.Scan(
+			&service.Namespace,
 			&service.Service,
 			&service.Spans,
+			&service.Requests,
 			&service.ErrorRate,
 			&service.P50MS,
 			&service.P95MS,
 			&service.LogCount,
 			&service.MetricCount,
-			&errorSpans,
+			&service.RequestErrors,
 		); err != nil {
 			return nil, 0, fmt.Errorf("scan service health: %w", err)
 		}
-		totalErrors += errorSpans
+		totalErrors += service.RequestErrors
 		service.Health = classify(service.ErrorRate, service.P95MS)
 		services = append(services, service)
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"github.com/labstack/pitot/internal/telemetry"
 	"math"
+	"strings"
 	"testing"
 	"time"
 )
@@ -72,6 +73,41 @@ func TestExemplarsRejectForgedDimensions(t *testing.T) {
 		t.Fatal("guard bypass")
 	}
 }
+func TestExemplarsAcceptNamespaceServiceSelection(t *testing.T) {
+	for _, viz := range []string{"health", "service_map"} {
+		t.Run(viz, func(t *testing.T) {
+			panel := &Panel{Viz: viz, Query: &Spec{From: "spans"}}
+			dimensions := map[string]string{"namespace": "orbit", "service": "server"}
+			scope := Scope{Start: fixtureStart, End: fixtureStart.Add(time.Hour)}
+			_, args, err := selectionWhere(panel, nil, scope, dimensions, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(args) < 2 || args[len(args)-2] != "orbit" || args[len(args)-1] != "server" {
+				t.Fatalf("selection arguments = %v; want namespace and service", args)
+			}
+		})
+	}
+}
+
+func TestExemplarNamespaceSelectionMatchesBrowserLengthLimit(t *testing.T) {
+	panel := &Panel{Viz: "service_map", Query: &Spec{From: "spans"}}
+	scope := Scope{Start: fixtureStart, End: fixtureStart.Add(time.Hour)}
+	namespace := strings.Repeat("界", 498) + "🌕"
+	dimensions := map[string]string{"namespace": namespace, "service": "server"}
+	_, args, err := selectionWhere(panel, nil, scope, dimensions, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if args[len(args)-2] != namespace {
+		t.Fatal("namespace filter changed before matching")
+	}
+	dimensions["namespace"] += "x"
+	if _, _, err := selectionWhere(panel, nil, scope, dimensions, nil); err == nil {
+		t.Fatal("overlong namespace accepted")
+	}
+}
+
 func TestExemplarBucketValidation(t *testing.T) {
 	p := &Panel{Query: &Spec{From: "spans", Histogram: &Histogram{Field: "duration_ms", Buckets: "log2"}}}
 	scope := Scope{Start: fixtureStart, End: fixtureStart.Add(time.Hour)}

@@ -86,10 +86,15 @@ error_rate > 0.02 && throughput > 10
 `throughput` is the total span count in the rollup window. A traffic floor
 prevents a single failure on a quiet service from triggering this rule.
 
-Both evaluation windows use the same service definition. `error_rate` is the
-fraction of all spans with error status. `p50` and `p95` merge latency bins
-across the whole window. They use served spans (all kinds except client and
-producer) when present, and use all spans for an outbound-only window.
+Request errors (`error_rate`) measure the fraction of served spans with error
+status. Served spans include all span kinds except client and producer.
+`p50` and `p95` merge latency bins from served spans across the whole window.
+`call_error_rate > 0.1` alerts when more than 10% of a service's client and
+producer spans have error status. Both rates range from 0 to 1. Each rate is
+null when the service has no spans of the corresponding kinds. A rule skips
+the target if it references a null variable. Targets with only outbound spans
+can be evaluated by rules that read `call_error_rate` and require no served-span
+metrics. A logs-only service still has no alert data.
 
 **Migrating existing thresholds.** Earlier versions averaged minute error rates
 and minute percentiles with equal weight. A busy minute now contributes in
@@ -110,6 +115,10 @@ An alert moves through three states:
 - **resolved**: the expression went false. If `notify_on_resolve` is set, that
   is delivered too.
 
+When the data a rule requires is missing, any pending hold starts over on the
+next matching evaluation. Firing alerts stay open until the required data
+returns.
+
 `cooldown_s` then holds the rule quiet for that long after resolving, which is
 what stops a metric hovering at the threshold from delivering repeatedly.
 
@@ -121,10 +130,9 @@ notification when `notify_on_resolve` is set.
 ### Namespace and service scope
 
 Each namespace and service pair has its own metrics, hold timer, cooldown and
-episode history. A rule for `acme/api` evaluates that target even before its
-first sample. For example, `throughput == 0` can fire when the target has never sent spans or its last bucket leaves the evaluation window. A wildcard discovers matching pairs from recent rollups and continues
-evaluating open episodes when their telemetry stops. Narrowing a rule drops
-pending episodes and resolves firing episodes outside its new scope.
+episode history. A wildcard discovers matching pairs from recent rollups.
+Narrowing a rule drops pending episodes and resolves firing episodes outside
+its new scope.
 
 Before namespace scoping, every rule evaluated combined telemetry. On upgrade,
 pending episodes are dropped and firing episodes are resolved without sending

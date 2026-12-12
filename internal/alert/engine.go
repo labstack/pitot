@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
-	"regexp"
 	"runtime/debug"
 	"slices"
 
@@ -27,7 +26,7 @@ type Engine struct {
 	duck        *engine.Duck // may be nil in tests
 	getSnapshot func() *intelligence.Snapshot
 	mu          sync.RWMutex
-	programs    map[string]Program // rule ID → compiled program
+	programs    map[string]*Program // rule ID → compiled program
 	interval    time.Duration
 	histDays    int
 	lastPrune   time.Time
@@ -54,7 +53,7 @@ func NewEngine(
 		store:       store,
 		duck:        duck,
 		getSnapshot: getSnapshot,
-		programs:    make(map[string]Program),
+		programs:    make(map[string]*Program),
 		interval:    interval,
 		histDays:    histDays,
 	}
@@ -71,7 +70,15 @@ func (e *Engine) ReplaceRule(rule Rule) (Rule, error) {
 	}
 	delete(e.programs, rule.ID)
 	for _, a := range resolved {
-		e.fireWebhookAsync(updated, a, Env{Namespace: a.Namespace, Service: a.Service}, "resolved")
+		// Administrative resolves have no evaluation window. Preserve the
+		// numeric zero values used by resolve webhook templates.
+		zero := new(0.0)
+		env := Env{
+			Namespace: a.Namespace, Service: a.Service,
+			ErrorRate: zero, CallErrorRate: zero, P50: zero, P95: zero,
+			ErrorRateDelta: zero, P95Delta: zero,
+		}
+		e.fireWebhookAsync(updated, a, env, "resolved")
 	}
 	return updated, nil
 }
@@ -151,32 +158,54 @@ func (e *Engine) evaluateOnce(ctx context.Context) {
 
 // evaluateRule runs one rule's transitions under the read lock, so a rule
 // disabled meanwhile is either skipped or cleaned up after them.
-func (e *Engine) evaluateRule(rule Rule, prog Program, envs *evaluationEnvs, now time.Time) {
+func (e *Engine) evaluateRule(rule Rule, prog *Program, envs *evaluationEnvs, now time.Time) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	if prog == nil || e.programs[rule.ID] != prog {
 		// Stopped, or compilation already logged the error.
 		return
 	}
-	targets, err := e.resolveTargets(rule, envs.services)
+	targets, err := e.resolveTargets(rule, envs.services, prog.outbound)
 	if err != nil {
 		slog.Error("alert: read open targets", "rule", rule.ID, "err", err)
 		return
 	}
 	for _, target := range targets {
-		env, _ := envs.environment(target)
+		env, seen := envs.environment(target)
+		if !seen || !prog.hasData(env) {
+			e.resetPendingHold(rule.ID, target)
+			continue
+		}
 		triggered, evalErr := SafeEval(prog, env)
 		if evalErr != nil {
 			slog.Warn("alert: eval error", "rule", rule.ID, "service", target.service, "namespace", target.namespace, "err", evalErr)
 			triggered = false
 		}
-		e.transition(rule, triggered, env, now)
+		e.transition(rule, triggered, env, now, prog.primaryValue(env))
+	}
+}
+
+// Missing data breaks a pending hold. Firing episodes stay open until a
+// later evaluation with the rule's required data can determine whether they should resolve.
+func (e *Engine) resetPendingHold(ruleID string, target serviceTarget) {
+	a, err := e.store.GetAlert(ruleID, target.namespace, target.service)
+	if errors.Is(err, ErrNotFound) {
+		return
+	}
+	if err != nil {
+		slog.Error("alert: get alert during missing data", "rule", ruleID, "namespace", target.namespace, "service", target.service, "err", err)
+		return
+	}
+	if a.State == "pending" {
+		if err := e.store.DeleteAlert(a.ID); err != nil {
+			slog.Error("alert: reset pending hold", "rule", ruleID, "namespace", target.namespace, "service", target.service, "err", err)
+		}
 	}
 }
 
 // Capture each rule and its program together. Edits invalidate the captured
 // program while DuckDB is reading the environments for this tick.
-func (e *Engine) tickRules() ([]Rule, map[string]Program, error) {
+func (e *Engine) tickRules() ([]Rule, map[string]*Program, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	rules, err := e.store.ListEnabledRules()
@@ -219,14 +248,14 @@ func (r Rule) matches(t serviceTarget) bool {
 
 // Explicit targets exist even before the first sample. Wildcards discover
 // targets from current telemetry and retain them while an episode is open.
-func (e *Engine) resolveTargets(rule Rule, envs map[serviceTarget]Env) ([]serviceTarget, error) {
+func (e *Engine) resolveTargets(rule Rule, envs map[serviceTarget]Env, includeOutboundOnly bool) ([]serviceTarget, error) {
 	rule.Namespace = ruleNamespace(rule.Namespace)
 	if rule.Namespace != "" && rule.Service != "" && rule.Service != "*" {
 		return []serviceTarget{{rule.Namespace, rule.Service}}, nil
 	}
 	targets := make(map[serviceTarget]struct{})
-	for target := range envs {
-		if rule.matches(target) {
+	for target, env := range envs {
+		if (includeOutboundOnly || env.ErrorRate != nil) && rule.matches(target) {
 			targets[target] = struct{}{}
 		}
 	}
@@ -256,7 +285,7 @@ const holdSlack = time.Second
 // transition implements the alert state machine for one rule, namespace and service at
 // the evaluation time now. created_at marks when the current pending or firing
 // episode began.
-func (e *Engine) transition(rule Rule, triggered bool, env Env, now time.Time) {
+func (e *Engine) transition(rule Rule, triggered bool, env Env, now time.Time, value float64) {
 	svc := env.Service
 	nowStr := now.Format(time.RFC3339)
 	began := formatStoredTime(now)
@@ -276,7 +305,7 @@ func (e *Engine) transition(rule Rule, triggered bool, env Env, now time.Time) {
 			Namespace:       env.Namespace,
 			Service:         svc,
 			State:           "firing",
-			Value:           primaryValue(rule, env),
+			Value:           value,
 			FiredAt:         nowStr,
 			LastEvaluatedAt: nowStr,
 			CreatedAt:       began,
@@ -295,7 +324,7 @@ func (e *Engine) transition(rule Rule, triggered bool, env Env, now time.Time) {
 			Namespace:       env.Namespace,
 			Service:         svc,
 			State:           "pending",
-			Value:           primaryValue(rule, env),
+			Value:           value,
 			LastEvaluatedAt: nowStr,
 			CreatedAt:       began,
 		}
@@ -342,7 +371,7 @@ func (e *Engine) transition(rule Rule, triggered bool, env Env, now time.Time) {
 	case !noAlert && existing.State == "firing" && triggered:
 		// Already firing; send repeat notification if repeat_interval has elapsed.
 		existing.LastEvaluatedAt = nowStr
-		existing.Value = primaryValue(rule, env)
+		existing.Value = value
 		if rule.RepeatIntervalS > 0 {
 			ref := existing.RepeatedAt
 			if ref == "" {
@@ -401,7 +430,7 @@ func (e *Engine) transition(rule Rule, triggered bool, env Env, now time.Time) {
 			RuleID:          rule.ID,
 			Namespace:       env.Namespace,
 			Service:         svc,
-			Value:           primaryValue(rule, env),
+			Value:           value,
 			LastEvaluatedAt: nowStr,
 			CreatedAt:       began,
 		}
@@ -424,29 +453,15 @@ func (e *Engine) transition(rule Rule, triggered bool, env Env, now time.Time) {
 	}
 }
 
-var (
-	quoted   = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'`)
-	variable = regexp.MustCompile(`\b(error_rate_delta|p95_delta|throughput_delta|error_rate|p50|p95|throughput|log_count|z_score|health_score)\b`)
-)
-
-// primaryValue is the first numeric variable the expression reads, outside
-// string literals; the UI names and formats the value by the same rule.
-func primaryValue(rule Rule, env Env) float64 {
-	name := variable.FindString(quoted.ReplaceAllString(rule.Expression, `""`))
-	value, _ := celActivation(env)[name].(float64)
-	return value
-}
-
 // TestResult is one service's dry run of a rule.
 type TestResult struct {
 	Namespace string `json:"namespace"`
 	Service   string `json:"service"`
 	Triggered bool   `json:"triggered"`
 	Error     string `json:"error,omitempty"`
-	// NoData is set when the service has no recent telemetry, which usually
-	// means its name is misspelled.
+	// NoData marks a target missing the span data needed by the rule.
 	NoData bool `json:"no_data,omitempty"`
-	Env    Env  `json:"env"`
+	Env    *Env `json:"env"`
 }
 
 var errCurrentData = errors.New("current data could not be read")
@@ -462,16 +477,19 @@ func (e *Engine) Test(ctx context.Context, rule Rule) ([]TestResult, error) {
 		return nil, errCurrentData
 	}
 	results := []TestResult{}
-	targets, err := e.resolveTargets(rule, envs.services)
+	targets, err := e.resolveTargets(rule, envs.services, prog.outbound)
 	if err != nil {
 		return nil, err
 	}
 	for _, target := range targets {
 		env, seen := envs.environment(target)
-		result := TestResult{Namespace: target.namespace, Service: target.service, NoData: !seen, Env: env}
-		result.Triggered, err = SafeEval(prog, env)
-		if err != nil {
-			result.Error = err.Error()
+		result := TestResult{Namespace: target.namespace, Service: target.service, NoData: !seen || !prog.hasData(env)}
+		if !result.NoData {
+			result.Env = &env
+			result.Triggered, err = SafeEval(prog, env)
+			if err != nil {
+				result.Error = err.Error()
+			}
 		}
 		results = append(results, result)
 	}
@@ -530,13 +548,14 @@ var envSQL = `WITH latest AS (
   ), current_spans AS (` + rollupsql.NamespaceServiceWindow(currentAlertWindow, "") + `),
   current_services AS (SELECT namespace,service,coalesce(sum(log_count),0)::DOUBLE AS log_count FROM service_rollup
    WHERE service<>'' AND ` + currentAlertWindow + ` GROUP BY namespace,service),
-  current AS (SELECT namespace,service,coalesce(error_rate,0) AS error_rate,coalesce(p50,0) AS p50,
-   coalesce(p95,0) AS p95,coalesce(spans,0)::DOUBLE AS throughput,log_count
-   FROM current_services LEFT JOIN current_spans USING(namespace,service)),
+  current AS (SELECT namespace,service,served_spans,error_rate,call_error_rate,
+   CASE WHEN served_spans>0 THEN p50 END AS p50,CASE WHEN served_spans>0 THEN p95 END AS p95,
+   spans::DOUBLE AS throughput,coalesce(log_count,0) AS log_count
+   FROM current_spans LEFT JOIN current_services USING(namespace,service) WHERE served_spans>0 OR call_error_rate IS NOT NULL),
   previous AS (` + rollupsql.NamespaceServiceWindow(previousAlertWindow, "") + `)
-  SELECT c.namespace,c.service,c.error_rate,c.p50,c.p95,c.throughput,c.log_count,
-   coalesce((c.error_rate-p.error_rate)/nullif(p.error_rate,0)*100,0),
-   coalesce((c.p95-p.p95)/nullif(p.p95,0)*100,0),
+  SELECT c.namespace,c.service,c.error_rate,c.call_error_rate,c.p50,c.p95,c.throughput,c.log_count,
+   CASE WHEN c.served_spans>0 THEN coalesce((c.error_rate-p.error_rate)/nullif(p.error_rate,0)*100,0) END,
+   CASE WHEN c.served_spans>0 THEN coalesce((c.p95-p.p95)/nullif(CASE WHEN p.served_spans>0 THEN p.p95 END,0)*100,0) END,
    coalesce((c.throughput-p.spans)/nullif(p.spans,0)*100,0)
   FROM current c LEFT JOIN previous p USING(namespace,service)`
 
@@ -579,7 +598,7 @@ func (e *Engine) buildEnvs(ctx context.Context) *evaluationEnvs {
 	envs.services = make(map[serviceTarget]Env)
 	for rows.Next() {
 		var env Env
-		if err := rows.Scan(&env.Namespace, &env.Service, &env.ErrorRate, &env.P50, &env.P95, &env.Throughput, &env.LogCount,
+		if err := rows.Scan(&env.Namespace, &env.Service, &env.ErrorRate, &env.CallErrorRate, &env.P50, &env.P95, &env.Throughput, &env.LogCount,
 			&env.ErrorRateDelta, &env.P95Delta, &env.ThroughputDelta); err != nil {
 			slog.Error("alert: buildEnvs scan failed", "err", err)
 			return nil

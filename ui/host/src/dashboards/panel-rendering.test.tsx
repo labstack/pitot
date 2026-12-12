@@ -127,7 +127,7 @@ describe("panel rendering", () => {
     expect(time).not.toBeNull(); expect(time.style.whiteSpace).toBe("nowrap");
   });
   it("grows the tiles and error sparkline to use the body", async () => {
-    const host = await render(<Viz panel={{ ...panel, viz: "health" }} result={{ ...result, frame: { ...frame, health: { health: "healthy", counts: { healthy: 2, degraded: 0, unhealthy: 0 }, service_count: 2, total_spans: 100, error_rate: 0, error_trend: [0, 1] } } }} dark={false} height={248} group="g" />);
+    const host = await render(<Viz panel={{ ...panel, viz: "health" }} result={{ ...result, frame: { ...frame, health: { health: "healthy", counts: { healthy: 2, degraded: 0, unhealthy: 0, unknown: 0 }, service_count: 2, total_spans: 100, requests: 100, request_errors: 0, error_rate: 0, error_trend: [0, 1] } } }} dark={false} height={248} group="g" />);
     expect(host.querySelector<HTMLElement>('[aria-label^="Service health:"]')!.style.flex).toBe("1 1 auto");
     expect(host.querySelector<HTMLElement>('[data-health-tiles]')!.style.flex).toBe("1 1 auto");
     expect(host.querySelector<HTMLElement>('[data-health-trend]')!.style.flex).toBe("1 1 auto");

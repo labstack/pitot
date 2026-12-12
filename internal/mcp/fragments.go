@@ -17,6 +17,7 @@ import (
 	"github.com/labstack/pitot/internal/observability"
 	"github.com/labstack/pitot/internal/pitotql"
 	"github.com/labstack/pitot/internal/query"
+	"github.com/labstack/pitot/internal/rollupsql"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -278,10 +279,23 @@ func fragmentPreset(kind, service, namespace, severity, search string, limit int
 	case "topology":
 		add("services", "Service dependencies", "service_map", "spans", "", "", nil, "")
 	case "performance":
-		add("latency", "p95 latency", "timeseries", "spans", "p95(duration_ms)", "ms", nil, "auto")
-		add("errors", "Error rate", "timeseries", "spans", "error_rate()", "percent", nil, "auto")
-		add("requests", "Request rate", "timeseries", "spans", "rate()", "per_second", nil, "auto")
-		add("operations", "Slow operations", "table", "spans", "p95(duration_ms)", "ms", []string{"operation"}, "")
+		by := []string{"namespace"}
+		if namespace != "" && service == "" {
+			by = []string{"service"}
+		}
+		add("latency", "p95 latency", "timeseries", "spans", "p95(duration_ms)", "ms", by, "auto")
+		d.Panels[len(d.Panels)-1].Query.Where = append(d.Panels[len(d.Panels)-1].Query.Where, rollupsql.Served)
+		add("errors", "Request errors", "timeseries", "spans", "error_rate()", "percent", by, "auto")
+		add("requests", "Request rate", "timeseries", "spans", "rate()", "per_second", by, "auto")
+		d.Panels[len(d.Panels)-1].Query.Where = append(d.Panels[len(d.Panels)-1].Query.Where, rollupsql.Served)
+		operationsBy := []string{"operation"}
+		if namespace == "" {
+			operationsBy = append([]string{"namespace"}, operationsBy...)
+		}
+		if service == "" {
+			operationsBy = append([]string{"service"}, operationsBy...)
+		}
+		add("operations", "Slow operations", "table", "spans", "p95(duration_ms)", "ms", operationsBy, "")
 		d.Panels[len(d.Panels)-1].Query.Where = append(d.Panels[len(d.Panels)-1].Query.Where, "kind IN ('SPAN_KIND_SERVER','SPAN_KIND_CONSUMER')")
 	case "logs":
 		if severity != "" {

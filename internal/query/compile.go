@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/labstack/pitot/internal/engine"
+	"github.com/labstack/pitot/internal/rollupsql"
 )
 
 // Value is a variable's current value. JSON: a string, a list of strings, or
@@ -367,7 +368,10 @@ func measureSQL(m Measure, sig *signal, seconds float64, partition string) strin
 	case "rate":
 		return "count(*) / " + sqlFloat(seconds)
 	case "error_rate":
-		return "100.0 * avg(" + errorCase(sig) + ")"
+		if sig.name == "spans" {
+			return "100.0 * " + rollupsql.RawRequestErrorRate
+		}
+		return "100.0 * avg(" + logErrorCase + ")"
 	case "share":
 		return fmt.Sprintf("100.0 * count(*) / sum(count(*)) OVER (%s)", partition)
 	case "avg", "min", "max", "sum":
@@ -381,13 +385,7 @@ func measureSQL(m Measure, sig *signal, seconds float64, partition string) strin
 	}
 }
 
-// Both displayed rates and ranking use exactly the same error definition.
-func errorCase(sig *signal) string {
-	if sig.name == "logs" {
-		return "CASE WHEN upper(severity) IN ('ERROR', 'FATAL', 'CRITICAL') OR severity_number >= 17 THEN 1.0 ELSE 0.0 END"
-	}
-	return "CASE WHEN status = 'STATUS_CODE_ERROR' THEN 1.0 ELSE 0.0 END"
-}
+const logErrorCase = "CASE WHEN upper(severity) IN ('ERROR', 'FATAL', 'CRITICAL') OR severity_number >= 17 THEN 1.0 ELSE 0.0 END"
 
 // Wilson's 95% lower bound (z=1.96), using candidate aggregate aliases.
 // Floating point divisors prevent integer division and n*n overflow.

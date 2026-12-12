@@ -386,7 +386,7 @@ func (s *Server) registerTools() {
 	fragmentTool(s, &mcp.Tool{
 		Name:        "get_overview",
 		Title:       "System health overview",
-		Description: "Summarize service health for a bounded telemetry window. Start here for incident triage.",
+		Description: "Summarize health and request errors by namespace and service for a bounded telemetry window. Start here for incident triage.",
 		Annotations: readOnly,
 		Meta:        appToolMeta(panelsAppURI),
 	}, s.overview)
@@ -400,7 +400,7 @@ func (s *Server) registerTools() {
 	fragmentTool(s, &mcp.Tool{
 		Name:        "get_service_performance",
 		Title:       "Service performance explorer",
-		Description: "Display separate latency, error rate and request rate panels plus a Slow operations table showing p95 duration grouped by operation over server and consumer spans, covering HTTP, gRPC and message consumers, for one service or the system.",
+		Description: "Display served latency, request errors and request rate for one service or the system. Results distinguish namespaces when the scope spans more than one. The Slow operations table shows p95 over server and consumer spans, covering HTTP, gRPC and message consumers.",
 		Annotations: readOnly,
 		Meta:        appToolMeta(panelsAppURI),
 	}, s.performance)

@@ -3,13 +3,13 @@ package alert
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/labstack/pitot/internal/intelligence"
 	appstore "github.com/labstack/pitot/internal/store"
 )
 
@@ -24,7 +24,7 @@ func newTestEngine(t *testing.T) (*Engine, *Store) {
 	store := NewStore(sqlite.DB)
 	engine := &Engine{
 		store:    store,
-		programs: make(map[string]Program),
+		programs: make(map[string]*Program),
 
 		interval: 30 * time.Second,
 	}
@@ -55,9 +55,9 @@ func TestEngine_Transition_NoneToFiring(t *testing.T) {
 
 	rule := makeTestRule(t, store, "error_rate > 0.1", 0)
 
-	env := Env{Service: "svc-a", ErrorRate: 0.5}
+	env := Env{Service: "svc-a", ErrorRate: new(0.5)}
 
-	eng.transition(rule, true, env, time.Now())
+	eng.transition(rule, true, env, time.Now(), *env.ErrorRate)
 
 	a, err := store.GetAlert(rule.ID, "", "svc-a")
 	if err != nil {
@@ -77,9 +77,9 @@ func TestEngine_Transition_NoneToPending(t *testing.T) {
 
 	rule := makeTestRule(t, store, "error_rate > 0.1", 60)
 
-	env := Env{Service: "svc-a", ErrorRate: 0.5}
+	env := Env{Service: "svc-a", ErrorRate: new(0.5)}
 
-	eng.transition(rule, true, env, time.Now())
+	eng.transition(rule, true, env, time.Now(), *env.ErrorRate)
 
 	a, err := store.GetAlert(rule.ID, "", "svc-a")
 	if err != nil {
@@ -100,10 +100,10 @@ func TestEngine_Transition_PendingClears(t *testing.T) {
 
 	rule := makeTestRule(t, store, "error_rate > 0.1", 60)
 
-	env := Env{Service: "svc-a", ErrorRate: 0.5}
+	env := Env{Service: "svc-a", ErrorRate: new(0.5)}
 
 	// First transition: condition true → pending.
-	eng.transition(rule, true, env, time.Now())
+	eng.transition(rule, true, env, time.Now(), *env.ErrorRate)
 
 	a, err := store.GetAlert(rule.ID, "", "svc-a")
 	if err != nil {
@@ -114,7 +114,7 @@ func TestEngine_Transition_PendingClears(t *testing.T) {
 	}
 
 	// Second transition: condition clears → alert should be deleted.
-	eng.transition(rule, false, env, time.Now())
+	eng.transition(rule, false, env, time.Now(), *env.ErrorRate)
 
 	_, err = store.GetAlert(rule.ID, "", "svc-a")
 	if err == nil {
@@ -129,10 +129,10 @@ func TestEngine_Transition_FiringToResolved(t *testing.T) {
 	rule := makeTestRule(t, store, "error_rate > 0.1", 0)
 	rule.NotifyOnResolve = true
 
-	env := Env{Service: "svc-a", ErrorRate: 0.5}
+	env := Env{Service: "svc-a", ErrorRate: new(0.5)}
 
 	// Fire it.
-	eng.transition(rule, true, env, time.Now())
+	eng.transition(rule, true, env, time.Now(), *env.ErrorRate)
 
 	a, err := store.GetAlert(rule.ID, "", "svc-a")
 	if err != nil {
@@ -143,8 +143,8 @@ func TestEngine_Transition_FiringToResolved(t *testing.T) {
 	}
 
 	// Resolve it.
-	envClear := Env{Service: "svc-a", ErrorRate: 0.01}
-	eng.transition(rule, false, envClear, time.Now())
+	envClear := Env{Service: "svc-a", ErrorRate: new(0.01)}
+	eng.transition(rule, false, envClear, time.Now(), *envClear.ErrorRate)
 
 	a, err = store.GetAlert(rule.ID, "", "svc-a")
 	if err != nil {
@@ -163,14 +163,14 @@ func TestEngine_Transition_FiringToResolved(t *testing.T) {
 func TestEngineRefireKeepsEachEpisode(t *testing.T) {
 	eng, store := newTestEngine(t)
 	rule := makeTestRule(t, store, "error_rate > 0.1", 0)
-	env := Env{Service: "svc-a", ErrorRate: 0.5}
+	env := Env{Service: "svc-a", ErrorRate: new(0.5)}
 	start := time.Now().Add(-time.Hour)
 	at := func(s int) time.Time { return start.Add(time.Duration(s) * time.Second) }
-	eng.transition(rule, true, env, at(0))
-	eng.transition(rule, false, env, at(60))
-	eng.transition(rule, true, env, at(120))
-	eng.transition(rule, false, env, at(180))
-	eng.transition(rule, true, env, at(240))
+	eng.transition(rule, true, env, at(0), *env.ErrorRate)
+	eng.transition(rule, false, env, at(60), *env.ErrorRate)
+	eng.transition(rule, true, env, at(120), *env.ErrorRate)
+	eng.transition(rule, false, env, at(180), *env.ErrorRate)
+	eng.transition(rule, true, env, at(240), *env.ErrorRate)
 	all, err := store.ListAlerts("", "", "", rule.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -217,12 +217,12 @@ func TestEngine_ResolveServices_Wildcard(t *testing.T) {
 
 	rule := Rule{Service: "*"}
 	envs := map[serviceTarget]Env{
-		{"", "svc-a"}: {},
-		{"", "svc-b"}: {},
-		{"", "svc-c"}: {},
+		{"", "svc-a"}: {ErrorRate: new(0.0)},
+		{"", "svc-b"}: {ErrorRate: new(0.0)},
+		{"", "svc-c"}: {ErrorRate: new(0.0)},
 	}
 
-	svcs, err := eng.resolveTargets(rule, envs)
+	svcs, err := eng.resolveTargets(rule, envs, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,12 +243,12 @@ func TestEngine_ResolveServices_Specific(t *testing.T) {
 
 	rule := Rule{Service: "svc-b"}
 	envs := map[serviceTarget]Env{
-		{"", "svc-a"}: {},
-		{"", "svc-b"}: {},
-		{"", "svc-c"}: {},
+		{"", "svc-a"}: {ErrorRate: new(0.0)},
+		{"", "svc-b"}: {ErrorRate: new(0.0)},
+		{"", "svc-c"}: {ErrorRate: new(0.0)},
 	}
 
-	svcs, err := eng.resolveTargets(rule, envs)
+	svcs, err := eng.resolveTargets(rule, envs, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestEngine_RunOnce(t *testing.T) {
 	}
 
 	eng.envOverride = map[serviceTarget]Env{
-		{"", "api"}: {Service: "api", ErrorRate: 0.20},
+		{"", "api"}: {Service: "api", ErrorRate: new(0.20)},
 	}
 
 	eng.evaluateOnce(context.Background())
@@ -304,14 +304,14 @@ func TestEngine_Transition_PendingPromotes(t *testing.T) {
 	}
 	t.Cleanup(func() { sqlite.Close() })
 	store := NewStore(sqlite.DB)
-	eng := &Engine{store: store, programs: make(map[string]Program), interval: 30 * time.Second}
+	eng := &Engine{store: store, programs: make(map[string]*Program), interval: 30 * time.Second}
 	rule := makeTestRule(t, store, "error_rate > 0.1", 60)
-	env := Env{Service: "svc-a", ErrorRate: 0.5}
-	eng.transition(rule, true, env, time.Now())
+	env := Env{Service: "svc-a", ErrorRate: new(0.5)}
+	eng.transition(rule, true, env, time.Now(), *env.ErrorRate)
 	if _, err := sqlite.DB.Exec(`UPDATE alerts SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 minutes') WHERE rule_id = ?`, rule.ID); err != nil {
 		t.Fatal(err)
 	}
-	eng.transition(rule, true, env, time.Now())
+	eng.transition(rule, true, env, time.Now(), *env.ErrorRate)
 	a, err := store.GetAlert(rule.ID, "", "svc-a")
 	if err != nil {
 		t.Fatalf("GetAlert: %v", err)
@@ -323,7 +323,7 @@ func TestEngine_Transition_PendingPromotes(t *testing.T) {
 
 // The alert value is the first variable the expression reads, ignoring string literals.
 func TestPrimaryValue(t *testing.T) {
-	env := Env{ErrorRate: 0.2, P95: 300, Throughput: 40, LogCount: 1200, ThroughputDelta: -60, ZScore: 3}
+	env := Env{ErrorRate: new(0.2), CallErrorRate: new(0.4), P95: new(300.0), Throughput: 40, LogCount: 1200, ThroughputDelta: -60, ZScore: 3}
 	cases := []struct {
 		expr string
 		want float64
@@ -334,11 +334,28 @@ func TestPrimaryValue(t *testing.T) {
 		{"service == \"p95\" && error_rate > 0.1", 0.2},
 		{"throughput > 10 && error_rate > 0.1", 40},
 		{"z_score > 2", 3},
+		{"[1].exists(call_error_rate, call_error_rate > 0) && error_rate > 0.1", 0.2},
+		{"[1].exists(error_rate, .call_error_rate > error_rate) || error_rate > 0.1", 0.4},
 	}
 	for _, tc := range cases {
-		if got := primaryValue(Rule{Expression: tc.expr}, env); got != tc.want {
+		prog, err := CompileExpression(tc.expr)
+		if err != nil {
+			t.Fatalf("compile %q: %v", tc.expr, err)
+		}
+		if got := prog.primaryValue(env); got != tc.want {
 			t.Errorf("primaryValue(%q) = %v, want %v", tc.expr, got, tc.want)
 		}
+	}
+}
+
+func TestFiringValueUsesGlobalMetricOutsideMacro(t *testing.T) {
+	eng, store := newTestEngine(t)
+	rule := makeTestRule(t, store, "[1].exists(call_error_rate, call_error_rate > 0) && error_rate > 0.1", 0)
+	eng.envOverride = map[serviceTarget]Env{{"", "svc-a"}: {ErrorRate: new(1.0)}}
+	eng.evaluateOnce(t.Context())
+	a, err := store.GetAlert(rule.ID, "", "svc-a")
+	if err != nil || a.State != "firing" || a.Value != 1 {
+		t.Fatalf("alert = %+v, %v; want firing with value 1", a, err)
 	}
 }
 
@@ -356,7 +373,7 @@ func TestAlertJSONKeepsZeroValue(t *testing.T) {
 // A test reports which services have no recent telemetry, with the measured values of the rest.
 func TestEngineTestMarksServicesWithoutData(t *testing.T) {
 	eng, _ := newTestEngine(t)
-	eng.envOverride = map[serviceTarget]Env{{"", "checkout"}: {Service: "checkout", ErrorRate: 0.2}}
+	eng.envOverride = map[serviceTarget]Env{{"", "checkout"}: {Service: "checkout", ErrorRate: new(0.2)}}
 	results, err := eng.Test(context.Background(), Rule{Namespace: "default", Service: "checkuot", Expression: "error_rate > 0.1"})
 	if err != nil {
 		t.Fatal(err)
@@ -368,7 +385,7 @@ func TestEngineTestMarksServicesWithoutData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(results) != 1 || results[0].NoData || !results[0].Triggered || results[0].Env.ErrorRate != 0.2 {
+	if len(results) != 1 || results[0].NoData || !results[0].Triggered || *results[0].Env.ErrorRate != 0.2 {
 		t.Fatalf("all services = %+v, want checkout firing with its values", results)
 	}
 	if data, _ := json.Marshal(results[0]); !strings.Contains(string(data), `"env":{"error_rate":0.2,`) {
@@ -381,11 +398,11 @@ func TestEngineTestMarksServicesWithoutData(t *testing.T) {
 func TestEngineHoldFiresOnTheTickItEnds(t *testing.T) {
 	eng, store := newTestEngine(t)
 	rule := makeTestRule(t, store, "error_rate > 0.1", 90)
-	env := Env{Service: "svc-a", ErrorRate: 0.5}
+	env := Env{Service: "svc-a", ErrorRate: new(0.5)}
 	start := time.Now().Add(-time.Hour)
 	state := func(at time.Time) string {
 		t.Helper()
-		eng.transition(rule, true, env, at)
+		eng.transition(rule, true, env, at, *env.ErrorRate)
 		a, err := store.GetAlert(rule.ID, "", "svc-a")
 		if err != nil {
 			t.Fatalf("GetAlert: %v", err)
@@ -408,14 +425,14 @@ func TestEngineHoldFiresOnTheTickItEnds(t *testing.T) {
 func TestEngineRepeatedPendingHoldsAgain(t *testing.T) {
 	eng, store := newTestEngine(t)
 	rule := makeTestRule(t, store, "error_rate > 0.1", 60)
-	env := Env{Service: "svc-a", ErrorRate: 0.5}
+	env := Env{Service: "svc-a", ErrorRate: new(0.5)}
 	start := time.Now().Add(-time.Hour)
 	at := func(s int) time.Time { return start.Add(time.Duration(s) * time.Second) }
-	eng.transition(rule, true, env, at(0))
-	eng.transition(rule, true, env, at(60))
-	eng.transition(rule, false, env, at(90))
-	eng.transition(rule, true, env, at(900))
-	eng.transition(rule, true, env, at(930))
+	eng.transition(rule, true, env, at(0), *env.ErrorRate)
+	eng.transition(rule, true, env, at(60), *env.ErrorRate)
+	eng.transition(rule, false, env, at(90), *env.ErrorRate)
+	eng.transition(rule, true, env, at(900), *env.ErrorRate)
+	eng.transition(rule, true, env, at(930), *env.ErrorRate)
 	a, err := store.GetAlert(rule.ID, "", "svc-a")
 	if err != nil {
 		t.Fatalf("GetAlert: %v", err)
@@ -423,7 +440,7 @@ func TestEngineRepeatedPendingHoldsAgain(t *testing.T) {
 	if a.State != "pending" {
 		t.Fatalf("state 30 s into a new hold = %q, want pending", a.State)
 	}
-	eng.transition(rule, true, env, at(960))
+	eng.transition(rule, true, env, at(960), *env.ErrorRate)
 	if a, _ = store.GetAlert(rule.ID, "", "svc-a"); a.State != "firing" {
 		t.Fatalf("state when the new hold ends = %q, want firing", a.State)
 	}
@@ -446,14 +463,14 @@ func TestEngineDisableRuleResolvesFiringAlerts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := Env{Service: "svc-a", ErrorRate: 0.5}
-	eng.transition(rule, true, env, time.Now())
+	env := Env{Service: "svc-a", ErrorRate: new(0.5)}
+	eng.transition(rule, true, env, time.Now(), *env.ErrorRate)
 	if got := <-events; got != "firing" {
 		t.Fatalf("first event = %q, want firing", got)
 	}
 	pending := rule
 	pending.ForSeconds = 60
-	eng.transition(pending, true, Env{Service: "svc-b"}, time.Now())
+	eng.transition(pending, true, Env{Service: "svc-b"}, time.Now(), 0)
 
 	rule.Enabled = false
 	if _, err := eng.ReplaceRule(rule); err != nil {
@@ -486,12 +503,51 @@ func TestEngineDisableRuleResolvesFiringAlerts(t *testing.T) {
 	}
 }
 
+func TestAdministrativeResolveUsesNumericTemplateValues(t *testing.T) {
+	payloads := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload string
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		payloads <- payload
+	}))
+	defer srv.Close()
+	eng, store := newTestEngine(t)
+	rule, err := store.CreateRule(Rule{
+		Name: "errors", Namespace: "shop", Service: "worker", Enabled: true,
+		Expression: "error_rate > 0.1", NotifyOnResolve: true, WebhookURL: srv.URL,
+		WebhookTemplate: `"{{.Event}}:{{if gt .Env.ErrorRate 0.1}}high{{else}}low{{end}}"`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now().Format(time.RFC3339)
+	if _, err := store.UpsertAlert(Alert{
+		RuleID: rule.ID, Namespace: rule.Namespace, Service: rule.Service, State: "firing",
+		FiredAt: started, CreatedAt: started, Value: 0.5,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rule.Enabled = false
+	if _, err := eng.ReplaceRule(rule); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case payload := <-payloads:
+		if payload != "resolved:low" {
+			t.Fatalf("payload = %q, want resolved:low", payload)
+		}
+	case <-time.After(5 * time.Second):
+		a, _ := store.GetAlert(rule.ID, rule.Namespace, rule.Service)
+		t.Fatalf("resolve webhook was not sent, delivery status = %q", a.LastDeliveryStatus)
+	}
+}
+
 // A rule disabled after a tick listed it as enabled is not evaluated by that
 // tick: recompiling it there left a firing alert for a disabled rule.
 func TestEngineDisableDuringTickLeavesNoAlert(t *testing.T) {
 	eng, store := newTestEngine(t)
 	rule := makeTestRule(t, store, "error_rate > 0.1", 0)
-	eng.envOverride = map[serviceTarget]Env{{"", "svc-a"}: {Service: "svc-a", ErrorRate: 0.5}}
+	eng.envOverride = map[serviceTarget]Env{{"", "svc-a"}: {Service: "svc-a", ErrorRate: new(0.5)}}
 	eng.afterList = func() {
 		disabled := rule
 		disabled.Enabled = false
@@ -514,55 +570,50 @@ func TestEngineDisableDuringTickLeavesNoAlert(t *testing.T) {
 	}
 }
 
-func TestExplicitSilentServiceFiresWithItsNamespaceAndName(t *testing.T) {
+func TestExplicitSilentServiceSkipsEvaluation(t *testing.T) {
 	eng, store := newTestEngine(t)
 	rule, err := store.CreateRule(Rule{Name: "Silent", Enabled: true, Namespace: " acme ", Service: "api", Expression: `namespace == "acme" && service == "api" && throughput == 0`})
 	if err != nil {
 		t.Fatal(err)
 	}
 	results, err := eng.Test(t.Context(), rule)
-	if err != nil || len(results) != 1 || !results[0].NoData || !results[0].Triggered || results[0].Namespace != "acme" || results[0].Env.Service != "api" {
+	if err != nil || len(results) != 1 || !results[0].NoData || results[0].Triggered || results[0].Namespace != "acme" || results[0].Service != "api" || results[0].Env != nil {
 		t.Fatalf("dry run=%+v err=%v", results, err)
 	}
 	eng.evaluateOnce(t.Context())
-	a, err := store.GetAlert(rule.ID, "acme", "api")
-	if err != nil || a.State != "firing" {
-		t.Fatalf("silent episode=%+v err=%v", a, err)
+	if _, err := store.GetAlert(rule.ID, "acme", "api"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("silent episode error=%v, want not found", err)
 	}
 }
 
-func TestSilentTargetsUseInstanceHealthDuringEvaluationAndDryRuns(t *testing.T) {
+func TestMissingServedSpansResetPendingHold(t *testing.T) {
 	eng, store := newTestEngine(t)
-	rule, err := store.CreateRule(Rule{Name: "Instance health", Enabled: true, Namespace: "acme", Service: "api", Expression: "health_score < 50"})
+	rule := makeTestRule(t, store, "error_rate > 0.1", 60)
+	_, programs, err := eng.tickRules()
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Without a snapshot the score defaults to zero, even before the first sample.
-	eng.evaluateOnce(t.Context())
-	a, err := store.GetAlert(rule.ID, "acme", "api")
+	target := serviceTarget{"acme", "svc-a"}
+	at := time.Now()
+	tick := func(offset time.Duration, services map[serviceTarget]Env) {
+		eng.evaluateRule(rule, programs[rule.ID], &evaluationEnvs{services: services}, at.Add(offset))
+	}
+	failing := map[serviceTarget]Env{target: {ErrorRate: new(0.5)}}
+	tick(0, failing)
+	tick(30*time.Second, nil)
+	tick(2*time.Minute, failing)
+	a, err := store.GetAlert(rule.ID, target.namespace, target.service)
+	if err != nil || a.State != "pending" {
+		t.Fatalf("alert after traffic returns = %+v, %v; want a new pending hold", a, err)
+	}
+	tick(3*time.Minute, failing)
+	a, err = store.GetAlert(rule.ID, target.namespace, target.service)
 	if err != nil || a.State != "firing" {
-		t.Fatalf("initial episode=%+v err=%v", a, err)
-	}
-
-	eng.getSnapshot = func() *intelligence.Snapshot { return &intelligence.Snapshot{HealthScore: 90} }
-	// A wildcard must revisit this open episode even though its service is silent.
-	rule.Service = "*"
-	rule, err = eng.ReplaceRule(rule)
-	if err != nil {
-		t.Fatal(err)
-	}
-	results, err := eng.Test(t.Context(), rule)
-	if err != nil || len(results) != 1 || !results[0].NoData || results[0].Triggered || results[0].Env.HealthScore != 90 {
-		t.Fatalf("silent target dry run=%+v err=%v", results, err)
-	}
-	eng.evaluateOnce(t.Context())
-	a, err = store.GetAlert(rule.ID, "acme", "api")
-	if err != nil || a.State != "resolved" {
-		t.Fatalf("recovered episode=%+v err=%v", a, err)
+		t.Fatalf("alert after a full hold = %+v, %v; want firing", a, err)
 	}
 }
 
-func TestWildcardEpisodesHoldAndResolveIndependentlyWhenServicesGoSilent(t *testing.T) {
+func TestWildcardEpisodesWaitForServedDataBeforeResolving(t *testing.T) {
 	for _, scope := range []struct {
 		namespace, service string
 		want               int
@@ -578,7 +629,7 @@ func TestWildcardEpisodesHoldAndResolveIndependentlyWhenServicesGoSilent(t *test
 			if scope.namespace == " * " && rule.Namespace != "" {
 				t.Fatalf("wildcard stored as %q", rule.Namespace)
 			}
-			envs := map[serviceTarget]Env{{"acme", "api"}: {Throughput: 1}, {"globex", "api"}: {Throughput: 3}}
+			envs := map[serviceTarget]Env{{"acme", "api"}: {ErrorRate: new(0.0), Throughput: 1}, {"globex", "api"}: {ErrorRate: new(0.0), Throughput: 3}}
 			_, programs, err := eng.tickRules()
 			if err != nil {
 				t.Fatal(err)
@@ -600,6 +651,10 @@ func TestWildcardEpisodesHoldAndResolveIndependentlyWhenServicesGoSilent(t *test
 			check("firing", scope.want)
 			delete(envs, serviceTarget{"acme", "api"})
 			tick(2 * time.Minute)
+			check("resolved", 0)
+			check("firing", scope.want)
+			envs[serviceTarget{"acme", "api"}] = Env{ErrorRate: new(0.0)}
+			tick(3 * time.Minute)
 			check("resolved", 1)
 			check("firing", scope.want-1)
 			a, err := store.GetAlert(rule.ID, "acme", "api")
@@ -616,7 +671,7 @@ func TestNarrowingRuleDuringEvaluationRetiresOnlyExcludedTargets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	eng.envOverride = map[serviceTarget]Env{{"acme", "api"}: {}, {"globex", "api"}: {}}
+	eng.envOverride = map[serviceTarget]Env{{"acme", "api"}: {ErrorRate: new(0.0)}, {"globex", "api"}: {ErrorRate: new(0.0)}}
 	eng.evaluateOnce(t.Context())
 	if _, err := store.UpsertAlert(Alert{RuleID: rule.ID, Namespace: "acme", Service: "worker", State: "pending", CreatedAt: formatStoredTime(time.Now())}); err != nil {
 		t.Fatal(err)

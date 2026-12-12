@@ -35,7 +35,9 @@ export const ServiceTimeline: Story = panel("timeline");
 export const Logs: Story = panel("logs");
 export const LogPatterns: Story = panel("patterns");
 export const Traces: Story = panel("traces");
-export const ServiceDependencies: Story = panel("topology");
+export const ServiceDependencies: Story = { ...panel("topology"), play: async ({ canvas }) => {
+  await expect(await canvas.findByText("Arrows point from caller to callee. Node errors count requests the service served; edge errors count calls that failed.")).toBeVisible();
+} };
 const loading = (id: string, shape: string): Story => ({
   args: { ...panel(id).args, result: undefined, loading: true },
   play: async ({ canvas, canvasElement, args }) => {

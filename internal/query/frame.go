@@ -259,6 +259,8 @@ type HealthFrame struct {
 	Health          string                     `json:"health"`
 	Counts          observability.HealthCounts `json:"counts"`
 	TotalSpans      int64                      `json:"total_spans"`
+	Requests        int64                      `json:"requests"`
+	RequestErrors   int64                      `json:"request_errors"`
 	ErrorRate       float64                    `json:"error_rate"`
 	ServiceCount    int                        `json:"service_count"`
 	ErrorTrendTimes []int64                    `json:"error_trend_times"`

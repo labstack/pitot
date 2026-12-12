@@ -84,11 +84,21 @@ async function mapGeometry(card: Locator) {
   const boxes: Rect[] = [];
   for (const node of await nodes.all()) {
     const rect = await bounds(node);
-    expect(inside(rect, viewport), `${await node.getAttribute("aria-label")} clipped by map viewport`).toBe(true);
     for (const other of boxes) expect(overlaps(rect, other), "Service nodes overlap").toBe(false);
     boxes.push(rect);
     const fontSize = await node.locator(":scope > span:first-child > span:last-child").evaluate(el => parseFloat(getComputedStyle(el).fontSize));
     expect(fontSize, "Service name font meets micro floor").toBeGreaterThanOrEqual(typeScale.micro);
+  }
+  // Namespace-qualified names may need more room than the readable viewport.
+  const fit = card.getByRole("button", { name: /^Show whole .+ graph$/ });
+  if (boxes.some(rect => !inside(rect, viewport))) {
+    await expect(fit).toBeVisible();
+    await fit.click();
+    await expect(card.getByRole("button", { name: /^Return to readable .+ view$/ })).toBeVisible();
+  }
+  for (const node of await nodes.all()) {
+    const name = (await node.getAttribute("title"))?.split("\n")[0];
+    expect(inside(await bounds(node), viewport), `${name} clipped in the whole-graph view`).toBe(true);
   }
 }
 

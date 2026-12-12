@@ -15,6 +15,31 @@ import (
 	"github.com/labstack/pitot/internal/telemetry"
 )
 
+func TestHealthPanelSeparatesNamespaces(t *testing.T) {
+	engine, repo := newTestEngine(t)
+	at := fixtureStart
+	querytest.CommitSpans(t, repo, at, "monk", "server", "SPAN_KIND_SERVER", 100, 1, 20)
+	querytest.CommitSpans(t, repo, at, "orbit", "server", "SPAN_KIND_SERVER", 100, 0, 20)
+	e := NewExecutor(engine, 30)
+	e.SetRollupReader(observability.New(engine, engine, 30))
+	e.now = func() time.Time { return at.Add(time.Hour) }
+	d := Dashboard{Name: "Health", Time: Time{Range: "1h"}, Panels: []Panel{
+		{ID: "health", Title: "Health", Viz: "health", Query: &Spec{From: "spans"}},
+	}}
+	got, err := e.Run(t.Context(), RunRequest{Dashboard: d})
+	if err != nil || len(got) != 1 || got[0].Frame == nil {
+		t.Fatalf("health panel: %+v, %v", got, err)
+	}
+	f := got[0].Frame
+	for i, c := range f.Columns {
+		if c.Name == "namespace" && reflect.DeepEqual(f.Values[i], []any{"monk", "orbit"}) &&
+			reflect.DeepEqual(f.Values[0], []any{"server", "server"}) {
+			return
+		}
+	}
+	t.Fatalf("health panel did not list monk/server and orbit/server: %+v", f)
+}
+
 func TestRollupPanelsReuseServices(t *testing.T) {
 	engine, repo := newTestEngine(t)
 	at := fixtureStart
@@ -46,7 +71,7 @@ func TestRollupPanelsReuseServices(t *testing.T) {
 	if got[1].Status != "ok" || got[1].Frame.Rows != 3 || got[1].Frame.Values[7][2].(float64) != 10 {
 		t.Fatalf("edges: %+v", got[1])
 	}
-	if got[1].Frame.Columns[9].Name != "p95_ms" || got[1].Frame.Values[9][0] != overview.Services[0].P95MS || got[1].Frame.Values[6][0] != nil || got[1].Frame.Values[9][2] != nil || got[1].Frame.Values[6][2] != float64(20) {
+	if got[1].Frame.Columns[9].Name != "p95_ms" || got[1].Frame.Values[9][0] != *overview.Services[0].P95MS || got[1].Frame.Values[6][0] != nil || got[1].Frame.Values[9][2] != nil || got[1].Frame.Values[6][2] != float64(20) {
 		t.Fatalf("mixed node/edge latency semantics: %+v", got[1].Frame)
 	}
 	d.Panels[0].Query.Where = []string{"namespace = 'missing'"}
@@ -77,11 +102,11 @@ func TestRollupPanelsAggregateContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := &HealthFrame{Health: string(o.Health), Counts: o.Counts, TotalSpans: o.TotalSpans, ErrorRate: o.ErrorRate * 100, ServiceCount: o.ServiceCount, ErrorTrend: []float64{10, 0}, ErrorTrendTimes: []int64{at.UnixMilli(), at.Add(10 * time.Minute).UnixMilli()}}
+	want := &HealthFrame{Health: string(o.Health), Counts: o.Counts, TotalSpans: o.TotalSpans, Requests: o.Requests, RequestErrors: o.RequestErrors, ErrorRate: o.ErrorRate * 100, ServiceCount: o.ServiceCount, ErrorTrend: []float64{10, 0}, ErrorTrendTimes: []int64{at.UnixMilli(), at.Add(10 * time.Minute).UnixMilli()}}
 	if got[0].Frame == nil || !reflect.DeepEqual(got[0].Frame.Health, want) {
 		t.Fatalf("health aggregate got %+v want %+v", got, want)
 	}
-	if got[0].Frame.Rows != 1 || got[0].Frame.Values[5][0] != o.Services[0].P95MS {
+	if got[0].Frame.Rows != 1 || got[0].Frame.Values[5][0] != *o.Services[0].P95MS {
 		t.Fatalf("service p95: %+v", got[0])
 	}
 }

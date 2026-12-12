@@ -1,7 +1,7 @@
 {
   "view": {
     "kind": "preset",
-    "key": "c21eb2595c4e2f51f3112f98f0fba1d7783a3a61fe0d0b88f9a767b9d23ff890"
+    "key": "7f66050ac1efaba5f5ba7efc615333f0209eafdd03886b4c80182b8089dccc83"
   },
   "dashboard": {
     "version": 1,
@@ -21,10 +21,14 @@
         "query": {
           "from": "spans",
           "where": [
-            "namespace = 'shop'"
+            "namespace = 'shop'",
+            "(kind IS NULL OR kind NOT IN ('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER'))"
           ],
           "measures": [
             "p95(duration_ms)"
+          ],
+          "by": [
+            "service"
           ],
           "bucket": "auto",
           "limit": 400
@@ -34,7 +38,7 @@
       },
       {
         "id": "errors",
-        "title": "Error rate",
+        "title": "Request errors",
         "viz": "timeseries",
         "width": 6,
         "height": "m",
@@ -45,6 +49,9 @@
           ],
           "measures": [
             "error_rate()"
+          ],
+          "by": [
+            "service"
           ],
           "bucket": "auto",
           "limit": 400
@@ -61,10 +68,14 @@
         "query": {
           "from": "spans",
           "where": [
-            "namespace = 'shop'"
+            "namespace = 'shop'",
+            "(kind IS NULL OR kind NOT IN ('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER'))"
           ],
           "measures": [
             "rate()"
+          ],
+          "by": [
+            "service"
           ],
           "bucket": "auto",
           "limit": 400
@@ -88,6 +99,7 @@
             "p95(duration_ms)"
           ],
           "by": [
+            "service",
             "operation"
           ],
           "limit": 400
@@ -99,6 +111,17 @@
   },
   "results": [
     {
+      "ranking": {
+        "rule": "builtin",
+        "better": "lower",
+        "floor": 20,
+        "support_column": "count(\"duration_ms\")",
+        "below_floor": 0,
+        "tie_breakers": [
+          "n desc",
+          "dimension asc"
+        ]
+      },
       "annotation_scope": {
         "services": [
           {
@@ -118,6 +141,11 @@
             "role": "time"
           },
           {
+            "name": "service",
+            "type": "string",
+            "role": "dimension"
+          },
+          {
             "name": "p95",
             "type": "number",
             "role": "measure",
@@ -129,12 +157,15 @@
             1791400500000
           ],
           [
+            "checkout"
+          ],
+          [
             107.1880787361571
           ]
         ],
         "rows": 1
       },
-      "sql": "WITH base AS (SELECT * FROM span_rollup WHERE \"bucket\" \u003e= ?::TIMESTAMP_NS AND \"bucket\" \u003c ?::TIMESTAMP_NS AND ((namespace = 'shop'))), __panel_hist_aggregate AS (SELECT epoch_ms(time_bucket(INTERVAL '60 seconds', \"bucket\"::TIMESTAMP_NS))::BIGINT AS \"_t\",NULL::DOUBLE AS \"p95\",0 AS __hist_group,time_bucket(INTERVAL '60 seconds', \"bucket\"::TIMESTAMP_NS) AS __hist_key_0,count(*) AS __hist_rows FROM base GROUP BY time_bucket(INTERVAL '60 seconds', \"bucket\"::TIMESTAMP_NS)), __panel_hist_bins AS (SELECT 0 AS __hist_group,time_bucket(INTERVAL '60 seconds', \"bucket\"::TIMESTAMP_NS) AS __hist_key_0,e.key AS __hist_k,sum(e.value)::DOUBLE AS __hist_n FROM (SELECT *,unnest(map_entries(hist)) AS e FROM base) __hist_entries GROUP BY time_bucket(INTERVAL '60 seconds', \"bucket\"::TIMESTAMP_NS),e.key), __panel_hist_cdf AS (SELECT *,sum(__hist_n) OVER (PARTITION BY __hist_group,__hist_key_0 ORDER BY __hist_k) AS __hist_cum,sum(__hist_n) OVER (PARTITION BY __hist_group,__hist_key_0) AS __hist_total …",
+      "sql": "WITH base AS (SELECT * FROM span_rollup WHERE \"bucket\" \u003e= ?::TIMESTAMP_NS AND \"bucket\" \u003c ?::TIMESTAMP_NS AND ((namespace = 'shop')) AND (((kind IS NULL) OR (NOT (kind IN ('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER')))))), candidates_aggregate AS (SELECT coalesce(\"service\", '') AS d,NULL::DOUBLE AS value,sum(spans) AS n,0 AS __hist_group,coalesce(\"service\", '') AS __hist_key_0,count(*) AS __hist_rows FROM base GROUP BY coalesce(\"service\", '')), candidates_bins AS (SELECT 0 AS __hist_group,coalesce(\"service\", '') AS __hist_key_0,e.key AS __hist_k,sum(e.value)::DOUBLE AS __hist_n FROM (SELECT *,unnest(map_entries(hist)) AS e FROM base) __hist_entries GROUP BY coalesce(\"service\", ''),e.key), candidates_cdf AS (SELECT *,sum(__hist_n) OVER (PARTITION BY __hist_group,__hist_key_0 ORDER BY __hist_k) AS __hist_cum,sum(__hist_n) OVER (PARTITION BY __hist_group,__hist_key_0) AS __hist_total FROM candidates_bins WHERE __hist_n\u003e0), candidates_quantiles AS (SELECT __hist_group,__hist_key_0,mi…",
       "interval": "1m",
       "elapsed_ms": 0,
       "from_ms": 1791398700000,
@@ -143,6 +174,17 @@
       "better": "lower"
     },
     {
+      "ranking": {
+        "rule": "builtin",
+        "better": "lower",
+        "floor": 20,
+        "support_column": "count(*) FILTER (WHERE (kind IS NULL OR kind NOT IN ('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER')))",
+        "below_floor": 0,
+        "tie_breakers": [
+          "n desc",
+          "dimension asc"
+        ]
+      },
       "annotation_scope": {
         "services": [
           {
@@ -162,6 +204,11 @@
             "role": "time"
           },
           {
+            "name": "service",
+            "type": "string",
+            "role": "dimension"
+          },
+          {
             "name": "error_rate",
             "type": "number",
             "role": "measure",
@@ -173,12 +220,15 @@
             1791400500000
           ],
           [
+            "checkout"
+          ],
+          [
             100
           ]
         ],
         "rows": 1
       },
-      "sql": "WITH base AS (SELECT * FROM span_rollup WHERE \"bucket\" \u003e= ?::TIMESTAMP_NS AND \"bucket\" \u003c ?::TIMESTAMP_NS AND ((namespace = 'shop'))) SELECT epoch_ms(time_bucket(INTERVAL '60 seconds', \"bucket\"::TIMESTAMP_NS))::BIGINT AS \"_t\", 100.0 * (coalesce(sum(spans) FILTER (WHERE status='STATUS_CODE_ERROR'),0)::DOUBLE / nullif(sum(spans),0)) AS \"error_rate\" FROM base GROUP BY time_bucket(INTERVAL '60 seconds', \"bucket\"::TIMESTAMP_NS) ORDER BY \"_t\" LIMIT 14000",
+      "sql": "WITH base AS (SELECT * FROM span_rollup WHERE \"bucket\" \u003e= ?::TIMESTAMP_NS AND \"bucket\" \u003c ?::TIMESTAMP_NS AND ((namespace = 'shop'))), candidates AS (SELECT coalesce(\"service\", '') AS d, 100.0 * (coalesce(sum(spans) FILTER (WHERE (kind IS NULL OR kind NOT IN ('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER')) AND status='STATUS_CODE_ERROR'),0)::DOUBLE / nullif(coalesce(sum(spans) FILTER (WHERE (kind IS NULL OR kind NOT IN ('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER'))),0),0)) AS value, coalesce(sum(spans) FILTER (WHERE (kind IS NULL OR kind NOT IN ('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER'))),0) AS n, coalesce(sum(spans) FILTER (WHERE (kind IS NULL OR kind NOT IN ('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER')) AND status='STATUS_CODE_ERROR'),0) AS errors, greatest(0.0, (errors / n + 3.8416 / (2.0 * n) - 1.96 * sqrt((errors / n) * (1.0 - errors / n) / n + 3.8416 / (4.0 * n * n))) / (1.0 + 3.8416 / n)) AS confidence FROM base GROUP BY 1), top AS (SELECT d FROM candidates ORDER BY (n \u003e= 20) DESC, CASE W…",
       "interval": "1m",
       "elapsed_ms": 0,
       "from_ms": 1791398700000,
@@ -187,6 +237,17 @@
       "better": "lower"
     },
     {
+      "ranking": {
+        "rule": "builtin",
+        "better": "higher",
+        "floor": 20,
+        "support_column": "count(*)",
+        "below_floor": 0,
+        "tie_breakers": [
+          "n desc",
+          "dimension asc"
+        ]
+      },
       "annotation_scope": {
         "services": [
           {
@@ -206,6 +267,11 @@
             "role": "time"
           },
           {
+            "name": "service",
+            "type": "string",
+            "role": "dimension"
+          },
+          {
             "name": "rate",
             "type": "number",
             "role": "measure",
@@ -217,12 +283,15 @@
             1791400500000
           ],
           [
+            "checkout"
+          ],
+          [
             0.5
           ]
         ],
         "rows": 1
       },
-      "sql": "WITH base AS (SELECT * FROM span_rollup WHERE \"bucket\" \u003e= ?::TIMESTAMP_NS AND \"bucket\" \u003c ?::TIMESTAMP_NS AND ((namespace = 'shop'))) SELECT epoch_ms(time_bucket(INTERVAL '60 seconds', \"bucket\"::TIMESTAMP_NS))::BIGINT AS \"_t\", coalesce(sum(spans),0) / nullif(greatest(0.0, (least(?::BIGINT, epoch_ns(time_bucket(INTERVAL '60 seconds', \"bucket\"::TIMESTAMP_NS))+60000000000::BIGINT)-greatest(?::BIGINT,epoch_ns(time_bucket(INTERVAL '60 seconds', \"bucket\"::TIMESTAMP_NS))))/1000000000.0),0) AS \"rate\" FROM base GROUP BY time_bucket(INTERVAL '60 seconds', \"bucket\"::TIMESTAMP_NS) ORDER BY \"_t\" LIMIT 14000",
+      "sql": "WITH base AS (SELECT * FROM span_rollup WHERE \"bucket\" \u003e= ?::TIMESTAMP_NS AND \"bucket\" \u003c ?::TIMESTAMP_NS AND ((namespace = 'shop')) AND (((kind IS NULL) OR (NOT (kind IN ('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER')))))), candidates AS (SELECT coalesce(\"service\", '') AS d, coalesce(sum(spans),0) / nullif(3600.0,0) AS value, sum(spans) AS n FROM base GROUP BY 1), top AS (SELECT d FROM candidates ORDER BY value DESC NULLS LAST, n DESC, d LIMIT 6), other AS (SELECT 'Other (' || count(*)::VARCHAR || ')' AS _other FROM candidates ANTI JOIN top USING(d)), folded AS (SELECT base.*, CASE WHEN top.d IS NOT NULL THEN coalesce(\"service\", '') ELSE other._other END AS _fold FROM base LEFT JOIN top ON coalesce(\"service\", '')=top.d CROSS JOIN other) SELECT epoch_ms(time_bucket(INTERVAL '60 seconds', \"bucket\"::TIMESTAMP_NS))::BIGINT AS \"_t\", coalesce(_fold, '') AS \"service\", coalesce(sum(spans),0) / nullif(greatest(0.0, (least(?::BIGINT, epoch_ns(time_bucket(INTERVAL '60 seconds', \"bucket\"::TIME…",
       "interval": "1m",
       "elapsed_ms": 0,
       "from_ms": 1791398700000,
@@ -235,6 +304,11 @@
       "status": "ok",
       "frame": {
         "columns": [
+          {
+            "name": "service",
+            "type": "string",
+            "role": "dimension"
+          },
           {
             "name": "operation",
             "type": "string",
@@ -249,6 +323,9 @@
         ],
         "values": [
           [
+            "checkout"
+          ],
+          [
             "GET cart"
           ],
           [
@@ -257,7 +334,7 @@
         ],
         "rows": 1
       },
-      "sql": "WITH base AS (SELECT * FROM spans WHERE \"start_time\" \u003e= ?::TIMESTAMP_NS::TIMESTAMPTZ_NS AND \"start_time\" \u003c ?::TIMESTAMP_NS::TIMESTAMPTZ_NS AND ((namespace = 'shop')) AND ((kind IN ('SPAN_KIND_SERVER', 'SPAN_KIND_CONSUMER')))) SELECT coalesce(\"operation\", '') AS \"operation\", quantile_cont(\"duration_ms\", 0.95)::DOUBLE AS \"p95\" FROM base GROUP BY \"operation\" ORDER BY \"p95\" DESC NULLS LAST LIMIT 400",
+      "sql": "WITH base AS (SELECT * FROM spans WHERE \"start_time\" \u003e= ?::TIMESTAMP_NS::TIMESTAMPTZ_NS AND \"start_time\" \u003c ?::TIMESTAMP_NS::TIMESTAMPTZ_NS AND ((namespace = 'shop')) AND ((kind IN ('SPAN_KIND_SERVER', 'SPAN_KIND_CONSUMER')))) SELECT coalesce(\"service\", '') AS \"service\", coalesce(\"operation\", '') AS \"operation\", quantile_cont(\"duration_ms\", 0.95)::DOUBLE AS \"p95\" FROM base GROUP BY \"service\", \"operation\" ORDER BY \"p95\" DESC NULLS LAST LIMIT 400",
       "elapsed_ms": 0,
       "from_ms": 1791398700000,
       "to_ms": 1791402300000,

@@ -35,7 +35,7 @@ it("fits all twenty demo services and the isolated heading in a readable pan can
 });
 it.each([190,220])("protects all names in a twenty-node graph with nine leaf lanes and four uncalled services at height %s",height=>{
   const names=["load-generator","frontend-proxy","frontend","checkout","recommendation","product-reviews","product-catalog","shipping","payment","fraud-detection","email","currency","cart","ad","quote","flagd","accounting","image-provider","kafka","otelcol-contrib"];
-  const nodes=names.map(id=>({...model.nodes[0],id}));
+  const nodes=names.map(id=>({...model.nodes[0],id,name:id}));
   const pairs=[[0,1],[1,2],[2,3],[2,4],...Array.from({length:9},(_,i)=>[3,i+5]),[7,14],[5,15]];
   const edges=pairs.map(([a,b],i)=>({...model.edges[0],id:`e${i}`,caller:names[a],callee:names[b]}));
   const m={nodes,edges},graph=fitServiceMap(layoutServiceMapRaw(m,{width:1100,height,measureText:measure}),m,{width:1100,height});
@@ -48,12 +48,12 @@ it.each([190,220])("protects all names in a twenty-node graph with nine leaf lan
   }
 });
 it("drops the compact metric before a protected service name",()=>{
-  const n={...model.nodes[0],id:"recommendation",request_rate:1.2,error_rate:3.4};
+  const n={...model.nodes[0],id:"recommendation",name:"recommendation",request_rate:1.2,error_rate:3.4};
   const label=serviceCardLabels(n,{width:140,scale:.85,compact:true,measureText:measure});
   expect(label.name).toBe(n.id);expect(label.metric).toBe("");
 });
 it("protects all 24 characters using per-node measurements",()=>{
-  const n={...model.nodes[0],id:"abcdefghijklmnopqrstuvwx"},m={nodes:[n],edges:[]};
+  const name="abcdefghijklmnopqrstuvwx",n={...model.nodes[0],id:name,name},m={nodes:[n],edges:[]};
   const graph=fitServiceMap(layoutServiceMapRaw(m,{width:1100,height:180,measureText:measure}),m,{width:1100,height:180});
   const box=graph.nodes[0],label=serviceCardLabels(n,{width:box.width/graph.scale,scale:graph.scale,compact:graph.compact,measureText:measure});
   expect(label.name).toBe(n.id);expect(label.nameWidth).toBeGreaterThanOrEqual(measure(n.id,`600 ${label.nameSize}px sans-serif`));
@@ -68,7 +68,7 @@ it("uses full name-plus-metrics cards only when they fit at scale 1 or greater",
 });
 it("protects short chat service names before metrics in full cards",async()=>{
   const width=780,height=460,names=["product-reviews","product-catalog","fraud-detection","otelcol-contrib"];
-  const columns=["kind","service","health","spans","p95_ms","error_rate"];
+  const columns=["kind","service","health","requests","p95_ms","error_rate"];
   const frame={rows:names.length,columns:columns.map(name=>({name,type:"string" as const,role:"dimension" as const})),values:[names.map(()=>"node"),names,names.map(()=>"healthy"),names.map(()=>1000),names.map(()=>30),names.map(()=>0)]};
   const original=HTMLElement.prototype.getBoundingClientRect;
   vi.spyOn(HTMLElement.prototype,"getBoundingClientRect").mockImplementation(function(this:HTMLElement){return this.hasAttribute("data-service-viewport")?DOMRect.fromRect({width,height}):original.call(this);});

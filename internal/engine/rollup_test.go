@@ -87,7 +87,7 @@ func TestServiceRollupLatencyExcludesDependencyWaits(t *testing.T) {
 	p95 := func(service string) float64 {
 		t.Helper()
 		var value float64
-		if err := d.QueryRowScan(ctx, []any{&value}, "SELECT p95 FROM ("+rollupsql.ServiceWindow("namespace='ns' AND bucket=? AND service=?", "")+")", bucket, service); err != nil {
+		if err := d.QueryRowScan(ctx, []any{&value}, "SELECT p95 FROM ("+rollupsql.NamespaceServiceWindow("namespace='ns' AND bucket=? AND service=?", "")+")", bucket, service); err != nil {
 			t.Fatalf("query p95 for %s: %v", service, err)
 		}
 		return value

@@ -75,10 +75,10 @@ func TestEvalExpression(t *testing.T) {
 		env      Env
 		expected bool
 	}{
-		{"both above threshold", Env{ErrorRate: 0.1, P95: 600}, true},
-		{"error_rate below", Env{ErrorRate: 0.01, P95: 600}, false},
-		{"p95 below", Env{ErrorRate: 0.1, P95: 100}, false},
-		{"both below", Env{ErrorRate: 0.01, P95: 100}, false},
+		{"both above threshold", Env{ErrorRate: new(0.1), P95: new(600.0)}, true},
+		{"error_rate below", Env{ErrorRate: new(0.01), P95: new(600.0)}, false},
+		{"p95 below", Env{ErrorRate: new(0.1), P95: new(100.0)}, false},
+		{"both below", Env{ErrorRate: new(0.01), P95: new(100.0)}, false},
 	}
 
 	for _, tc := range cases {
@@ -100,7 +100,7 @@ func TestSafeEval_NoPanic(t *testing.T) {
 		t.Fatalf("CompileExpression: %v", err)
 	}
 
-	env := Env{ErrorRate: 0.5}
+	env := Env{ErrorRate: new(0.5)}
 	result, err := SafeEval(prog, env)
 	if err != nil {
 		t.Fatalf("SafeEval: unexpected error: %v", err)
@@ -142,7 +142,11 @@ func TestEnvVariablesDeclaredAndBound(t *testing.T) {
 		// (2) declared in the CEL env — a type-appropriate boolean expression
 		// referencing it must compile.
 		var expr string
-		switch f.Type.Kind() {
+		kind := f.Type.Kind()
+		if kind == reflect.Pointer {
+			kind = f.Type.Elem().Kind()
+		}
+		switch kind {
 		case reflect.Float64:
 			expr = name + " >= 0"
 		case reflect.String:
@@ -177,9 +181,9 @@ func TestEvalExpression_StringVar(t *testing.T) {
 		env  Env
 		want bool
 	}{
-		{"match + over threshold", Env{Service: "checkout", ErrorRate: 0.1}, true},
-		{"service mismatch", Env{Service: "cart", ErrorRate: 0.1}, false},
-		{"match but under threshold", Env{Service: "checkout", ErrorRate: 0.01}, false},
+		{"match + over threshold", Env{Service: "checkout", ErrorRate: new(0.1)}, true},
+		{"service mismatch", Env{Service: "cart", ErrorRate: new(0.1)}, false},
+		{"match but under threshold", Env{Service: "checkout", ErrorRate: new(0.01)}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

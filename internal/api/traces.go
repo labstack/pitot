@@ -34,7 +34,7 @@ func (h *TraceHandler) get(c *echo.Context) error {
 	namespace := strings.TrimSpace(c.QueryParam("namespace"))
 	from, e1 := time.Parse(time.RFC3339Nano, c.QueryParam("from"))
 	to, e2 := time.Parse(time.RFC3339Nano, c.QueryParam("to"))
-	if id == "" || len(namespace) > 200 || e1 != nil || e2 != nil || !from.Before(to) || to.Sub(from) > h.maxWindow {
+	if id == "" || !observability.NamespaceFilterFits(namespace) || e1 != nil || e2 != nil || !from.Before(to) || to.Sub(from) > h.maxWindow {
 		return bad()
 	}
 	limit := 200

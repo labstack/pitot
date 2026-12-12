@@ -250,7 +250,7 @@ func TestSeedPostsAuthenticatedProtobuf(t *testing.T) {
 	if err := os.WriteFile(file, []byte("smoke-test-token"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(server.URL, file, false); err != nil {
+	if err := run(server.URL, file, false, false); err != nil {
 		t.Fatal(err)
 	}
 	if len(seen) != 3 {
@@ -554,7 +554,10 @@ func TestPerformanceFixtureValidatesAndExecutes(t *testing.T) {
 		})
 		find("versions", func(r map[string]any) bool { return r["service"] == "checkout" && r["version"] == "1.1.0" })
 		find("service_map", func(r map[string]any) bool {
-			return r["service"] == "warehouse-api.example.test" && r["health"] == "unhealthy"
+			return r["service"] == "warehouse-api.example.test" && r["health"] == "unknown" && r["error_rate"] == nil
+		})
+		find("service_map", func(r map[string]any) bool {
+			return r["caller"] == "inventory" && r["callee"] == "warehouse-api.example.test" && r["error_rate"] == 100.0
 		})
 	})
 }
