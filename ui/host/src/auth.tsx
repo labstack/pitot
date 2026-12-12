@@ -1,6 +1,6 @@
-import { AuthFrame, DataState, EmailCodeSignIn, Notice, PageHeader, type SignInPending } from "@labstack/ui";
-import { Anchor, Button, Code, Group, Stack, Text, TextInput } from "@mantine/core";
-import { ArrowRight, Check, Copy, UserPlus } from "@phosphor-icons/react";
+import { AuthFrame, CopyCode, DataState, EmailCodeSignIn, Notice, PageHeader, type SignInPending } from "@labstack/ui";
+import { Anchor, Button, Stack, Text, TextInput } from "@mantine/core";
+import { ArrowRight, UserPlus } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { createContext, FormEvent, ReactNode, useContext, useEffect, useRef, useState } from "react";
 import {
@@ -111,7 +111,6 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [setupResult, setSetupResult] = useState<SetupResult | null>(null);
-  const [copied, setCopied] = useState(false);
   const emailInput = useRef<HTMLInputElement>(null);
   const codeFlowEpoch = useRef(0);
   const returnTo = oauthReturnTo();
@@ -249,27 +248,14 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }, [codeSent, expiresAt, resendAt, signInPending]);
   const resendWait = Math.max(0, Math.ceil((resendAt - now) / 1000));
 
-  async function copyText(value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-    } catch {
-      setError("Clipboard access failed. Select and copy the token manually.");
-    }
-  }
-
   if (setupResult?.ingest_token) {
     return <AuthFrame surface="plain" brand={<BrandMark />} footer={<Anchor href={docs.home} size="xs" target="_blank" rel="noopener noreferrer">Docs</Anchor>} size="lg"><Stack gap="lg">
       <PageHeader eyebrow="Setup complete" title="Save your ingest token" />
       <Text c="dimmed">Pitot shows this token once. Store it with your collector secrets before continuing.</Text>
-      <Stack gap="xs"><Text size="sm" fw={600}>OTLP endpoint</Text><Code block>{setupResult.suggested_endpoint ?? window.location.origin}</Code></Stack>
-      <Stack gap="xs"><Text size="sm" fw={600}>Header</Text><Code block>{setupResult.ingest_header_name ?? "Authorization"}: Bearer {setupResult.ingest_token}</Code></Stack>
-      {error && <Notice tone="danger">{error}</Notice>}
-      <Group grow align="stretch">
-        <Button variant="light" radius="md" leftSection={copied ? <Check size={16} weight="bold" /> : <Copy size={16} />} onClick={() => void copyText(`${setupResult.ingest_header_name ?? "Authorization"}: Bearer ${setupResult.ingest_token}`)}>{copied ? "Copied" : "Copy header"}</Button>
-        <Button radius="md" rightSection={<ArrowRight size={16} weight="bold" />} onClick={() => { setViewer("user"); setSetupResult(null); void refreshAccount(); }}>Continue to Pitot</Button>
-      </Group>
-      <Button variant="subtle" size="compact-xs" onClick={() => void copyText(setupResult.ingest_token ?? "")}>Copy token only</Button>
+      <CopyCode title="OTLP endpoint" value={setupResult.suggested_endpoint ?? window.location.origin} label="Copy endpoint" />
+      <CopyCode title="Header" value={`${setupResult.ingest_header_name ?? "Authorization"}: Bearer ${setupResult.ingest_token}`} label="Copy header" />
+      <CopyCode title="Ingest token" value={setupResult.ingest_token} label="Copy token only" />
+      <Button rightSection={<ArrowRight size={16} weight="bold" />} onClick={() => { setViewer("user"); setSetupResult(null); void refreshAccount(); }}>Continue to Pitot</Button>
     </Stack></AuthFrame>;
   }
 

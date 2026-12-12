@@ -46,7 +46,7 @@ afterEach(async () => { await act(async () => cleanups.splice(0).forEach(cleanup
 async function render() {
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host), client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  await act(async () => root.render(<MantineProvider><QueryClientProvider client={client}><AlertsPage onExplore={onExplore} /></QueryClientProvider></MantineProvider>));
+  await act(async () => root.render(<MantineProvider env="test"><QueryClientProvider client={client}><AlertsPage onExplore={onExplore} /></QueryClientProvider></MantineProvider>));
   cleanups.push(() => { root.unmount(); client.clear(); });
   const ui = within(document.body);
   const wait = async (assertion: () => void) => vi.waitFor(async () => { await act(async () => {}); assertion(); }, { timeout: 3000, interval: 10 });

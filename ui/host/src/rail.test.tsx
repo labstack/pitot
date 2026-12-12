@@ -1,3 +1,4 @@
+import { screen } from "@testing-library/dom";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createRef } from "react";
@@ -157,7 +158,7 @@ describe("Rail", () => {
     const active = document.querySelectorAll('[aria-current="page"]');
     expect(active).toHaveLength(1);
     expect(active[0].getAttribute("href")).toBe(activePath);
-    expect(document.querySelectorAll('[data-active="true"]')).toHaveLength(1);
+    expect(active[0].hasAttribute("data-active")).toBe(true);
     await act(async () => root.unmount());
   });
 
@@ -403,9 +404,10 @@ describe("Rail", () => {
     const search = document.querySelector('input[aria-label="Search chats, dashboards and services"]') as HTMLInputElement;
     await act(async () => setValue(search, "payments"));
     await vi.waitFor(() => expect(document.body.textContent).toContain("Services"), { timeout: 1500 });
-    const service = Array.from(document.querySelectorAll<HTMLElement>(".rail-row")).find((row) => row.textContent?.trim() === "payments");
-    expect(service).not.toBeUndefined();
-    await act(async () => service?.click());
+    const service = screen.getByRole("button", { name: "payments" });
+    service.focus();
+    expect(document.activeElement).toBe(service);
+    await act(async () => service.click());
     expect(handlers.onInvestigateService).toHaveBeenCalledWith("payments");
     await act(async () => root.unmount());
   });
@@ -424,7 +426,7 @@ describe("Rail", () => {
       expect(document.body.textContent).not.toContain("No matching services");
       await act(async () => resolveSchema(json({ services: [{ value: "payments", count: 8 }] })));
       await vi.waitFor(() => expect(document.body.textContent).toContain("Services"));
-      expect([...document.querySelectorAll(".rail-row")].some(row => row.textContent?.trim() === "payments")).toBe(true);
+      expect(screen.getByRole("button", { name: "payments" })).toBeInstanceOf(HTMLButtonElement);
     } finally {
       resolveSchema(json({ services: [] }));
       await act(async () => root.unmount());
@@ -488,7 +490,7 @@ it.each(["empty","error"])("keeps schema search %s visible without inventing ser
  await act(async()=>setValue(document.querySelector('input[aria-label="Search chats, dashboards and services"]')!,"missing-service"));
  await vi.waitFor(()=>expect(fetchMock.mock.calls.some(([input])=>String(input)==="/api/telemetry/schema?window=1h")).toBe(true),{timeout:1500});
  await vi.waitFor(()=>expect(document.body.textContent).toContain(mode==="error"?"Services could not be searched":"No matching services"));
- expect([...document.querySelectorAll(".rail-row")].some(n=>n.textContent?.trim()==="missing-service")).toBe(false);
+ expect(screen.queryByRole("button", { name: "missing-service" })).toBeNull();
  }finally{await act(async()=>root.unmount());}
 });
 });

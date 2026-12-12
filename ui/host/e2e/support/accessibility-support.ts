@@ -131,7 +131,7 @@ export async function staleSurface(page: Page, surface: Page | Frame, kind: Surf
     await expect(surface.locator("[data-refresh-error-message]")).toBeVisible();
   } else {
     // The smoke bridge rejects tools/call; the actual app retains its prior data.
-    await surface.getByRole("combobox", { name: "$probe", exact: true }).click();
+    await surface.getByRole("combobox", { name: "probe", exact: true }).click();
     await surface.getByRole("option", { name: "after", exact: true }).click();
     await expect(surface.getByRole("alert")).toBeVisible();
     await expect(card.getByText(/Stale: last updated/)).toBeVisible();

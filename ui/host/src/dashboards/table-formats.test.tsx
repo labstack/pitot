@@ -175,7 +175,7 @@ it("uses accessible gap-preserving stat trends while retaining whole-window tota
  const {host}=await render(<StatViz panel={{...panel,viz:"stat"}} result={{...result,frame,previous:{...frame,totals:[null,21]}}}/>);
  expect(host.textContent).toContain("42");expect(host.textContent).toContain("+100%");
  expect(host.querySelector('svg[role="img"]')?.getAttribute("aria-label")).toBe("Value over this panel's time range");
- expect(host.querySelector("svg path")?.getAttribute("d")).toBe("M0.0,38.0M200.0,2.0");
+ expect(host.querySelector("[data-sparkline-line]")?.getAttribute("d")).toBe("M0.0,38.0M200.0,2.0");
 });
 
 it("threads service and trace actions from the grid and keeps Data available",async()=>{

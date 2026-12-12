@@ -22,7 +22,7 @@ export function HealthViz({ result, dark, onSelect, onVariable, vars }: Analysis
   const worst = empty ? [] : worstHealthServices(frameRows(result.frame!));
   return <Stack gap="sm" style={{ flex: "1 1 auto", minHeight: 0 }} role="region" aria-label={`Service health: ${empty ? "No data" : health}; ${data?.service_count ?? 0} services`}>
     <SimpleGrid cols={2} spacing="sm" data-health-tiles style={{ flex: "1 1 auto", minHeight: 0 }}>
-      <Metric label="Health" value={<Group gap={6}><HealthShape health={health} />{empty ? "No data" : health.charAt(0).toUpperCase() + health.slice(1)}</Group>}
+      <Metric label="Health" value={<Group component="span" gap={6}><HealthShape health={health} />{empty ? "No data" : health.charAt(0).toUpperCase() + health.slice(1)}</Group>}
         color={healthColor(health)} hint={empty ? "No telemetry in this window" : `${integer.format(data.service_count)} services`}>
         {worst.map(service => {
           const content=<><HealthShape health={service.health}/><Text component="span" fz="xs" truncate style={{minWidth:0,textAlign:"left"}} title={service.name}>{service.name}</Text><Text component="span" fz="xs" ff="monospace" c="var(--mantine-color-text)" style={{textAlign:"right"}}>{service.metric}</Text></>;

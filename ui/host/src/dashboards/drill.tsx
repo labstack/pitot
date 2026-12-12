@@ -70,6 +70,7 @@ export function DrillDrawer({
     <Drawer
       opened={Boolean(target)}
       onClose={() => onChange(undefined)}
+      closeButtonProps={{ "aria-label": target?.trace_id ? "Close trace" : "Close selection" }}
       title={
         !panel ? "Panel selection unavailable"
           : target?.trace_id ? "Trace"

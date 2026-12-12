@@ -23,8 +23,13 @@ export const Populated: Story = { play: async ({ canvas, userEvent, args }) => {
   const name = dashboard.querySelector<HTMLElement>('[title="Commerce health"]')!;
   await document.fonts.ready;
   await expect(name).toHaveTextContent("Commerce health");
+  await expect(name.clientWidth).toBeGreaterThan(0);
   await expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
-  await userEvent.click(await canvas.findByRole("button", { name: /^Commerce health/ }));
+  const chat = await canvas.findByRole("button", { name: /^Commerce health/ });
+  await expect(chat).toHaveAttribute("aria-current", "page");
+  await userEvent.click(chat);
+  await userEvent.tab();
+  await expect(canvas.getByRole("button", { name: "Actions for Commerce health" })).toHaveFocus();
   await expect(args.onSelectThread).toHaveBeenCalledWith("commerce-review");
 } };
 export const Empty: Story = { parameters: { scenario: { empty: true } } };

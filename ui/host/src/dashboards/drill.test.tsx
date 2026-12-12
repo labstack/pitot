@@ -307,6 +307,7 @@ it("returns to exemplar traces by clearing only the trace identity", async () =>
   wire.trace.mockImplementation(() => new Promise(() => undefined));
   const drawer = await mountDrawer({ ...target, trace_id: "abc", namespace: "shop" });
   try {
+    expect(document.body.querySelector('[role="dialog"] button[aria-label="Close trace"]')).not.toBeNull();
     const back = [...document.body.querySelectorAll("button")].find(button => button.textContent === "Back to traces");
     expect(back).toBeDefined();
     await act(async () => back!.click());

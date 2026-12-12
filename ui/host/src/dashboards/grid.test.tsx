@@ -1,3 +1,4 @@
+import { Toaster } from "@labstack/ui";
 import { within } from "@testing-library/dom";
 import { statusInk } from "../../../panels/style";
 import { MantineProvider } from "@mantine/core";
@@ -58,10 +59,10 @@ async function render(overrides: Partial<Parameters<typeof PanelGrid>[0]> = {}) 
   const client = new QueryClient();
   cleanups.push(() => { root.unmount(); client.clear(); });
   await act(async () => {
-    root.render(<MantineProvider theme={{ colors: { warn: [...warn] } }}><QueryClientProvider client={client}><PanelGrid {...props} /></QueryClientProvider></MantineProvider>);
+    root.render(<MantineProvider theme={{ colors: { warn: [...warn] } }}><QueryClientProvider client={client}><PanelGrid {...props} /></QueryClientProvider><Toaster /></MantineProvider>);
   });
   const rerender = async (overrides: Partial<Parameters<typeof PanelGrid>[0]>) => {
-    await act(async () => { root.render(<MantineProvider theme={{ colors: { warn: [...warn] } }}><QueryClientProvider client={client}><PanelGrid {...props} {...overrides} /></QueryClientProvider></MantineProvider>); });
+    await act(async () => { root.render(<MantineProvider theme={{ colors: { warn: [...warn] } }}><QueryClientProvider client={client}><PanelGrid {...props} {...overrides} /></QueryClientProvider><Toaster /></MantineProvider>); });
   };
   return { host, props, rerender };
 }
@@ -226,7 +227,9 @@ it("copies a view link without edit mode and reports success", async () => {
   window.history.replaceState({}, "", "/dashboards/d1?edit=1&range=6h");
   const { host } = await render();
   await menu(host, "Requests", "Copy link");
-  expect(host.textContent).toContain("Link copied");
+  const notifications = within(document.body).getByRole("region", { name: "Notifications" });
+  expect(within(notifications).getByRole("status").textContent).toContain("Link copied");
+  await act(async () => within(notifications).getByRole("button", { name: "Dismiss" }).click());
   const url = new URL(writeText.mock.calls[0][0]);
   expect(url.searchParams.get("edit")).toBeNull();
   expect(url.searchParams.get("range")).toBe("6h");

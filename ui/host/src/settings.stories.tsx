@@ -8,6 +8,9 @@ type Story = StoryObj<typeof meta>;
 export const Connected: Story = { play: async ({ canvas }) => {
   await expect(await canvas.findByRole("heading", { name: "Connect telemetry" })).toBeVisible();
   await expect(await canvas.findByText("Operations assistant")).toBeVisible();
+  await expect(canvas.getByRole("textbox", { name: "Endpoint" })).toHaveAttribute("readonly");
+  await expect(canvas.getByRole("button", { name: "Copy endpoint" })).toBeVisible();
+  await expect(canvas.getByRole("button", { name: "Copy authorization" })).toBeVisible();
 } };
 
 export const CreatedToken: Story = { play: async ({ canvas, userEvent }) => {
@@ -15,6 +18,7 @@ export const CreatedToken: Story = { play: async ({ canvas, userEvent }) => {
   await userEvent.click(canvas.getByRole("button", { name: "Create token" }));
   await waitFor(() => expect(canvas.getByText("Save this token now")).toBeVisible());
   await expect(canvas.getAllByText(new RegExp(`INGEST_TOKEN=${ingestToken}`))[0]).toBeVisible();
+  await expect(canvas.getByRole("button", { name: "Copy token" })).toBeVisible();
 } };
 
 export const RevokeToken: Story = { play: async ({ canvas, userEvent }) => {
@@ -40,4 +44,10 @@ export const IdentityProviderDirectory: Story = { parameters: { scenario: { acco
 
 export const ChatDisabled: Story = { parameters: { scenario: { chatDisabled: true } }, play: async ({ canvas }) => {
   await expect(await canvas.findByRole("heading", { name: "Chat is disabled" })).toBeVisible();
+} };
+
+export const Ingest: Story = { args: { path: "/settings/ingest" }, play: async ({ canvas }) => {
+  const trail = within(await canvas.findByRole("navigation", { name: "Breadcrumb" }));
+  await expect(trail.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+  await expect(trail.getByText("Ingest tokens")).toHaveAttribute("aria-current", "page");
 } };
