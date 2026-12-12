@@ -72,6 +72,14 @@ describe("drill URL", () => {
       ),
     ).toBeUndefined();
   });
+  it.each(["health", "service_map"] as const)("opens exemplar drills for long %s namespaces", viz => {
+    const namespace = "界".repeat(498) + "🌕";
+    const dimensions = { namespace, service: "checkout" };
+    const drill = makeDrill({ ...panel, viz }, result, { namespace, dimensions });
+    expect(drill?.dimensions).toEqual(dimensions);
+    expect(drill?.namespace).toBeUndefined();
+    expect(makeDrill({ ...panel, viz }, result, { dimensions: { ...dimensions, namespace: namespace + "x" } })).toBeUndefined();
+  });
 });
 
 const hostAPI = vi.hoisted(() => ({ exemplars: vi.fn(), trace: vi.fn() }));

@@ -1,0 +1,1 @@
+import{t as e}from"./settings-CeF4Q3_j.js";var t=e;export{t as component};

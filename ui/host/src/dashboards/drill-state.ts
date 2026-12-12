@@ -121,7 +121,7 @@ export function makeDrill(
       window_to: new Date(result.to_ms).toISOString(),
       dimensions: selection.dimensions,
       trace_id: selection.trace_id,
-      namespace: selection.namespace,
+      namespace: selection.trace_id ? selection.namespace : undefined,
       bucket: selection.bucket,
     }),
   );

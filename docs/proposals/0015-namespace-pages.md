@@ -78,7 +78,10 @@ Ingest assigns telemetry without `service.namespace` to
 stored in the rollups. Telemetry that inherited the default and telemetry that
 explicitly named it share a page, including in existing rollups. An explicitly
 named `_` is an ordinary namespace. Encode namespace and service names as URL
-path segments.
+path segments by prefixing each percent-encoded name with `~`. Split the URL
+into segments before decoding a name, then strip its first `~` and decode the
+remainder. Names like `.` and `..` become `~.` and `~..`, so URL normalization
+keeps their segments.
 
 API (follows AGENTS.md naming; read views use GET):
 
@@ -109,8 +112,10 @@ A single Go module defines, for a namespace/service scope and window:
   query emits a null request p95 for services with zero requests. The health
   panel, service map nodes, and MCP `get_overview` and `get_service_topology`
   use that value. The namespace index and generated pages follow the same
-  rule. The MCP `get_service_performance` latency series includes only
-  intervals with served spans.
+  rule. For a namespace p95, sum the counts in each served latency histogram
+  bin across its services, then calculate the quantile from those merged bins.
+  The MCP `get_service_performance` latency series includes only intervals
+  with served spans.
 - Health: `classify(request error rate, p95)` with the existing thresholds
   (degraded at 1% or 750 ms, unhealthy at 5% or 2000 ms).
 - Identity: every summary is keyed by `(namespace, service)`; no read groups by

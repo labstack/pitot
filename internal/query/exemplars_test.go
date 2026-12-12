@@ -4,6 +4,7 @@ import (
 	"errors"
 	"github.com/labstack/pitot/internal/telemetry"
 	"math"
+	"strings"
 	"testing"
 	"time"
 )
@@ -86,6 +87,24 @@ func TestExemplarsAcceptNamespaceServiceSelection(t *testing.T) {
 				t.Fatalf("selection arguments = %v; want namespace and service", args)
 			}
 		})
+	}
+}
+
+func TestExemplarNamespaceSelectionMatchesBrowserLengthLimit(t *testing.T) {
+	panel := &Panel{Viz: "service_map", Query: &Spec{From: "spans"}}
+	scope := Scope{Start: fixtureStart, End: fixtureStart.Add(time.Hour)}
+	namespace := strings.Repeat("界", 498) + "🌕"
+	dimensions := map[string]string{"namespace": namespace, "service": "server"}
+	_, args, err := selectionWhere(panel, nil, scope, dimensions, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if args[len(args)-2] != namespace {
+		t.Fatal("namespace filter changed before matching")
+	}
+	dimensions["namespace"] += "x"
+	if _, _, err := selectionWhere(panel, nil, scope, dimensions, nil); err == nil {
+		t.Fatal("overlong namespace accepted")
 	}
 }
 

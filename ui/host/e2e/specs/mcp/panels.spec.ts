@@ -25,7 +25,9 @@ for (const theme of ["light", "dark"] as const) test.describe(theme, () => {
         expect(health.requests).toBeGreaterThan(0);
         const count = new Intl.NumberFormat("en-US");
         await expect(overview).toContainText(`${count.format(health.request_errors)} errors in ${count.format(health.requests)} requests`);
-        const lastService = overview.locator("[data-health-service]").last();
+        const services = overview.locator("[data-health-service]");
+        await expect(services).toHaveCount(4);
+        const lastService = services.last();
         await expect(lastService).toBeVisible();
         const clippedHeight = await lastService.evaluate(row =>
           row.getBoundingClientRect().bottom - row.parentElement!.getBoundingClientRect().bottom,

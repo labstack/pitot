@@ -1,0 +1,1 @@
+import{d as e,s as t,u as n,wn as r,zr as i}from"./index-DbyI7QA3.js";import{t as a}from"./page-BvtpbCZp.js";var o=i();function s(){let i=n(t.useSearch()),s=r();return(0,o.jsx)(a,{search:i,onSearch:(t,n)=>void s({to:`/explore`,search:e(t),replace:n}),onSaved:e=>void s({to:`/dashboards/$dashboardId`,params:{dashboardId:e}})})}export{s as component};
