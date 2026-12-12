@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { exactTimestamp } from "../../../format";
 import { withAnnotations, type AnnotationsResponse } from "../../../panels/annotations";
 import { chartThemeFor } from "../../../panels/compile";
 import type { Panel, PanelResult } from "../../../panels/types";
@@ -153,7 +154,7 @@ it.each([false, true])("renders repeated 15-minute checks as one faint band with
   expect(areas[0].map(bound => bound.xAxis)).toEqual([data.from_ms, data.to_ms]);
   expect(areas[0][0].itemStyle.opacity).toBe(dark ? .12 : .09);
   for (const source of anomalies) {
-    expect(areas[0][0].tooltip.formatter()).toContain(`${source.from} – ${source.to}`);
+    expect(areas[0][0].tooltip.formatter()).toContain(`${exactTimestamp(source.from)} – ${exactTimestamp(source.to)}`);
   }
   expect(anomalies[0].from).toBe(at(start + 59 * 60000));
 });

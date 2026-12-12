@@ -2,7 +2,8 @@ import { DataState, Notice, StatusBadge } from "@labstack/ui";
 import { Accordion, Box, Button, Code, Drawer, Group, Paper, ScrollArea, Stack, Text, Title, VisuallyHidden } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { exactTimestamp } from "../../../format";
+import { relativeTime } from "../../../format";
+import { Timestamp } from "../timestamp";
 import { changeChips } from "../dashboard-receipt";
 import { DashboardChangeChips } from "../dashboard-change-chips";
 import { dashboardDataPredicate } from "./cache";
@@ -129,7 +130,7 @@ function authorLabel(info: Pick<VersionInfo, "author_kind">): string {
 function VersionTime({ at }: { at: string }) {
   const seconds = (Date.parse(at) - Date.now()) / 1000;
   const [divisor, unit]: [number, Intl.RelativeTimeFormatUnit] = Math.abs(seconds) < 60 ? [1, "second"] : Math.abs(seconds) < 3600 ? [60, "minute"] : Math.abs(seconds) < 86400 ? [3600, "hour"] : [86400, "day"];
-  return <Text component="time" dateTime={at} title={exactTimestamp(at)} size="xs" c="dimmed">{new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }).format(Math.round(seconds / divisor), unit)}</Text>;
+  return <Timestamp value={at} size="xs" c="dimmed" label={relativeTime.format(Math.round(seconds / divisor), unit)} />;
 }
 
 /** current: the version's spec is the dashboard's, so restoring it would only add a duplicate. */

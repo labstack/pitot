@@ -1,5 +1,6 @@
 import { ActionIcon, Tooltip, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
 import { Moon, Sun } from "@phosphor-icons/react";
+import { iconSize } from "./icons";
 import { useState } from "react";
 export function ColorSchemeToggle() {
   const { setColorScheme } = useMantineColorScheme();
@@ -18,7 +19,7 @@ export function ColorSchemeToggle() {
       onMouseEnter={() => setTip(true)} onMouseLeave={() => setTip(false)}
       onFocus={() => setTip(true)} onBlur={() => setTip(false)}
       onClick={() => { setTip(false); setColorScheme(next); }}>
-      {scheme === "dark" ? <Sun size={16} weight="bold" /> : <Moon size={16} weight="bold" />}
+      {scheme === "dark" ? <Sun size={iconSize.action} /> : <Moon size={iconSize.action} />}
     </ActionIcon>
   </Tooltip>;
 }

@@ -3,7 +3,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { panelFragment } from "../../../panels/fragment";
-import { formatTimestamp, formatValue } from "../../../panels/units";
+import { exactTimestamp, formatTimestamp } from "../../../format";
+import { formatValue } from "../../../panels/units";
 import trace from "../../tests/go-fragments/trace.json";
 import { RowPanel } from "./viz/row-panel";
 import { TableViz } from "./viz/table";
@@ -20,7 +21,7 @@ it("fits the real trace projection to its card with ellipsis and complete time t
     expect(time.parentElement?.hasAttribute("tabindex")).toBe(false);
     expect(table.querySelector<HTMLTableColElement>('col[data-field="start"]')?.style.width).toBe("146px");
     expect(table.querySelector<HTMLElement>('td[data-field="operation"] > *')?.style.textOverflow).toBe("ellipsis");
-    expect(time.title).toBe("2026-10-07T19:15:01.000Z");
+    expect(time.title).toBe(exactTimestamp("2026-10-07T19:15:01.000Z"));
   } finally { await act(async () => root.unmount()); }
 });
 
@@ -44,7 +45,9 @@ it.each(["light", "dark"] as const)("renders complete timestamps in a 12-column 
     expect(time.style.textOverflow).toBe("");
     expect(time.style.whiteSpace).toBe("nowrap");
     expect(time.style.overflow).toBe("");
-    expect(time.title).toBe("2026-10-16T12:20:02.000Z");
+    expect(time.title).toBe(exactTimestamp(timestamp));
+    expect(time.getAttribute("aria-description")).toBe(time.title);
+    expect(time.tabIndex).toBe(0);
     expect(time.textContent).toBe(formatTimestamp(timestamp));
     expect(node.querySelector<HTMLTableColElement>('col[data-field="last_seen"]')?.style.width).toBe("");
     expect(node.querySelector<HTMLElement>('td[data-field="measurement_0"] > *')?.classList.contains("dashboard-dimension-nowrap")).toBe(true);

@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chartThemeFor, gaugeOption, timeseriesOption } from "../../../panels/compile";
 import * as analysis from "../../../panels/analysis";
+import { exactTimestamp, formatTimestamp } from "../../../format";
 import * as units from "../../../panels/units";
 import { withAnnotations } from "../../../panels/annotations";
 import type { Frame, Panel, PanelResult, Selection } from "../../../panels/types";
@@ -116,15 +117,23 @@ describe("panel rendering", () => {
   });
   it("formats compact locale timestamps with year only outside the current year", () => {
     const stamp = new Date(2026, 9, 6, 15, 38, 13).getTime();
-    expect(units.formatTimestamp(stamp, new Date(2026, 9, 7), "en-US")).toBe("Oct 6 15:38:13");
-    expect(units.formatTimestamp(stamp, new Date(2027, 0, 1), "en-US")).toBe("Oct 6 2026 15:38:13");
-    expect(units.formatTimestamp(NaN)).toBe("—");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 9, 7));
+      expect(formatTimestamp(stamp)).toBe("Oct 6 15:38:13");
+      vi.setSystemTime(new Date(2027, 0, 1));
+      expect(formatTimestamp(stamp)).toBe("Oct 6 2026 15:38:13");
+      expect(formatTimestamp(NaN)).toBe("—");
+    } finally {
+      vi.useRealTimers();
+    }
   });
-  it.each(["table", "logs", "traces"] as const)("makes %s time cells nowrap with full ISO titles", async viz => {
+  it.each(["table", "logs", "traces"] as const)("makes %s time cells nowrap with exact UTC titles", async viz => {
     const stamp = Date.UTC(2026, 9, 6, 15, 38, 13);
     const host = await render(<Viz panel={{ ...panel, viz }} result={{ ...result, frame: { columns: [{ name: viz === "traces" ? "start" : "time", type: "time", role: "time" }], values: [[stamp]], rows: 1 } }} dark={false} height={300} group="g" />);
-    const time = host.querySelector<HTMLElement>(`[title="${new Date(stamp).toISOString()}"]`)!;
+    const time = host.querySelector<HTMLElement>(`time[datetime="${new Date(stamp).toISOString()}"]`)!;
     expect(time).not.toBeNull(); expect(time.style.whiteSpace).toBe("nowrap");
+    expect(time.title).toBe(exactTimestamp(stamp));
   });
   it("grows the tiles and error sparkline to use the body", async () => {
     const host = await render(<Viz panel={{ ...panel, viz: "health" }} result={{ ...result, frame: { ...frame, health: { health: "healthy", counts: { healthy: 2, degraded: 0, unhealthy: 0, unknown: 0 }, service_count: 2, total_spans: 100, requests: 100, request_errors: 0, error_rate: 0, error_trend: [0, 1] } } }} dark={false} height={248} group="g" />);

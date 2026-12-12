@@ -1,3 +1,4 @@
+import { formatTimestamp } from "../../../format";
 import {visualizations} from "../../tests/visualizations";
 import { init, use } from "echarts/core";
 import { BarChart, CustomChart, GraphChart, ScatterChart } from "echarts/charts";
@@ -243,7 +244,7 @@ it("labels pattern points with effective frame timing and retains indexes across
     const frame = { ...fixtures.log_patterns!, trend: { start_ms: -120000, step_ms: 120000 }, values: [["failed <*>"], [4], ["[1,null,1e309,3]"]] };
     await act(async () => root.render(<MantineProvider><Viz {...props} result={{ ...resultFor("log_patterns"), interval: "2m", frame }} /></MantineProvider>));
     const trend = container.querySelector('svg[aria-label="Pattern count trend"]')!;
-    expect([...trend.querySelectorAll("circle title")].map(title => title.textContent)).toEqual(["1969-12-31T23:58:00.000Z: 1", "1970-01-01T00:04:00.000Z: 3"]);
+    expect([...trend.querySelectorAll("circle title")].map(title => title.textContent)).toEqual([`${formatTimestamp(-120000)}: 1`, `${formatTimestamp(240000)}: 3`]);
     expect(trend.outerHTML).not.toMatch(/NaN|Infinity/);
     for (const value of ["invalid", "{}", "[]", "[null,1e309]"]) {
       await act(async () => root.render(<MantineProvider><Viz {...props} result={{ ...resultFor("log_patterns"), frame: { ...frame, values: [["failed <*>"], [0], [value]] } }} /></MantineProvider>));

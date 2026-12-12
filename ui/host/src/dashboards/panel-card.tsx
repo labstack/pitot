@@ -3,7 +3,9 @@ import { DataState, Notice } from "@labstack/ui";
 import { logConstants } from "../../../panels/rows";
 import { useMergedRef } from "@mantine/hooks";
 import { ActionIcon, Box, Button, Group, Loader, Menu, Paper, Text, Tooltip, useComputedColorScheme } from "@mantine/core";
+import { Timestamp } from "../timestamp";
 import { ArrowsOut, ArrowCounterClockwise, ChatCircleText, Copy, DotsThree, Info, Trash, WarningCircle } from "@phosphor-icons/react";
+import { iconSize } from "../icons";
 import type { Panel, Selection, VarValue } from "../../../panels/types";
 import type { PanelDisplayResult } from "./panel-result";
 import type { AnnotationsResponse } from "../../../panels/annotations";
@@ -83,7 +85,7 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
   const canvas = ["timeseries", "bar", "heatmap", "histogram", "scatter", "state_timeline", "gauge", "service_map"].includes(panel.viz);
   const scrolls = view !== "Chart" || !canvas || !result || result.status !== "ok" || result.frame?.truncated || result.previous?.truncated;
   const rows = ["table", "logs", "traces", "log_patterns", "text"].includes(panel.viz);
-  const note = formatPanelNote(result?.frame?.note);
+  const note = result?.frame?.note;
   const refreshError = result?.frame && result.error;
   const retryable = Boolean(result?.request_error?.length);
   const fixable = Boolean(result?.error) && !retryable;
@@ -149,24 +151,24 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
             <span aria-hidden={keyboardHint ? true : undefined} style={{visibility: keyboardHint ? "hidden" : undefined}}>{subtitle}</span>
             {keyboardHint && <><span data-chart-hint aria-hidden="true" style={{position: "absolute", inset: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{compactHint(keyboardHint)}</span></>}
           </Text>
-          {panel.options?.highlight && <Text component="span" data-highlight-term title={`highlight: ${panel.options.highlight}`} fz="xs" c="dimmed" style={{display:"inline-block",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",border:"1px solid var(--mantine-color-default-border)",borderRadius:4,padding:"0 5px"}}>highlight: {panel.options.highlight}</Text>}
+          {panel.options?.highlight && <Text component="span" data-highlight-term title={`highlight: ${panel.options.highlight}`} fz="xs" c="dimmed" style={{display:"inline-block",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",border:"1px solid var(--labstack-border-soft)",borderRadius:4,padding:"0 5px"}}>highlight: {panel.options.highlight}</Text>}
         </Box>
         {panelTimeLabel(panel) && <Text size="xs" c="dimmed" role="status">{panelTimeLabel(panel)}</Text>}
-        {panel.description && <Tooltip label={panel.description} multiline w={260}><ActionIcon variant="transparent" color="gray" size="xs" aria-label={`${title} description`}><Info size={16} /></ActionIcon></Tooltip>}
+        {panel.description && <Tooltip label={panel.description} multiline w={260}><ActionIcon variant="transparent" color="gray" size="xs" aria-label={`${title} description`}><Info size={iconSize.action} /></ActionIcon></Tooltip>}
         {loading && result && <Loader size={12} aria-label="Refreshing" />}
       </Group>
       <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
       {!compactViews && panel.viz !== "text" && <Button.Group aria-label={`${title} view`}>
         {modes.map(mode => <Button key={mode} size="compact-xs" variant="default" fw={view === mode ? 600 : 400} bg={view === mode ? "var(--mantine-color-accent-light)" : undefined} c={view === mode ? "var(--mantine-color-accent-text)" : undefined} data-panel-view={mode} aria-pressed={view === mode} onClick={() => setView(mode)}>{modeLabel(mode)}</Button>)}
       </Button.Group>}
-      {panel.viz === "service_map" && mapView?.canFit && <ActionIcon variant="subtle" color="gray" size="sm" aria-label={mapView.overview ? `Return to readable ${title} view` : `Show whole ${title} graph`} onClick={mapView.fit}><ArrowsOut size={16} /></ActionIcon>}
-      {zoomed && onZoomReset && ["timeseries", "heatmap", "state_timeline"].includes(panel.viz) && <ActionIcon variant="subtle" color="gray" size="sm" aria-label={`Reset ${title} zoom`} onClick={onZoomReset}><ArrowCounterClockwise size={16} /></ActionIcon>}
+      {panel.viz === "service_map" && mapView?.canFit && <ActionIcon variant="subtle" color="gray" size="sm" aria-label={mapView.overview ? `Return to readable ${title} view` : `Show whole ${title} graph`} onClick={mapView.fit}><ArrowsOut size={iconSize.action} /></ActionIcon>}
+      {zoomed && onZoomReset && ["timeseries", "heatmap", "state_timeline"].includes(panel.viz) && <ActionIcon variant="subtle" color="gray" size="sm" aria-label={`Reset ${title} zoom`} onClick={onZoomReset}><ArrowCounterClockwise size={iconSize.action} /></ActionIcon>}
       <Menu position="bottom-end" withinPortal onChange={opened => {if (opened) closeTooltip();}}>
         <Menu.Target><ActionIcon ref={buttonRef} variant="subtle" color="gray" size="sm" aria-label={`${title} menu${refreshDescription ? ", refresh failed" : ""}`} aria-describedby={refreshDescription ? refreshDescriptionId : undefined} onFocus={event => {
           const visible = event.currentTarget.matches(":focus-visible");
           setMenuFocused(visible);
           if (visible) setTooltipDismissed(false);
-        }} onBlur={() => setMenuFocused(false)} onMouseEnter={() => {setMenuHovered(true); setTooltipDismissed(false);}} onMouseLeave={closeTooltip}>{refreshError ? <WarningCircle size={18} weight="fill" color="var(--mantine-color-warn-filled)" /> : <DotsThree size={18} weight="bold" />}</ActionIcon></Menu.Target>
+        }} onBlur={() => setMenuFocused(false)} onMouseEnter={() => {setMenuHovered(true); setTooltipDismissed(false);}} onMouseLeave={closeTooltip}>{refreshError ? <WarningCircle size={iconSize.action} color="var(--mantine-color-warn-filled)" /> : <DotsThree size={iconSize.action} />}</ActionIcon></Menu.Target>
         <Tooltip target={tooltipTarget} multiline maw="min(360px, calc(100vw - 32px))" label={<>
           {refreshAge && <Text size="xs">{refreshAge}</Text>}
           <Text data-refresh-error-message size="xs" title={refreshError || undefined} lineClamp={4} style={{overflowWrap:"anywhere"}}>{refreshError}</Text>
@@ -182,12 +184,12 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
           </>}
           {refreshError && retryable && onRetry && <Menu.Item disabled={loading} onClick={() => {closeTooltip(); onRetry();}}>Retry</Menu.Item>}
           {fixable && agentAvailable && onFix && <Menu.Item onClick={onFix}>Ask Pitot to fix it</Menu.Item>}
-          {onView && <Menu.Item leftSection={<ArrowsOut size={16} />} onClick={onView}>View</Menu.Item>}
-          {agentAvailable && onExplain && <Menu.Item leftSection={<ChatCircleText size={16} />} onClick={onExplain}>Explain in chat</Menu.Item>}
-          {onCopyLink && <Menu.Item leftSection={<Copy size={16} />} onClick={onCopyLink}>Copy link</Menu.Item>}
+          {onView && <Menu.Item leftSection={<ArrowsOut />} onClick={onView}>View</Menu.Item>}
+          {agentAvailable && onExplain && <Menu.Item leftSection={<ChatCircleText />} onClick={onExplain}>Explain in chat</Menu.Item>}
+          {onCopyLink && <Menu.Item leftSection={<Copy />} onClick={onCopyLink}>Copy link</Menu.Item>}
           {onEdit && <Menu.Item onClick={onEdit}>Edit panel</Menu.Item>}
-          {onDuplicate && <Menu.Item leftSection={<Copy size={16} />} onClick={onDuplicate}>Duplicate</Menu.Item>}
-          {onRemove && <><Menu.Divider /><Menu.Item color="bad" leftSection={<Trash size={16} />} onClick={onRemove}>Remove panel</Menu.Item></>}
+          {onDuplicate && <Menu.Item leftSection={<Copy />} onClick={onDuplicate}>Duplicate</Menu.Item>}
+          {onRemove && <><Menu.Divider /><Menu.Item color="bad" leftSection={<Trash />} onClick={onRemove}>Remove panel</Menu.Item></>}
         </Menu.Dropdown>
       </Menu>
       </Group>
@@ -209,20 +211,19 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
         : <ChartHintContext.Provider value={chartHint}><Viz traceLinks={traceLinks} controls={controls} onMapView={onMapView} compare={compare} range={range} panel={panel} title={title} result={result} dark={dark} height={bodyHeight} group={group} annotations={annotations} vars={vars} onSelect={onSelect} onPoint={onPoint} onVariable={onVariable} onZoom={onZoom} onRangePending={onRangePending} /></ChartHintContext.Provider>}
     </Box>
     {notes.length > 0 && <Box data-panel-notes className="dashboard-panel-padding" pb={12} style={{ display: "flex", flexDirection: "column", gap: 4, flexShrink: 0, position: "relative", zIndex: 1, paddingTop: 8, background: "var(--mantine-color-body)", borderBottomLeftRadius: "inherit", borderBottomRightRadius: "inherit" }}>
-      {notes.map(text => <Text key={text} data-panel-note fz="xs" c="dimmed" role="status" title={text === note ? result?.frame?.note : undefined} style={{ overflowWrap: "anywhere" }}>{text}</Text>)}
+      {notes.map(text => <Text key={text} data-panel-note fz="xs" c="dimmed" role="status" style={{ overflowWrap: "anywhere" }}>{text === note ? formatPanelNote(text) : text}</Text>)}
     </Box>}
     {refreshDescription && <span id={refreshDescriptionId} hidden>{refreshDescription}</span>}
     {fade&&<Box data-panel-scroll-fade aria-hidden="true" style={{position:"absolute",left:16,right:16,bottom:fade.bottom,height:16,pointerEvents:"none",zIndex:1,background:"linear-gradient(to bottom, transparent, var(--mantine-color-body))"}}/>}
   </Paper>;
 }
 
-function formatPanelNote(note?: string): string | undefined {
-  const split = note?.match(/^Split at (\S+)( · .+)$/);
+function formatPanelNote(note: string) {
+  const split = note.match(/^Split at (\S+)( · .+)$/);
   if (!split) return note;
   const at = new Date(split[1]);
   if (!Number.isFinite(at.getTime())) return note;
-  const stamp = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(at);
-  return `Split at ${stamp}${split[2]}`;
+  return <>Split at <Timestamp inherit value={split[1]} />{split[2]}</>;
 }
 
 function relativeTime(at: number, now: number): string {

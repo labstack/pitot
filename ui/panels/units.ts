@@ -156,22 +156,3 @@ export function formatBucket(lower: number | null, upper: number | null, unit?: 
   if ((lower === null || lower === 0) && upper !== null) return `<${bound(upper)}${suffix}`;
   return `${lower === null ? "−∞" : bound(lower)}–${upper === null ? "∞" : bound(upper)}${suffix}`;
 }
-
-/** ECharts otherwise abbreviates midnight to a bare day number. */
-export function formatTimeAxis(value: number): string {
-  const date = new Date(value);
-  return date.getHours() === 0 && date.getMinutes() === 0 && date.getSeconds() === 0
-    ? date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
-    : date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-}
-
-/** Compact table timestamps in the viewer's locale and local time zone. */
-export function formatTimestamp(value: number, now = new Date(), locale?: string): string {
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return "—";
-  const parts = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", ...(date.getFullYear() !== now.getFullYear() ? { year: "numeric" as const } : {}), hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(date);
-  // Retain locale field order, but remove verbose punctuation between date/time.
-  const dateParts = parts.filter(p => ["month", "day", "year"].includes(p.type)).map(p => p.value);
-  const timeParts = parts.filter(p => ["hour", "minute", "second"].includes(p.type)).map(p => p.value);
-  return `${dateParts.join(" ")} ${timeParts.join(":")}`;
-}

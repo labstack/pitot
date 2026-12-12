@@ -96,11 +96,11 @@ export function RuleForm({ rule, onClose, onSave }: { rule?: Rule; onClose(): vo
           <Text size="sm" fw={500}>Expression</Text>
           <Menu position="bottom-end">
             <Menu.Target><Button size="compact-xs" variant="subtle">Start from a template</Button></Menu.Target>
-            <Menu.Dropdown>{templates.map(t => <Menu.Item key={t.label} onClick={() => set({ expression: t.expression })}>{t.label}<Text size="xs" c="dimmed" ff="monospace">{t.expression}</Text></Menu.Item>)}</Menu.Dropdown>
+            <Menu.Dropdown>{templates.map(t => <Menu.Item key={t.label} onClick={() => set({ expression: t.expression })}>{t.label}<Text size="xs" c="dimmed"><code>{t.expression}</code></Text></Menu.Item>)}</Menu.Dropdown>
           </Menu>
         </Group>
-        <Textarea aria-label="Expression" required autosize minRows={2} ff="monospace" value={draft.expression} onChange={event => set({ expression: event.currentTarget.value })}
-          description="Use error_rate for served requests or call_error_rate for outbound calls. Both range from 0 to 1. For example, call_error_rate > 0.1 alerts on more than 10% failed calls, including on outbound-only services. Rules skip targets when a referenced value is missing. Latency is in milliseconds." />
+        <Textarea aria-label="Expression" required autosize minRows={2} classNames={{ input: "code-entry-input" }} value={draft.expression} onChange={event => set({ expression: event.currentTarget.value })}
+          description={<>Use <code>error_rate</code> for served requests or <code>call_error_rate</code> for outbound calls. Both range from 0 to 1. For example, <code>call_error_rate &gt; 0.1</code> alerts on more than 10% failed calls, including on outbound-only services. Rules skip targets when a referenced value is missing. Latency is in milliseconds.</>} />
         {mistake && <Text size="xs" c="warn" role="status">{mistake}</Text>}
       </Stack>
       <Group grow align="flex-start">
@@ -116,8 +116,8 @@ export function RuleForm({ rule, onClose, onSave }: { rule?: Rule; onClose(): vo
         {email.isError && <Text size="xs" c="warn" role="status">Email availability could not be checked.</Text>}
       </Stack>
       <TextInput label="Webhook URL" value={draft.webhook_url ?? ""} onChange={event => set({ webhook_url: event.currentTarget.value })} />
-      <Textarea label="Webhook headers" description="A JSON object, for example {&quot;Authorization&quot;: &quot;Bearer …&quot;}" autosize minRows={1} ff="monospace" value={draft.webhook_headers ?? ""} error={headers} onChange={event => set({ webhook_headers: event.currentTarget.value })} />
-      <Textarea label="Webhook body template" description="Go text/template; leave empty for the default payload." autosize minRows={1} ff="monospace" value={draft.webhook_template ?? ""} onChange={event => set({ webhook_template: event.currentTarget.value })} />
+      <Textarea label="Webhook headers" description="A JSON object, for example {&quot;Authorization&quot;: &quot;Bearer …&quot;}" autosize minRows={1} classNames={{ input: "code-entry-input" }} value={draft.webhook_headers ?? ""} error={headers} onChange={event => set({ webhook_headers: event.currentTarget.value })} />
+      <Textarea label="Webhook body template" description="Go text/template; leave empty for the default payload." autosize minRows={1} classNames={{ input: "code-entry-input" }} value={draft.webhook_template ?? ""} onChange={event => set({ webhook_template: event.currentTarget.value })} />
       <Group>
         <Switch label="Notify when resolved" checked={draft.notify_on_resolve} onChange={event => set({ notify_on_resolve: event.currentTarget.checked })} />
         <Switch label="Enabled" checked={draft.enabled} onChange={event => set({ enabled: event.currentTarget.checked })} />

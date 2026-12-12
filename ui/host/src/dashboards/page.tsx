@@ -3,6 +3,8 @@ import { LiveDataMeta } from "../live-data-meta";
 import { DataState, Notice, PageHeader } from "@labstack/ui";
 import { ActionIcon, Box, Button, Center, Group, Stack, Title, Tooltip } from "@mantine/core";
 import { Copy } from "@phosphor-icons/react";
+import { iconSize } from "../icons";
+import { Timestamp } from "../timestamp";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ALL, type DashboardSpec, type VarValue } from "../../../panels/types";
@@ -149,7 +151,7 @@ function Loaded({ id, version, spec, search, onSearch, onOpen, agentAvailable, o
   }, {modalOpen: historyOpen || helpOpen || Boolean(search.drill), fullscreenScope: search.view ? scope : undefined, enabled: preference.enabled});
   return <Box component="section" ref={region} aria-label="Dashboard" maw={1600} mx="auto" px={{ base: "md", sm: "xl" }} pt="lg" pb="xl">
     <Stack gap="sm" mb="md">
-        <PageHeader title={spec.name} description={spec.description || "Monitor your services and investigate changes."} meta={<LiveDataMeta time={time} updatedAt={data.updatedAt} />} actions={<Group gap="xs">{canManage && <Tooltip label="Duplicate dashboard"><ActionIcon variant="subtle" color="gray" aria-label="Duplicate dashboard" onClick={() => setDuplicating(true)}><Copy size={16} /></ActionIcon></Tooltip>}</Group>} />
+        <PageHeader title={spec.name} description={spec.description || "Monitor your services and investigate changes."} meta={<LiveDataMeta time={time} updatedAt={data.updatedAt} />} actions={<Group gap="xs">{canManage && <Tooltip label="Duplicate dashboard"><ActionIcon variant="subtle" color="gray" aria-label="Duplicate dashboard" onClick={() => setDuplicating(true)}><Copy size={iconSize.action} /></ActionIcon></Tooltip>}</Group>} />
       <Toolbar selecting={ranges.size > 0} time={time} refresh={refresh} compare={compare} editing={search.edit === "1"} fetching={data.fetching} updatedAt={data.updatedAt}
           onRange={(range) => { resetBrush(); onSearch({ ...search, range, from: undefined, to: undefined }); }}
           onAbsolute={(from, to) => { resetBrush(); onSearch({ ...search, range: undefined, from, to }); }}
@@ -165,7 +167,7 @@ function Loaded({ id, version, spec, search, onSearch, onOpen, agentAvailable, o
       {data.annotations?.truncated && <Notice tone="warning">Annotation history is limited.</Notice>}
     </Stack>
     {!loadError && data.skippedAt !== null && <Box data-refresh-skipped><Notice tone="info">
-      The server was busy, so the latest refresh was skipped. Marked panels show data from {new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" }).format(data.skippedAt)}.
+      The server was busy, so the latest refresh was skipped. Marked panels show data from <Timestamp inherit value={data.skippedAt} />.
     </Notice></Box>}
     {loadError && <Notice tone="danger" title={options.error ? "Variables could not be loaded" : "Panels could not be loaded"}>
       {loadError.message}

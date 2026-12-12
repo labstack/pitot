@@ -7,7 +7,7 @@ import { EChartCanvas } from "../echart-canvas";
 export function Metric({ label, value, color, hint, children }: { label: string; value: ReactNode; color?: string; hint?: string; children?: ReactNode }) {
   return <Paper withBorder radius="md" p="xs" bg="var(--mantine-color-default)" miw={0} h="100%"
     style={{ display: "flex", flexDirection: "column", minHeight: 0, "--mantine-h1-font-size": "var(--mantine-font-size-xl)" }}>
-    <Stat surface="plain" label={label} value={<Text span inherit ff={typeof value === "string" ? "monospace" : undefined} c={color}>{value}</Text>} comparison={hint} />
+    <Stat surface="plain" label={label} value={<Text span inherit c={color}>{value}</Text>} comparison={hint} />
     {children && <Box mt={2} style={{ display: "flex", flexDirection: "column", flex: "1 1 auto", minHeight: 0 }}>{children}</Box>}
   </Paper>;
 }

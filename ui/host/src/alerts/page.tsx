@@ -3,9 +3,10 @@ import { LiveDataMeta } from "../live-data-meta";
 import { ConfirmDialog, DataState, Notice, PageHeader, StatusBadge } from "@labstack/ui";
 import { ActionIcon, Button, Group, Menu, Modal, Stack, Switch, Table, Text, Title } from "@mantine/core";
 import { DotsThree, Plus } from "@phosphor-icons/react";
+import { iconSize } from "../icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { exactTimestamp } from "../../../format";
+import { Timestamp } from "../timestamp";
 import { useViewer } from "../auth";
 import { useOpener } from "../opener";
 import { alertsKey, createRule, deleteRule, listAlerts, listRules, replaceRule, rulesKey, testRule, type Rule, type RuleDraft, type RuleTest } from "./api";
@@ -13,7 +14,6 @@ import { RuleForm } from "./rule-form";
 import { formatValue, variables } from "./values";
 
 const stateTone: Record<string, "danger" | "warning" | "neutral"> = { firing: "danger", pending: "warning", resolved: "neutral" } as const;
-const when = (value?: string) => value ? exactTimestamp(value) : "—";
 
 /** The rollup variables a rule reads, as the PitotQL source and measure that chart them. */
 const charts: Record<string, string> = { error_rate: "spans | error_rate()", p95: "spans | p95(duration)", throughput: "spans | count()", log_count: "logs | count()" };
@@ -86,7 +86,7 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
   const history = [...(alerts.data ?? [])].sort((a, b) => (b.fired_at ?? b.created_at).localeCompare(a.fired_at ?? a.created_at));
 
   return <Stack gap="lg" px={{base:"md",sm:"xl"}} pt="lg" pb="xl" maw={1600} mx="auto" data-alerts>
-    <PageHeader title="Alerts" description="Evaluate service rules and deliver notifications when they fire." meta={<LiveDataMeta updatedAt={alerts.dataUpdatedAt} />} actions={canManage && <Button ref={newRule} leftSection={<Plus size={16} />} onClick={event => { opener.remember(event.currentTarget); setEditing({}); }}>New rule</Button>} />
+    <PageHeader title="Alerts" description="Evaluate service rules and deliver notifications when they fire." meta={<LiveDataMeta updatedAt={alerts.dataUpdatedAt} />} actions={canManage && <Button ref={newRule} leftSection={<Plus />} onClick={event => { opener.remember(event.currentTarget); setEditing({}); }}>New rule</Button>} />
 
     <Stack gap="xs">
       <Title order={2}>Rules</Title>
@@ -107,9 +107,9 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
                 {exploreQuery && <Button size="compact-xs" variant="subtle" px={0} onClick={() => onExplore(exploreQuery)}>Open in Explore</Button>}</Table.Td>
               <Table.Td>{!rule.enabled ? <StatusBadge tone="neutral">Disabled</StatusBadge> : !alerts.isSuccess ? <StatusBadge tone="neutral">Unknown</StatusBadge>
                 : now.length > 0 ? <Group gap={4}>{now.map(a => <StatusBadge key={a.id} tone={stateTone[a.state] ?? "neutral"}>{a.state.charAt(0).toUpperCase() + a.state.slice(1)} · {a.namespace && `${a.namespace}/`}{a.service}</StatusBadge>)}</Group> : <StatusBadge tone="success">Ok</StatusBadge>}</Table.Td>
-              <Table.Td><Text size="sm" ff="monospace">{alerts.isSuccess ? when(lastFired(rule)) : "—"}</Text></Table.Td>
+              <Table.Td><Timestamp size="sm" cell value={alerts.isSuccess ? lastFired(rule) : undefined} /></Table.Td>
               <Table.Td><Switch aria-label={`Enable ${rule.name}`} checked={rule.enabled} disabled={!canManage || toggle.isPending} onChange={() => toggle.mutate(rule)} /></Table.Td>
-              <Table.Td>{canManage && <Menu position="bottom-end"><Menu.Target><ActionIcon ref={node => { if (node) menus.current.set(rule.id, node); else menus.current.delete(rule.id); }} variant="subtle" color="gray" aria-label={`${rule.name} actions`}><DotsThree size={18} /></ActionIcon></Menu.Target>
+              <Table.Td>{canManage && <Menu position="bottom-end"><Menu.Target><ActionIcon ref={node => { if (node) menus.current.set(rule.id, node); else menus.current.delete(rule.id); }} variant="subtle" color="gray" aria-label={`${rule.name} actions`}><DotsThree size={iconSize.action} /></ActionIcon></Menu.Target>
                 <Menu.Dropdown>
                   <Menu.Item onClick={() => { openFrom(rule); setEditing({ rule }); }}>Edit</Menu.Item>
                   <Menu.Item onClick={() => { openFrom(rule); runTest(rule); }}>Test against current data</Menu.Item>
@@ -133,16 +133,16 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
             <Table.Td><Text size="sm">{a.namespace || "—"}</Text></Table.Td>
             <Table.Td><Text size="sm">{a.service}</Text></Table.Td>
             <Table.Td ta="right"><Text size="sm" ff="monospace">{a.value === undefined ? "—" : formatValue(variables(byId.get(a.rule_id)?.expression ?? "")[0], a.value)}</Text></Table.Td>
-            <Table.Td><Text size="sm" ff="monospace">{when(a.fired_at)}</Text></Table.Td>
-            <Table.Td><Text size="sm" ff="monospace">{when(a.resolved_at)}</Text></Table.Td>
-            <Table.Td><Text size="xs" c="dimmed">{a.last_delivery_status ? `${a.last_delivery_status} · ${when(a.last_delivery_at)}` : "—"}</Text></Table.Td>
+            <Table.Td><Timestamp size="sm" cell value={a.fired_at} /></Table.Td>
+            <Table.Td><Timestamp size="sm" cell value={a.resolved_at} /></Table.Td>
+            <Table.Td><Text size="xs" c="dimmed">{a.last_delivery_status ? <>{a.last_delivery_status} · <Timestamp inherit cell value={a.last_delivery_at} /></> : "—"}</Text></Table.Td>
           </Table.Tr>)}</Table.Tbody>
         </Table></Table.ScrollContainer>}
     </Stack>
 
     {editing && <RuleForm rule={editing.rule} onClose={closeForm} onSave={save} />}
     {deleting && <ConfirmDialog opened onClose={closeDelete} title={`Delete ${deleting.name}?`} confirmLabel="Delete rule" tone="danger" pending={remove.isPending ? "confirm" : null} error={remove.error?.message} onConfirm={() => remove.mutate(deleting)}>
-      The rule <Text span ff="monospace">{deleting.name}</Text> and its alert history are removed. This cannot be undone.
+      The rule {deleting.name} and its alert history are removed. This cannot be undone.
     </ConfirmDialog>}
     {tested && <Modal opened onClose={closeTest} closeButtonProps={{ "aria-label": "Close test" }} title={`Test · ${tested.rule.name}`}>
       {tested.error ? <Notice tone="danger">{tested.error}</Notice>
@@ -156,7 +156,7 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
               : <StatusBadge tone={r.triggered ? "danger" : "success"}>{r.triggered ? "Would fire" : "Quiet"}</StatusBadge>}
           </Group>
           {r.no_data ? <Text size="xs" c="dimmed">This target is missing span data required by the rule.</Text>
-            : <Text size="xs" c="dimmed" ff="monospace">{variables(tested.rule.expression).filter(name => typeof r.env?.[name] === "number").map(name => `${name} ${formatValue(name, r.env![name] as number)}`).join(" · ")}</Text>}
+            : <Text size="xs" c="dimmed">{variables(tested.rule.expression).filter(name => typeof r.env?.[name] === "number").map(name => `${name} ${formatValue(name, r.env![name] as number)}`).join(" · ")}</Text>}
         </Stack>)}</Stack>}
     </Modal>}
   </Stack>;

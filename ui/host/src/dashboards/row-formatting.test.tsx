@@ -1,3 +1,4 @@
+import { formatTimestamp } from "../../../format";
 import { MantineProvider, defaultCssVariablesResolver, DEFAULT_THEME, mergeMantineTheme } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -109,7 +110,7 @@ it.each([false,true])("pattern severity, chips, service, count and area trend in
  expect([...host.querySelectorAll("tbody tr")].map(r=>r.querySelector("td")?.textContent)).toEqual(["Error","Warn","Info"]);
  expect(host.querySelectorAll("[data-template-chip]")).toHaveLength(4);
  expect(host.querySelectorAll("[data-pattern-area]")).toHaveLength(3);
- expect(host.querySelector('svg[aria-label="Pattern count trend"] title')?.textContent).toBe("1970-01-01T00:00:00.000Z: 1");
+ expect(host.querySelector('svg[aria-label="Pattern count trend"] title')?.textContent).toBe(`${formatTimestamp(0)}: 1`);
 });
 
 it.each([false,true])("formatted status badges use readable text and soft backgrounds, dark=%s",async dark=>{

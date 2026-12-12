@@ -1,3 +1,4 @@
+import { formatTimestamp, formatTimestampRange } from "../../../format";
 import { LabelLayout } from "echarts/features";
 import { adaptValueAxis } from "../../../panels/units";
 import { BarChart, CustomChart, HeatmapChart, LineChart, ScatterChart } from "echarts/charts";
@@ -76,7 +77,7 @@ export function EChartCanvas({ option, optionForSize, height, label, onClick, on
     const numeric = custom ? value[2] : value.at(-1);
     const formatted = typeof numeric === "number" ? series?.tooltip?.valueFormatter?.(numeric) ?? formatValue(series?.keyboard_unit, numeric) : String(numeric ?? "No value");
     const scatter = series?.type === "scatter" ? `x: ${formatValue(series.keyboard_x_unit, Number(value[0]))} · y: ` : "";
-    return [point.event.seriesName ?? "Series", category, at ? new Date(at.from).toISOString() + (at.to !== at.from ? ` – ${new Date(at.to).toISOString()}` : "") : undefined, scatter + formatted].filter(Boolean).join(" · ");
+    return [point.event.seriesName ?? "Series", category, at ? (at.to === at.from ? formatTimestamp(at.from) : formatTimestampRange(at.from, at.to)) : undefined, scatter + formatted].filter(Boolean).join(" · ");
   };
   const selected = useRef<Record<string, boolean>>({});
   const click = useRef(onClick);
@@ -204,7 +205,7 @@ export function EChartCanvas({ option, optionForSize, height, label, onClick, on
 
   const canvas = <div ref={ref} role="img" aria-label={description} aria-hidden={keyboard ? true : undefined} style={{ height: keyboard ? "100%" : height, position: keyboard ? "absolute" : undefined, inset: keyboard ? 0 : undefined, zIndex: keyboard ? 0 : undefined, flex: "1 1 auto", minHeight: 0, width: "100%", minWidth: 0, cursor: onClick ? "pointer" : undefined }} />;
   const series = seriesOf(option);
-  const overview = label + ": " + series.length + " series" + (keyboard?.bounds ? "; " + new Date(keyboard.bounds.from).toISOString() + " – " + new Date(keyboard.bounds.to).toISOString() : "");
+  const overview = label + ": " + series.length + " series" + (keyboard?.bounds ? "; " + formatTimestampRange(keyboard.bounds.from, keyboard.bounds.to) : "");
   return keyboard ? <ChartKeyboard height={height} rangeReset={rangeReset} onRangeChange={previewRange} onRangeBarHeight={reserveRangeBar} points={points} label={overview} summary={summary} onClick={onClick} canSelect={keyboard.canSelect} onHighlight={highlight} onZoom={onZoom} bounds={keyboard.bounds} pointWindow={pointWindow}
     onRangePending={keyboard.onRangePending} onActiveChange={next => {
       activeRef.current = next; setActive(next); if (next) setDisplayed(displayedRef.current);
