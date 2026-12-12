@@ -9,7 +9,8 @@ import { displayLabel } from "../../../../panels/labels";
 import { logConstants, rowModel } from "../../../../panels/rows";
 import type { Selection, Cell, Column, Panel, PanelResult, Unit } from "../../../../panels/types";
 import { statusFor } from "../../../../panels/thresholds";
-import { formatLabel, formatTimestamp, formatValue } from "../../../../panels/units";
+import { Timestamp } from "../../timestamp";
+import { formatLabel, formatValue } from "../../../../panels/units";
 
 import { Sparkline } from "./stat";
 import { columnDisplay, type ColumnFormat } from "../../../../panels/column-formats";
@@ -84,10 +85,10 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
         const status = index === firstMeasure ? statusFor(value, panel.thresholds, panel.better ?? result.better) : null;
         return <Box style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
           <Text fz="xs" ff="monospace" style={{color:status === "warn" || status === "bad" ? statusInk(status,dark) : undefined}}>{formatValue(unit, value)}</Text>
-          {index === firstMeasure && maxima[index] > 0 && <Box w={56} h={6} bg="var(--mantine-color-default-border)" style={{ borderRadius: 3, overflow: "hidden", flex: "none" }}><Box h="100%" w={`${(value / maxima[index]) * 100}%`} bg={seriesSlot(0, dark)} /></Box>}
+          {index === firstMeasure && maxima[index] > 0 && <Box w={56} h={6} bg="var(--labstack-border-soft)" style={{ borderRadius: 3, overflow: "hidden", flex: "none" }}><Box h="100%" w={`${(value / maxima[index]) * 100}%`} bg={seriesSlot(0, dark)} /></Box>}
         </Box>;
       }
-      if (column.type === "time" && typeof value === "number") return <Text fz="xs" ff="monospace" style={{ whiteSpace: "nowrap" }} title={new Date(value).toISOString()}>{formatTimestamp(value)}</Text>;
+      if (column.type === "time" && typeof value === "number") return <Timestamp value={value} cell fz="xs" style={{ whiteSpace: "nowrap" }} />;
       const text = value === null ? "—" : String(value);
       if (column.name === "trace_id") return <TraceIdCopy value={text}><Text fz="xs" ff="monospace" title={text} data-trace-id={text}>{(text.length > 16 ? `${text.slice(0,16)}…` : text)}</Text></TraceIdCopy>;
       return <Text fz="xs" className="dashboard-dimension-nowrap" style={panel.viz === "traces" ? { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } : undefined} title={text} ff={column.type === "json" || /(_id|^id)$/.test(column.name) ? "monospace" : undefined}>{text}</Text>;
@@ -133,7 +134,7 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
           {group.headers.map((header) => {
             const measure = frame.columns.find(c=>c.name===header.column.id)?.type === "number";
             const sorted = header.column.getIsSorted();
-            return <SortHeader key={header.id} sorted={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : false} onSort={() => header.column.toggleSorting()} align={measure ? "end" : "start"} fz="xs" c="dimmed" ff="monospace" fw={500} title={String(header.column.columnDef.header)}>
+            return <SortHeader key={header.id} sorted={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : false} onSort={() => header.column.toggleSorting()} align={measure ? "end" : "start"} fz="xs" title={String(header.column.columnDef.header)}>
               <table.FlexRender header={header} />
             </SortHeader>;
           })}
@@ -142,7 +143,7 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
       <Table.Tbody>
         {table.getRowModel().rows.slice(0, shown).map((row) => <Fragment key={row.id}><Table.Tr data-selected={selected === row.index || expanded.has(row.index) || undefined} data-row-expanded={expanded.has(row.index)} tabIndex={rowInteractive(row.index) || canExpand ? 0 : undefined} style={{ cursor: rowInteractive(row.index) || canExpand ? "pointer" : undefined }}
           onClick={event => { if ((event.target as Element).closest("a,button")) return; if(canExpand && (panel.viz === "logs" || !rowInteractive(row.index))) toggle(row.index); else activate(row.index, row.original); }}
-          onKeyDown={event => { if ((!rowInteractive(row.index)&&!canExpand) || (event.target as Element).closest("a,button")) return; if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if(canExpand && (panel.viz === "logs" || !rowInteractive(row.index))) toggle(row.index); else activate(row.index, row.original); } }}>
+          onKeyDown={event => { if ((!rowInteractive(row.index)&&!canExpand) || (event.target as Element).closest("a,button,time")) return; if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if(canExpand && (panel.viz === "logs" || !rowInteractive(row.index))) toggle(row.index); else activate(row.index, row.original); } }}>
           {row.getAllCells().map(cell => {
             const column=frame.columns.find(c=>c.name===cell.column.id)!;
             const content = expandable(column) ? <div data-row-text style={{display:expanded.has(row.index)?"block":"-webkit-box",WebkitLineClamp:expanded.has(row.index)?undefined:2,WebkitBoxOrient:"vertical",maxHeight:expanded.has(row.index)?undefined:36,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"normal",overflowWrap:"anywhere",lineHeight:"18px"}}><table.FlexRender cell={cell}/></div> : <table.FlexRender cell={cell}/>;
@@ -175,7 +176,7 @@ function FormattedCell({ format, value, max, panel, better, trend, traceHref, tr
     case "unit": return <Text fz="xs" ff="monospace">{display.text}</Text>;
     case "bar": return <Box style={{display:"flex",alignItems:"center",justifyContent:"flex-end",gap:8}}>
       <Text fz="xs" ff="monospace" style={{whiteSpace:"nowrap"}}>{typeof value==="number" ? formatLabel(format.unit,value) : display.text}</Text>
-      <Box w={64} h={6} bg="var(--mantine-color-default-border)" style={{borderRadius:3,overflow:"hidden",flex:"none"}}><Box h={6} w={`${(display.fraction ?? 0) * 100}%`} bg={seriesSlot(0, dark)} /></Box>
+      <Box w={64} h={6} bg="var(--labstack-border-soft)" style={{borderRadius:3,overflow:"hidden",flex:"none"}}><Box h={6} w={`${(display.fraction ?? 0) * 100}%`} bg={seriesSlot(0, dark)} /></Box>
     </Box>;
     case "status": {
       const bad = display.status === "bad" || display.text === "bad" || display.text === "unhealthy" || display.text.includes("ERROR");

@@ -2,6 +2,7 @@ import { DataState, Notice, PageHeader, defaultContentWidths } from "@labstack/u
 import type { Message } from "@ag-ui/client";
 import { ActionIcon, Box, Button, Container, Group, Paper, Stack, Table, Text, Textarea, Title, Tooltip, Typography, UnstyledButton } from "@mantine/core";
 import { PaperPlaneTilt, Stop, CaretDown, CaretRight, ArrowDown } from "@phosphor-icons/react";
+import { iconSize } from "./icons";
 import { lazy, Suspense, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -9,16 +10,16 @@ import { toolFailureLabel, usePitotApp, useDashboardReceipts } from "./app-conte
 import { useTurnAnchor } from "./chat-scroll";
 import { BrandMark } from "./brand";
 import { CopyIconButton } from "./copy-icon-button";
-import { exactTimestamp, plural } from "../../format";
+import { plural } from "../../format";
+import { Timestamp } from "./timestamp";
 import { mcpAppContent, type MCPAppContent } from "./mcp-app-content";
 import { fragmentTitle } from "../../panels/fragment";
 import { interruptedResult } from "./dashboard-receipt";
 import { jsonObject, mutationNames, object } from "./dashboard-tool-result";
 import { DashboardReceiptView } from "./dashboard-receipt-view";
+import { isNumericMarkdownCell } from "./markdown-cell";
 
 const MCPAppFrame = lazy(() => import("./mcp-app-frame"));
-const numericCell = /^[-+−]?\d[\d,.]*(?:%|\s?(?:ms|s|K|M))?$/;
-const clockTime = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 const isPreset = (content: MCPAppContent) => content.tool_result.view.kind === "preset";
 type AppView = { content: MCPAppContent; expanded: boolean };
@@ -109,7 +110,7 @@ function ToolFailures({failures}:{failures:ToolFailure[]}) {
     {failures.some(f => f.readOnly) && <Text size="sm" c="dimmed">Not saved: Explain is read-only</Text>}
     {groups.map(({key,items,label}) => items.length > 0 && <Box key={key}>
       <UnstyledButton className="chat-app-toggle" aria-expanded={expanded[key]} onClick={()=>setExpanded(v=>({...v,[key]:!v[key]}))} style={{color:"var(--mantine-color-dimmed)"}}>
-        <span className="chat-app-chevron" aria-hidden="true">{expanded[key]?<CaretDown size={16}/>:<CaretRight size={16}/>}</span><span className="chat-app-summary">{label}</span>
+        <span className="chat-app-chevron" aria-hidden="true">{expanded[key]?<CaretDown/>:<CaretRight/>}</span><span className="chat-app-summary">{label}</span>
       </UnstyledButton>
       {expanded[key] && <Stack gap="xs" pl="md">{items.flatMap((failure,i)=>(failure.details.length ? failure.details : [`${failure.name}: ${failure.message}`]).map((text,j)=><Text key={`${i}-${j}`} size="sm" c="dimmed" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{text}</Text>))}</Stack>}
     </Box>)}
@@ -129,7 +130,7 @@ function ChatAppView({ view }: { view: AppView }) {
     ? Array.from(counts,([status,count])=>`${count} ${status}`).join(" · ")
     : counts.size ? [...counts.keys()].join(", ") : plural(rows, "row");
   return <Paper data-chat-app data-chat-anchor withBorder radius="md" style={{ overflow: "hidden" }}>
-    <UnstyledButton className="chat-app-toggle" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><span className="chat-app-chevron" aria-hidden="true">{expanded ? <CaretDown size={16} /> : <CaretRight size={16} />}</span><span className="chat-app-summary">{[title, viz, status].filter(Boolean).join(" · ")}</span></UnstyledButton>
+    <UnstyledButton className="chat-app-toggle" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><span className="chat-app-chevron" aria-hidden="true">{expanded ? <CaretDown /> : <CaretRight />}</span><span className="chat-app-summary">{[title, viz, status].filter(Boolean).join(" · ")}</span></UnstyledButton>
     {expanded && <Suspense fallback={<DataState state="loading" loadingLabel="Preparing view…" />}><MCPAppFrame content={view.content} /></Suspense>}
   </Paper>;
 }
@@ -146,7 +147,7 @@ export function ChatPage() {
   const receipts = useDashboardReceipts(messages);
   const lastSent = messages.filter((message) => message.role === "user").at(-1)?.id;
   const { scrollRef, contentRef, turnRef, showJump, jumpToLatest } = useTurnAnchor<HTMLDivElement, HTMLDivElement>(lastSent);
-  if (!agentAvailable) return <Container size="sm" py={96}><Paper withBorder radius="md" p={{ base: "xl", sm: 40 }}><Stack gap="md"><Text fw={700} size="xs" tt="uppercase" lts="0.12em">Optional capability</Text><PageHeader title="Chat" description="Chat is not configured" /><Text c="dimmed">Add an AI provider key to enable chat. Telemetry ingest, dashboards, traces, logs, and metrics remain available without it.</Text><Button component="a" href="/dashboards" variant="light" mt="sm">Open dashboards</Button></Stack></Paper></Container>;
+  if (!agentAvailable) return <Container size="sm" py={96}><Paper withBorder radius="md" p={{ base: "xl", sm: 40 }}><Stack gap="md"><Text c="dimmed" fw={500} size="xs">Optional capability</Text><PageHeader title="Chat" description="Chat is not configured" /><Text c="dimmed">Add an AI provider key to enable chat. Telemetry ingest, dashboards, traces, logs, and metrics remain available without it.</Text><Button component="a" href="/dashboards" variant="light" mt="sm">Open dashboards</Button></Stack></Paper></Container>;
   const appViews = chatAppViews(messages);
   const failures = toolFailures(messages);
   const visibleMessages = messages.filter((message) => {
@@ -208,7 +209,7 @@ export function ChatPage() {
           </>}
         </Container>
       </Box>
-      {showJump && <Tooltip label="Jump to latest"><ActionIcon className="chat-jump" variant="default" size={36} aria-label="Jump to latest" onClick={jumpToLatest}><ArrowDown size={18} aria-hidden="true" /></ActionIcon></Tooltip>}
+      {showJump && <Tooltip label="Jump to latest"><ActionIcon className="chat-jump" variant="default" size={36} aria-label="Jump to latest" onClick={jumpToLatest}><ArrowDown size={iconSize.action} aria-hidden="true" /></ActionIcon></Tooltip>}
     </Box>
     {!threadMissing && <Composer />}
   </Box>;
@@ -234,8 +235,8 @@ function Composer() {
         <Group align="flex-end" gap="xs" wrap="nowrap">
           <Textarea ref={inputRef} aria-label="Message Pitot" value={input} onChange={(event) => setInput(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} placeholder={running ? "Pitot is working…" : "Ask about health, errors, or latency…"} disabled={!ready} autosize minRows={1} maxRows={8} variant="unstyled" flex={1} />
           {running
-            ? <Tooltip label="Stop"><ActionIcon type="button" variant="default" size={40} aria-label="Stop" onClick={stop}><Stop size={16} weight="fill" /></ActionIcon></Tooltip>
-            : <ActionIcon type="submit" variant="filled" size={40} disabled={!input.trim() || !ready} aria-label="Send message"><PaperPlaneTilt size={16} weight="fill" /></ActionIcon>}
+            ? <Tooltip label="Stop"><ActionIcon type="button" variant="default" size={40} aria-label="Stop" onClick={stop}><Stop size={iconSize.action} /></ActionIcon></Tooltip>
+            : <ActionIcon type="submit" variant="filled" size={40} disabled={!input.trim() || !ready} aria-label="Send message"><PaperPlaneTilt size={iconSize.action} /></ActionIcon>}
         </Group>
       </Paper>
       <Text c="dimmed" size="xs" ta="center" mt={6}>Enter to send, Shift+Enter for a new line</Text>
@@ -266,13 +267,12 @@ function ChatMessage({ message, time, appView }: { message: Message; time?: numb
   const content = typeof message.content === "string" ? message.content : JSON.stringify(message.content);
   if (!content && message.role === "assistant") return null;
   const user = message.role === "user";
-  const stamp = time ? clockTime.format(new Date(time)) : "";
   return <Box className="chat-message" data-chat-anchor data-role={user ? "user" : "assistant"}>
     {user
       ? <Paper radius="md" px="md" py="sm" bg="var(--labstack-inset)" maw="70%" ml="auto" w="fit-content"><Text style={{ whiteSpace: "pre-wrap" }}>{content}</Text></Paper>
       : <Typography className="chat-markdown"><Markdown remarkPlugins={[remarkGfm, answerStructure]} components={markdownComponents}>{content}</Markdown></Typography>}
-    {(stamp || !user) && <Group className="chat-message-meta" gap={6} justify={user ? "flex-end" : "flex-start"} mt={4} h={24}>
-      {stamp && time && <Text c="dimmed" size="xs" title={exactTimestamp(time)}>{stamp}</Text>}
+    {(time !== undefined || !user) && <Group className="chat-message-meta" gap={6} justify={user ? "flex-end" : "flex-start"} mt={4} h={24}>
+      {time !== undefined && <Timestamp c="dimmed" size="xs" value={time} />}
       {!user && <CopyIconButton value={content} label="Copy message" />}
     </Group>}
   </Box>;
@@ -289,7 +289,7 @@ function answerStructure() {
         const text = (cell: MarkdownNode): string => cell.value ?? cell.children?.map(text).join("") ?? "";
         const rows = node.children.slice(1);
         node.align = (node.children[0]?.children ?? []).map((_, index) =>
-          rows.length && rows.every(row => numericCell.test(text(row.children?.[index] ?? {type: "text"}).trim())) ? "right" : node.align?.[index] ?? null);
+          rows.length && rows.every(row => isNumericMarkdownCell(text(row.children?.[index] ?? {type: "text"}))) ? "right" : node.align?.[index] ?? null);
       }
       if (node.type === "heading" && node.depth !== undefined) {
         const depth = node.depth;
@@ -312,7 +312,10 @@ const markdownComponents: Components = {
   tbody: ({ children }) => <Table.Tbody>{children}</Table.Tbody>,
   tr: ({ children }) => <Table.Tr>{children}</Table.Tr>,
   th: ({ children, style }) => <Table.Th style={style}>{children}</Table.Th>,
-  td: ({ children, style }) => <Table.Td style={style} ta={typeof children === "string" && numericCell.test(children.trim()) ? "right" : undefined} ff={typeof children === "string" && /^[-+−]?\d/.test(children.trim()) ? "monospace" : undefined}>{children}</Table.Td>,
+  td: ({ children, style }) => {
+    const numeric = isNumericMarkdownCell(children);
+    return <Table.Td style={style} ta={numeric ? "right" : undefined} ff={numeric ? "monospace" : undefined}>{children}</Table.Td>;
+  },
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
 };

@@ -1,3 +1,4 @@
+import { exactTimestamp, formatTimestampRange } from "../../../format";
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -71,9 +72,9 @@ it("retains point and range identities through a refresh and resize between pres
   await act(async()=>resize([],{} as ResizeObserver));
   const shifted={...option,series:[{...option.series[0],data:[[0,0],...option.series[0].data]}]};
   await view.draw(shifted,{from:500,to:6000});
-  expect(view.surface().querySelector('[aria-live]')?.textContent).toContain("00:00:02.000Z");
+  expect(view.surface().querySelector('[aria-live]')?.textContent).toContain(`${exactTimestamp(2000)} – ${exactTimestamp(3000)}`);
   await key(plot,"ArrowRight",{shiftKey:true});
-  expect(view.surface().querySelector<HTMLElement>('[data-chart-range-label]')?.title).toBe("1970-01-01T00:00:01.000Z – 1970-01-01T00:00:04.000Z");
+  expect(view.surface().querySelector<HTMLElement>('[data-chart-range-label]')?.title).toBe(exactTimestamp(1000) + " – " + exactTimestamp(4000));
 });
 it("matches a timestamp when changing series with gaps",async()=>{
   const view=await mount({...option,series:[...option.series,{name:"cart",type:"line",interactive:true,data:[[1000,8],[3000,9]]}]}),plot=await view.focus();
@@ -142,13 +143,14 @@ it("clears the keyboard preview when a mouse brush commits through the same zoom
   await act(async()=>end({areas:[{coordRange:[1000,4000]}]}));
   expect(view.zoom).toHaveBeenCalledExactlyOnceWith(1000,4000);expect(view.el.textContent).not.toContain('Zoom to range');
 });
-it.each([['2026-10-08','18:46:00 – 18:48:30 UTC · 2 m 30 s'],['2026-10-07','2026-10-07 18:46:00 – 18:48:30 UTC · 2 m 30 s']])("shows a compact range label with full ISO in its title for %s",async(date,label)=>{
+it.each(['2026-10-08', '2026-10-07'])("shows a compact range label with exact UTC in its title for %s",async(date)=>{
   vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-08T20:00:00Z'));
   const from=Date.parse(date+'T18:46:00Z'),next={...option,series:[{...option.series[0],data:[[from,1],[from+30000,2],[from+150000,3],[from+180000,4]]}]};
   const view=await mount(next);await view.draw(next,{from,to:from+210000});const plot=await view.focus();await key(plot,'ArrowRight',{shiftKey:true});
   expect(view.el.querySelectorAll('input')).toHaveLength(0);
   const range=view.el.querySelector<HTMLElement>('[data-chart-range-label]')!;
-  expect(range?.textContent).toBe(label);expect(range.title).toBe(new Date(from).toISOString()+' – '+new Date(from+150000).toISOString());
+  expect(range?.textContent).toBe(formatTimestampRange(from, from + 150000) + ' · 2 m 30 s');
+  expect(range.title).toBe(exactTimestamp(from) + ' – ' + exactTimestamp(from + 150000));
   expect(view.el.textContent).not.toContain('Paused while selecting');
   expect([...view.el.querySelectorAll('button')].map(b=>b.textContent)).toEqual(['Zoom to range','Cancel']);
 });
@@ -166,7 +168,7 @@ it("replaces the subtitle interaction hint without covering the legend and uses 
   expect(document.getElementById(plot.getAttribute('aria-describedby')!)?.textContent).toBe('←→ points · ↑↓ series · Enter drill · Shift+←→ range');
   expect(plot.querySelector('[data-chart-hint]')).toBeNull();expect(plot.querySelector('[data-chart-readout]')).toBeNull();
   await key(plot,'ArrowRight');expect(chart.dispatchAction).toHaveBeenCalledWith({type:'showTip',seriesIndex:0,dataIndex:1});
-  expect(plot.querySelector('[aria-live]')?.textContent).toContain('1970-01-01T00:00:02.000Z');
+  expect(plot.querySelector('[aria-live]')?.textContent).toContain(`${exactTimestamp(2000)} – ${exactTimestamp(3000)}`);
   await act(async()=>plot.blur());expect(subtitle.textContent).toContain('click for exemplar traces');expect(el.querySelector('[data-chart-hint]')).toBeNull();
 });
 it("reserves the measured range bar height below axis labels only while pending, including wrapping and resize",async()=>{
@@ -233,7 +235,7 @@ it("keeps the selected identity and range across a temporarily missing bucket",a
 it("announces only navigation keys and stays silent on focus, refresh and recompute",async()=>{
   const view=await mount();const live=()=>view.el.querySelector('[aria-live]')!.textContent;
   const plot=await view.focus();expect(live()).toBe("");
-  await key(plot,"End");const spoken=live();expect(spoken).toContain("00:00:04.000Z");
+  await key(plot,"End");const spoken=live();expect(spoken).toContain(`${exactTimestamp(4000)} – ${exactTimestamp(5000)}`);
   await view.draw({...option,series:[{...option.series[0],data:[[1000,11],[2000,22],[3000,33],[4000,44]]}]},{from:0,to:6000});
   expect(live()).toBe(spoken);
   await key(plot,"ArrowLeft");expect(live()).toContain("33");expect(live()).not.toBe(spoken);
@@ -262,7 +264,7 @@ it("cancels a range when focus leaves the plot and resumes refresh, but retains 
   await act(async()=>cancel.focus()); await act(async()=>plot.focus());
   expect(view.el.querySelector('[data-chart-range-label]')).not.toBeNull();
   await key(plot,"ArrowRight",{shiftKey:true});
-  expect(view.el.querySelector<HTMLElement>('[data-chart-range-label]')!.title).toContain('00:00:04.000Z');
+  expect(view.el.querySelector<HTMLElement>('[data-chart-range-label]')!.title).toContain(exactTimestamp(4000));
   const outside=document.createElement("button");document.body.append(outside);
   await act(async()=>outside.focus());expect(view.el.querySelector('[data-chart-range-label]')).toBeNull();
   expect(view.pending).toHaveBeenLastCalledWith(false);

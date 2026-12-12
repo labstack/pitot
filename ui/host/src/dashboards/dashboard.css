@@ -46,6 +46,11 @@
   opacity: 0.55;
 }
 
+/* Remove when Canon ships the shared code font rule. */
+code { font-family: var(--mantine-font-family-monospace); }
+.code-entry-input { font-family: var(--mantine-font-family-monospace); }
+.stat-unit { font-size: 0.6em; }
+
 .panel-markdown {
   font-size: 14px;
   line-height: 1.55;
@@ -57,8 +62,12 @@
 }
 
 .panel-markdown code {
-  font-family: var(--mantine-font-family-monospace);
   font-size: 12px;
+}
+
+.panel-markdown td[align="right"] { text-align: right; }
+.panel-markdown td[data-numeric] {
+  font-family: var(--mantine-font-family-monospace);
 }
 
 /* Route and viewport changes must settle before the next paint. Editing keeps
@@ -97,7 +106,7 @@
     align-items: center;
     gap: 2px 10px;
     padding: 8px 4px;
-    border-bottom: 1px solid var(--mantine-color-default-border);
+    border-bottom: 1px solid var(--labstack-border-soft);
   }
 
   .dashboard-table-box .dashboard-table tbody td {

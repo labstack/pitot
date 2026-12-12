@@ -31,5 +31,5 @@ export function RowText({ text, template = false, highlight = "" }: { text: stri
     cursor = match.index+match[0].length;
   }
   parts.push(...decorate(cursor,text.length));
-  return <span title={text} style={{fontFamily:template ? fonts.display : undefined,color:chart[dark ? "dark" : "light"].text,fontSize:"var(--mantine-font-size-xs)"}}>{parts}</span>;
+  return <span title={text} style={{fontFamily:template ? fonts.mono : undefined,color:chart[dark ? "dark" : "light"].text,fontSize:"var(--mantine-font-size-xs)"}}>{parts}</span>;
 }

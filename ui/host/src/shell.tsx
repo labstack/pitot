@@ -3,6 +3,7 @@ import { ColorSchemeToggle } from "./color-scheme-toggle";
 import { ActionIcon, AppShell, Avatar, Box, Burger, Button, Drawer, Group, Menu } from "@mantine/core";
 import { useDisclosure, useMediaQuery } from "@mantine/hooks";
 import { MagnifyingGlass, SidebarSimple, PlugsConnected, SignOut } from "@phosphor-icons/react";
+import { iconSize } from "./icons";
 import { useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { createDashboardPrompt, usePitotApp } from "./app-context";
@@ -79,12 +80,12 @@ export default function Shell({ children }: { children: ReactNode }) {
       <Group h="100%" px={{ base: "sm", sm: "md" }} justify="space-between" wrap="nowrap">
         <Group gap="sm" wrap="nowrap">
           <Burger ref={burger} hiddenFrom="md" opened={drawerOpened} aria-expanded={drawerOpened} onClick={() => { setKeyboardOpen(false); drawer.toggle(); }} size="sm" aria-label={drawerOpened ? "Close navigation" : "Open navigation"} />
-          <ActionIcon visibleFrom="md" variant="subtle" color="gray" aria-label={collapsed ? "Expand navigation" : "Collapse navigation"} aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}><SidebarSimple size={18} /></ActionIcon>
+          <ActionIcon visibleFrom="md" variant="subtle" color="gray" aria-label={collapsed ? "Expand navigation" : "Collapse navigation"} aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}><SidebarSimple size={iconSize.action} /></ActionIcon>
           <BrandLockup size="small" />
         </Group>
         {phone
-          ? <ActionIcon variant="default" size="lg" aria-label="Search" onClick={openSearch}><MagnifyingGlass size={16} /></ActionIcon>
-          : <Button variant="default" color="gray" leftSection={<MagnifyingGlass size={16} />} onClick={openSearch}>Search · ⌘K</Button>}
+          ? <ActionIcon variant="default" size="lg" aria-label="Search" onClick={openSearch}><MagnifyingGlass size={iconSize.action} /></ActionIcon>
+          : <Button variant="default" color="gray" leftSection={<MagnifyingGlass />} onClick={openSearch}>Search · ⌘K</Button>}
         <Box id="shell-time-range" visibleFrom="sm" />
         <Group gap="xs" wrap="nowrap">
           {/* Help sits in the chrome, not in the account menu: it answers a
@@ -127,9 +128,9 @@ function AccountMenu({ onError }: { onError: (message: string) => void }) {
       {/* Account actions only. This menu carried two outbound marketing links
           and no way to reach the workspace's own settings, so the one thing an
           operator came here for was the one thing missing. */}
-      <Menu.Item leftSection={<PlugsConnected size={16} />} onClick={() => void navigate({ to: "/settings" })}>Connect telemetry</Menu.Item>
+      <Menu.Item leftSection={<PlugsConnected />} onClick={() => void navigate({ to: "/settings" })}>Connect telemetry</Menu.Item>
       <Menu.Divider />
-      <Menu.Item leftSection={<SignOut size={16} />} onClick={() => void logout().catch((cause) => onError(cause instanceof Error ? cause.message : "Sign-out failed — your session is still active."))}>Sign out</Menu.Item>
+      <Menu.Item leftSection={<SignOut />} onClick={() => void logout().catch((cause) => onError(cause instanceof Error ? cause.message : "Sign-out failed — your session is still active."))}>Sign out</Menu.Item>
     </Menu.Dropdown>
   </Menu>;
 }

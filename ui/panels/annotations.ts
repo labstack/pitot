@@ -1,5 +1,6 @@
 import { adaptValueAxis } from "./units";
 import { escapeHTML } from "./escape";
+import { exactTimestamp, formatTimestampRange } from "../format";
 import type { ChartSize, ChartTheme } from "./compile";
 import type { Panel, PanelResult, VarValue } from "./types";
 
@@ -19,7 +20,7 @@ export function withAnnotations(option: Record<string, unknown>, panel: Panel, r
     label: { show: false },
     symbol: ["none", "path://M0,0 L0,-6"], symbolSize: [1,6],
     lineStyle: { type: "dashed", color: theme.muted, width: 1 },
-    tooltip: { formatter: () => escapeHTML(`${a.service} · ${a.version} · ${a.at}`) },
+    tooltip: { formatter: () => escapeHTML(`${a.service} · ${a.version} · ${exactTimestamp(a.at)}`) },
   }));
   // All annotations share the plot's full height. Union connected windows in
   // time order, including across services, so their alpha never stacks. Keep
@@ -29,8 +30,8 @@ export function withAnnotations(option: Record<string, unknown>, panel: Panel, r
     .sort((a, b) => Date.parse(a.from) - Date.parse(b.from))) {
     const start = Math.max(from, Date.parse(a.from)), end = Math.min(to, Date.parse(a.to));
     const identity = a.namespace ? `${a.namespace}/${a.service}` : a.service;
-    const label = `${identity} · ${a.title} (${a.kind}) · ${a.from} – ${a.to}`;
-    const detail = escapeHTML(`${identity} · ${a.title} · ${a.severity} · ${a.kind} · ${a.from} – ${a.to}`);
+    const label = `${identity} · ${a.title} (${a.kind}) · ${formatTimestampRange(a.from, a.to)}`;
+    const detail = escapeHTML(`${identity} · ${a.title} · ${a.severity} · ${a.kind} · ${exactTimestamp(a.from)} – ${exactTimestamp(a.to)}`);
     const last = episodes.at(-1);
     if (last && start <= last.to) {
       last.to = Math.max(last.to, end);

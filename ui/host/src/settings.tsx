@@ -1,5 +1,5 @@
 import { LoadingSkeleton } from "./loading-skeleton";
-import { formatTimestamp } from "../../panels/units";
+import { Timestamp } from "./timestamp";
 import { BreadcrumbNav, ConfirmDialog, DataState, KeyValueList, Notice, PageHeader } from "@labstack/ui";
 import { Anchor, Box, Button, Code, Group, Paper, Stack, Text, Title } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -61,7 +61,7 @@ function ConnectedAgents() {
               {agents.data.connections.map((agent) => <Group key={agent.client_id} justify="space-between" align="center">
                 <Box style={{ minWidth: 0, overflowWrap: "anywhere" }}>
                   <Text size="sm" fw={600}>{agent.client_name}</Text>
-                  <KeyValueList items={[{ label: "Connected", value: <time style={{fontFamily: "var(--mantine-font-family-monospace)"}} dateTime={agent.connected_at}>{formatTimestamp(Date.parse(agent.connected_at))}</time> }]} />
+                  <KeyValueList items={[{ label: "Connected", value: <Timestamp value={agent.connected_at} /> }]} />
                 </Box>
                 <Button variant="default" size="sm" onClick={() => { disconnect.reset(); setSelected(agent); }} disabled={disconnect.isPending}>Disconnect</Button>
               </Group>)}
@@ -69,7 +69,7 @@ function ConnectedAgents() {
     </Paper>
     <Text size="sm" c="dimmed" role="status" aria-live="polite">{announcement}</Text>
     <ConfirmDialog opened={selected !== null} onClose={() => { disconnect.reset(); setSelected(null); }} title={`Disconnect ${selected?.client_name ?? "agent"}?`} confirmLabel="Disconnect agent" tone="danger" pending={disconnect.isPending ? "confirm" : null} error={disconnect.isError ? "Pitot could not disconnect this agent. Try again." : undefined} onConfirm={() => selected && disconnect.mutate(selected)}>
-      <Text span ff="monospace">{selected?.client_name}</Text> loses access immediately. Your other agents and browser session stay connected. You can authorize the agent again to reconnect.
+      {selected?.client_name} loses access immediately. Your other agents and browser session stay connected. You can authorize the agent again to reconnect.
     </ConfirmDialog>
   </Stack>;
 }

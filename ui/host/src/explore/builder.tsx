@@ -1,5 +1,6 @@
 import { ActionIcon, Badge, Button, Group, NumberInput, Select, Stack, Text, TextInput } from "@mantine/core";
 import { Plus, X } from "@phosphor-icons/react";
+import { iconSize } from "../icons";
 import { useEffect, useRef, useState } from "react";
 import type { Query } from "../../../panels/types";
 import type { TelemetrySchema } from "../sql-editor/schema";
@@ -63,7 +64,7 @@ function fieldsOf(schema: TelemetrySchema, source: string) {
 
 /** Keeps entries the builder cannot show as rows, so nothing is silently dropped. */
 function Chip({ text, onRemove }: { text: string; onRemove(): void }) {
-  return <Badge variant="light" color="gray" size="lg" tt="none" rightSection={<ActionIcon size="xs" variant="subtle" color="gray" aria-label={`Remove ${text}`} onClick={onRemove}><X size={10} /></ActionIcon>}><code>{text}</code></Badge>;
+  return <Badge variant="light" color="gray" size="lg" tt="none" rightSection={<ActionIcon size="xs" variant="subtle" color="gray" aria-label={`Remove ${text}`} onClick={onRemove}><X size={iconSize.action} /></ActionIcon>}><code>{text}</code></Badge>;
 }
 
 /**
@@ -131,10 +132,10 @@ export function Builder({ query, schema, variables = [], labels = {}, onChange, 
             onChange={fn => fn && set({ measures: replace(measures, index, printMeasure({ fn, field: fieldless.has(fn) ? "" : m.field || (numeric.values().next().value ?? "") })) })} />
           {!fieldless.has(m.fn) && <Select aria-label={`Measure ${index + 1} field`} w={260} searchable value={m.field || null} data={measureFields(m.fn, fieldData, numeric, rowField(m.field))}
             onChange={field => field && set({ measures: replace(measures, index, printMeasure({ ...m, field })) })} />}
-          <ActionIcon variant="subtle" color="gray" aria-label={`Remove measure ${index + 1}`} onClick={() => set({ measures: remove(measures, index) })}><X size={16} /></ActionIcon>
+          <ActionIcon variant="subtle" color="gray" aria-label={`Remove measure ${index + 1}`} onClick={() => set({ measures: remove(measures, index) })}><X size={iconSize.action} /></ActionIcon>
         </Group>;
       })}
-      <Group><Button size="compact-sm" variant="subtle" leftSection={<Plus size={12} />} onClick={() => set({ measures: [...measures, "count()"] })}>Add measure</Button></Group>
+      <Group><Button size="compact-sm" variant="subtle" leftSection={<Plus />} onClick={() => set({ measures: [...measures, "count()"] })}>Add measure</Button></Group>
     </Stack>
 
     <Stack gap={6}>
@@ -174,10 +175,10 @@ export function Builder({ query, schema, variables = [], labels = {}, onChange, 
             ? <Select aria-label={`Filter ${index + 1} value`} w={220} searchable value={c.value || null} data={[...variables.map(name => `$${name}`), ...schema.services.map(s => s.value)]} onChange={value => update({ value: value ?? "" })} />
             : <TextInput aria-label={`Filter ${index + 1} value`} w={220} placeholder={isDraft ? "Value" : undefined} value={shown} error={wrong}
               onBlur={() => setTyping(undefined)} onChange={event => { const text = event.currentTarget.value; setTyping({ row: index, text }); update({ value: text }); }} />}
-          <ActionIcon variant="subtle" color="gray" aria-label={`Remove filter ${index + 1}`} onClick={() => isDraft ? setDraft(undefined) : drop()}><X size={16} /></ActionIcon>
+          <ActionIcon variant="subtle" color="gray" aria-label={`Remove filter ${index + 1}`} onClick={() => isDraft ? setDraft(undefined) : drop()}><X size={iconSize.action} /></ActionIcon>
         </Group>;
       })}
-      <Group><Button size="compact-sm" variant="subtle" leftSection={<Plus size={12} />} disabled={draft !== undefined} onClick={() => setDraft({ at: where.length, condition: { field: "service", op: "=", value: "", quoted: true } })}>Add filter</Button></Group>
+      <Group><Button size="compact-sm" variant="subtle" leftSection={<Plus />} disabled={draft !== undefined} onClick={() => setDraft({ at: where.length, condition: { field: "service", op: "=", value: "", quoted: true } })}>Add filter</Button></Group>
     </Stack>
 
     <Group gap="md" align="flex-end">

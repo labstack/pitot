@@ -6,16 +6,17 @@ import { groupName, toCategories, toSeries } from "./frame";
 import { hiddenSeriesNote, isOtherSeries, visibleSeries, wrappingLegend } from "./series";
 import { statusFor } from "./thresholds";
 import type { Frame, Panel, PanelResult, Status } from "./types";
-import { formatAxis, formatTimeAxis, formatValue, valueAxis, valueAxisTicks } from "./units";
+import { formatTimeAxis } from "../format";
+import { formatAxis, formatHeadlineParts, formatValue, valueAxis, valueAxisTicks } from "./units";
 import { lineStyle, markStyle, statusInk } from "./style";
 
-export type ChartTheme = { dark: boolean; text: string; muted: string; grid: string; surface: string; border: string; status: { ok: string; warn: string; bad: string }; font: string };
+export type ChartTheme = { dark: boolean; text: string; muted: string; grid: string; surface: string; border: string; status: { ok: string; warn: string; bad: string }; font: string; axisFont: string };
 
 export function chartThemeFor(dark: boolean): ChartTheme {
   const base = chartTheme(dark);
   const status = statusHex(dark);
   // Library border is decorative; pointers and node edges need 3:1 ink.
-  return { dark, text: base.text, muted: base.muted, grid: base.grid, surface: base.surface, border: base.muted, status: { ok: status.ok, warn: status.warn, bad: status.bad }, font: fonts.display };
+  return { dark, text: base.text, muted: base.muted, grid: base.grid, surface: base.surface, border: base.muted, status: { ok: status.ok, warn: status.warn, bad: status.bad }, font: fonts.body, axisFont: fonts.mono };
 }
 
 type Option = Record<string, unknown>;
@@ -88,7 +89,7 @@ function baseOption(theme: ChartTheme, unit?: string): Option {
       confine: true,
       backgroundColor: theme.surface,
       borderColor: theme.border,
-      textStyle: { color: theme.text, fontSize: 12 },
+      textStyle: { color: theme.text, fontFamily: theme.font, fontSize: 12 },
       valueFormatter: (value: number) => formatValue(unit, value),
       axisPointer: { type: "line", lineStyle: { color: theme.border } },
     },
@@ -188,13 +189,13 @@ export function timeseriesOption(panel: Panel, result: PanelResult, theme: Chart
     lineStyle: { width: 1, type: "dashed", color: theme.muted },
     itemStyle: { color: theme.muted },
   })) : [];
-  const axes = units.map((axisUnit, i) => ({ ...(panel.options?.scale === "log" ? { splitNumber: valueAxisTicks(plotHeight) } : bounds[i]), type: panel.options?.scale === "log" ? "log" : "value", position: i === 0 ? "left" : "right", offset: Math.max(0, i - 1) * 56, axisLine: { show: false }, splitLine: { show: i === 0, lineStyle: { color: theme.grid } }, axisLabel: { color: theme.muted, fontFamily: theme.font, fontSize: 11, hideOverlap: true, formatter: formatAxis(axisUnit, panel.options?.scale === "log" ? undefined : bounds[i]) } }));
+  const axes = units.map((axisUnit, i) => ({ ...(panel.options?.scale === "log" ? { splitNumber: valueAxisTicks(plotHeight) } : bounds[i]), type: panel.options?.scale === "log" ? "log" : "value", position: i === 0 ? "left" : "right", offset: Math.max(0, i - 1) * 56, axisLine: { show: false }, splitLine: { show: i === 0, lineStyle: { color: theme.grid } }, axisLabel: { color: theme.muted, fontFamily: theme.axisFont, fontSize: 11, hideOverlap: true, formatter: formatAxis(axisUnit, panel.options?.scale === "log" ? undefined : bounds[i]) } }));
   return layoutEndLabels({
     ...baseOption(theme, unit),
     tooltip: { ...(baseOption(theme, unit).tooltip as object), formatter: htmlTooltip((value, name) => formatValue([...current, ...previousSeries].find(s => s.name === name || `${s.name} · previous` === name)?.unit ?? panel.unit, value), true) },
     legend: legendLayout.option,
     grid: { left: 8, right: 16 + (direct ? endWidth : 0) + Math.max(0, units.length - 2) * 56, top: legendLayout.top, bottom: visible.hidden ? 24 : 8, containLabel: true },
-    xAxis: { type: "time", min: result.from_ms, max: result.to_ms, axisLine: { lineStyle: { color: theme.grid } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { color: theme.muted, fontFamily: theme.font, fontSize: 11, hideOverlap: true, formatter: formatTimeAxis } },
+    xAxis: { type: "time", min: result.from_ms, max: result.to_ms, axisLine: { lineStyle: { color: theme.grid } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { color: theme.muted, fontFamily: theme.axisFont, fontSize: 11, hideOverlap: true, formatter: formatTimeAxis } },
     yAxis: axes.length === 1 ? axes[0] : axes,
     series: [...lines, ...previous],
     graphic: hiddenSeriesNote(visible.hidden, theme.muted),
@@ -238,17 +239,17 @@ export function barOption(panel: Panel, frame: Frame, theme: ChartTheme, size: C
   if (units.length === 0) units.push(panel.unit);
   const multi = series.length > 1;
   const split = Boolean(frame.periods?.["Before deploy"] || frame.periods?.["Since deploy"]);
-  const measure = (text: string) => size.measureText?.(text, `11px ${theme.font}`) ?? Array.from(text).length * 6.6;
+  const measure = (text: string) => size.measureText?.(text, `11px ${theme.axisFont}`) ?? Array.from(text).length * 6.6;
   // A few pixels over the widest label, so the chart's own measure does not cut a label that fits ours.
   const categoryWidth = Math.min(size.width * .4, Math.max(40, ...categories.map(c => measure(groupName(c)))) + 4);
   const legendLayout = wrappingLegend(series.map(s => groupName(s.name)), size.width, multi && panel.options?.legend !== "hidden", theme.text, theme.font, size.measureText);
-  const axes = units.map((axisUnit, i) => { const values = series.filter(s => (s.unit ?? panel.unit) === axisUnit).flatMap(s => s.values.filter((v): v is number => v !== null)); const bounds = valueAxis(Math.min(0, ...values), Math.max(0, ...values), axisUnit, size.width - categoryWidth - 80); return { ...bounds, type: "value", position: i === 0 ? "bottom" : "top", offset: Math.max(0, i - 1) * 36, splitLine: { show: i === 0, lineStyle: { color: theme.grid } }, axisLabel: { color: theme.muted, fontFamily: theme.font, fontSize: 11, formatter: formatAxis(axisUnit, bounds), hideOverlap: true } }; });
+  const axes = units.map((axisUnit, i) => { const values = series.filter(s => (s.unit ?? panel.unit) === axisUnit).flatMap(s => s.values.filter((v): v is number => v !== null)); const bounds = valueAxis(Math.min(0, ...values), Math.max(0, ...values), axisUnit, size.width - categoryWidth - 80); return { ...bounds, type: "value", position: i === 0 ? "bottom" : "top", offset: Math.max(0, i - 1) * 36, splitLine: { show: i === 0, lineStyle: { color: theme.grid } }, axisLabel: { color: theme.muted, fontFamily: theme.axisFont, fontSize: 11, formatter: formatAxis(axisUnit, bounds), hideOverlap: true } }; });
   return {
     ...baseOption(theme, unit),
     tooltip: { ...(baseOption(theme, unit).tooltip as object), formatter: htmlTooltip((value, name) => formatValue(series.find(s => groupName(s.name) === name)?.unit ?? panel.unit, value)), axisPointer: { type: "shadow" } },
     legend: legendLayout.option,
     grid: { left: 8, right: 56, top: (multi ? legendLayout.top : 8) + Math.max(0, units.length - 1) * 36, bottom: hidden ? 24 : 8, containLabel: true },
-    yAxis: { type: "category", inverse: true, data: categories.map(groupName), splitLine: {show:false}, axisLine: { lineStyle: { color: theme.grid } }, axisTick: { show: false }, axisLabel: { color: theme.muted, fontFamily: theme.font, fontSize: 11, width: categoryWidth, overflow: "truncate", formatter: (text: string) => middleEllipsis(text,categoryWidth,measure) } },
+    yAxis: { type: "category", inverse: true, data: categories.map(groupName), splitLine: {show:false}, axisLine: { lineStyle: { color: theme.grid } }, axisTick: { show: false }, axisLabel: { color: theme.muted, fontFamily: theme.axisFont, fontSize: 11, width: categoryWidth, overflow: "truncate", formatter: (text: string) => middleEllipsis(text,categoryWidth,measure) } },
     xAxis: axes.length === 1 ? axes[0] : axes,
     series: series.map((s, i) => ({
       name: groupName(s.name),
@@ -273,11 +274,16 @@ export function gaugeOption(panel: Panel, value: number | null, theme: ChartThem
   const min = panel.min ?? 0;
   const max = panel.max ?? 100;
   const bands = gaugeBands(panel, min, max, theme);
-  const text = formatValue(unit, value);
+  const parts = formatHeadlineParts(unit, value);
+  const valueSize = 28, unitSize = valueSize * 0.6;
+  const text = parts.map((part, i) => i % 2 ? `{unit|${part}}` : part).join("");
   const status = statusFor(value, panel.thresholds, panel.better);
   const cue = status === "bad" ? "◆ Unhealthy" : status === "warn" ? "■ Degraded" : status === "ok" ? "● Healthy" : value === null ? "○ Unknown" : undefined;
   const mute = (hex: string) => `${hex}${theme.dark ? "99" : "66"}`;
-  const valueWidth = size.measureText?.(text,`600 28px ${theme.font}`) ?? text.length * 28 * .6;
+  const valueWidth = parts.reduce((width, part, i) => {
+    const fontSize = i % 2 ? unitSize : valueSize;
+    return width + (size.measureText?.(part, `600 ${fontSize}px ${theme.font}`) ?? part.length * fontSize * .6);
+  }, 0);
   const cueWidth = size.measureText?.(cue ?? "",`12px ${theme.font}`) ?? (cue?.length ?? 0) * 12 * .6;
   const stacked = size.width < valueWidth + cueWidth + 16;
   const compact = stacked && size.height < 78;
@@ -287,14 +293,14 @@ export function gaugeOption(panel: Panel, value: number | null, theme: ChartThem
   return {
     animation: false, textStyle: { fontFamily: theme.font, color: theme.text }, series: [],
     graphic: [
-      { id: "gauge-value", type: "text", left: 4, top, style: { text, fill: theme.text, fontSize: 28, fontWeight: 600, fontFamily: theme.font } },
+      { id: "gauge-value", type: "text", left: 4, top, style: { text, fill: theme.text, fontSize: valueSize, fontWeight: 600, fontFamily: theme.font, rich: { unit: { fontSize: unitSize, verticalAlign: "bottom" } } } },
       ...(cue ? [{ type: "text", right: 4, top: compact ? 30 : top + (stacked ? 30 : 10), style: { text: cue, fill: status ? statusInk(status, theme.dark) : theme.muted, fontSize: 12, fontFamily: theme.font } }] : []),
       { id: "gauge-track", type: "rect", shape: { x: 4, y: trackY, width: trackWidth, height: 10, r: 5 }, style: { fill: theme.grid } },
       ...bands.map(([end, color],i) => { const x = start; start = end; return { type: "rect", shape: { x: 4 + x * trackWidth, y: trackY, width: (end - x) * trackWidth, height: 10, r: [i===0?5:0,i===bands.length-1?5:0,i===bands.length-1?5:0,i===0?5:0] }, style: { fill: mute(color) } }; }),
       { id: "gauge-fill", type: "rect", shape: { x: 4, y: trackY, width: fraction * trackWidth, height: 10, r: 5 }, style: { fill: status ? theme.status[status] : seriesSlot(0, theme.dark) } },
       { id: "gauge-marker", type: "rect", shape: { x: 3 + fraction * trackWidth, y: trackY - 2, width: 2, height: 14, r: 1 }, style: { fill: theme.text } },
-      { type: "text", left: 4, top: trackY + 12, style: { text: formatValue(unit, min), fill: theme.muted, fontSize: 11, fontFamily: theme.font } },
-      { type: "text", right: 4, top: trackY + 12, style: { text: formatValue(unit, max), fill: theme.muted, fontSize: 11, fontFamily: theme.font } },
+      { type: "text", left: 4, top: trackY + 12, style: { text: formatValue(unit, min), fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
+      { type: "text", right: 4, top: trackY + 12, style: { text: formatValue(unit, max), fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
     ],
   };
 

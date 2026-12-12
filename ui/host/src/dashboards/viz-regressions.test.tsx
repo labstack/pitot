@@ -1,5 +1,6 @@
 import {visualizations} from "../../tests/visualizations";
 import { statusInk } from "../../../panels/style";
+import { exactTimestamp, formatTimestamp } from "../../../format";
 import { MantineProvider } from "@mantine/core";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -125,17 +126,11 @@ describe("visualization regressions", () => {
   });
 
   it("formats the deploy split in the viewer locale and retains the exact timestamp in its title", async () => {
-    const NativeFormatter = Intl.DateTimeFormat;
-    vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (_locale, options) {
-      return new NativeFormatter("en-US", { ...options, timeZone: "America/Los_Angeles" });
-    });
-    try {
-      const note = "Split at 2026-10-06T19:30:58.554969Z · cart 2.3.0";
-      const { host } = await render(<PanelCard panel={{ ...panel, viz: "bar" }} title="Split" result={{ ...result, frame: { ...frame, note } }} loading={false} height={300} group="d" editing={false} agentAvailable={false} onView={vi.fn()} onCopyLink={vi.fn()} onExplain={vi.fn()} />);
-      const status = host.querySelector('[role="status"]')!;
-      expect(status.textContent).toBe("Split at Oct 6, 12:30 PM · cart 2.3.0");
-      expect(status.getAttribute("title")).toBe(note);
-    } finally { vi.restoreAllMocks(); }
+    const note = "Split at 2026-10-06T19:30:58.554969Z · cart 2.3.0";
+    const { host } = await render(<PanelCard panel={{ ...panel, viz: "bar" }} title="Split" result={{ ...result, frame: { ...frame, note } }} loading={false} height={300} group="d" editing={false} agentAvailable={false} onView={vi.fn()} onCopyLink={vi.fn()} onExplain={vi.fn()} />);
+    const status = host.querySelector('[role="status"]')!;
+    expect(status.textContent).toBe(`Split at ${formatTimestamp("2026-10-06T19:30:58.554969Z")} · cart 2.3.0`);
+    expect(status.querySelector("time")?.title).toBe(exactTimestamp("2026-10-06T19:30:58.554969Z"));
   });
 
   it("shows Error logs warn at 3 and ok at 0", async () => {

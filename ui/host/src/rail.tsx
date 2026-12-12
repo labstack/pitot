@@ -2,11 +2,12 @@ import { ConfirmDialog, DataState, NavItem, Notice } from "@labstack/ui";
 import { ActionIcon, Box, Button, Group, Kbd, Menu, Modal, ScrollArea, Stack, Text, TextInput, ThemeIcon, Tooltip } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
 import { Bell, ChatCircle, SquaresFour, Gear, Compass, DotsThree, ListMagnifyingGlass, MagnifyingGlass, Path, PencilSimple, Plus, Sparkle, Star, Trash } from "@phosphor-icons/react";
+import { iconSize } from "./icons";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { threadHistoryQueryKey } from "./api";
 import { schemaQuery } from "./alerts/api";
-import { formatTimestamp } from "../../panels/units";
+import { Timestamp } from "./timestamp";
 import { authorizedFetch } from "./auth";
 import { dashboardsKey, dashboardsStaleTime, listDashboards } from "./dashboards/api";
 
@@ -131,9 +132,9 @@ export default function Rail({ collapsed = false, agentAvailable, activeThreadID
   /* Collapsed, the rail keeps every destination: chats and dashboards open as
      menus beside it, so reaching one never means expanding the rail first. */
   if (collapsed) return <Stack gap={4} component="nav" aria-label="Navigation">
-    {agentAvailable && <ActionIcon variant="subtle" color="gray" size={46} aria-label="New chat" title="New chat" onClick={onNewChat}><Plus size={18} /></ActionIcon>}
+    {agentAvailable && <ActionIcon variant="subtle" color="gray" size={46} aria-label="New chat" title="New chat" onClick={onNewChat}><Plus size={iconSize.navigation} /></ActionIcon>}
     {agentAvailable && <Menu position="right-start" withinPortal shadow="md">
-      <Menu.Target><ActionIcon variant={activeThreadID ? "light" : "subtle"} color={activeThreadID ? "accent" : "gray"} size={46} aria-label="Chats" title="Chats"><ChatCircle size={18} /></ActionIcon></Menu.Target>
+      <Menu.Target><ActionIcon variant={activeThreadID ? "light" : "subtle"} color={activeThreadID ? "accent" : "gray"} size={46} aria-label="Chats" title="Chats"><ChatCircle size={iconSize.navigation} /></ActionIcon></Menu.Target>
       <Menu.Dropdown maw={280}>
         <Menu.Label>Recent chats</Menu.Label>
         {history.isPending ? <Menu.Item disabled>Loading chats…</Menu.Item>
@@ -144,23 +145,23 @@ export default function Rail({ collapsed = false, agentAvailable, activeThreadID
     </Menu>}
     {pages.map(({ path, label, Icon }) => {
       const active = activePath === path || activePath?.startsWith(`${path}/`);
-      return <ActionIcon key={path} component="a" href={path} title={label} aria-label={label} aria-current={active ? "page" : undefined} variant={active ? "light" : "subtle"} color={active ? "accent" : "gray"} size={46} onClick={event => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); onNavigate(path); }}><Icon size={18} /></ActionIcon>;
+      return <ActionIcon key={path} component="a" href={path} title={label} aria-label={label} aria-current={active ? "page" : undefined} variant={active ? "light" : "subtle"} color={active ? "accent" : "gray"} size={46} onClick={event => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); onNavigate(path); }}><Icon size={iconSize.navigation} /></ActionIcon>;
     })}
     <Menu position="right-start" withinPortal shadow="md">
-      <Menu.Target><ActionIcon variant={activeDashboardID ? "light" : "subtle"} color={activeDashboardID ? "accent" : "gray"} size={46} aria-label="Dashboards" title="Dashboards"><SquaresFour size={18} /></ActionIcon></Menu.Target>
+      <Menu.Target><ActionIcon variant={activeDashboardID ? "light" : "subtle"} color={activeDashboardID ? "accent" : "gray"} size={46} aria-label="Dashboards" title="Dashboards"><SquaresFour size={iconSize.navigation} /></ActionIcon></Menu.Target>
       <Menu.Dropdown maw={280}>
         <Menu.Label>Dashboards</Menu.Label>
         {dashboards.isPending && <Menu.Item disabled>Loading dashboards…</Menu.Item>}
         {dashboards.isError && <Menu.Item onClick={() => void dashboards.refetch()}>Dashboards could not be loaded. Retry</Menu.Item>}
         {(dashboards.data ?? []).map(dashboard => <Menu.Item key={dashboard.id} aria-current={dashboard.id === activeDashboardID ? "page" : undefined} fw={dashboard.id === activeDashboardID ? 600 : undefined} onClick={() => onSelectDashboard(dashboard.id)}><Text size="sm" truncate>{dashboard.name}</Text></Menu.Item>)}
         {dashboards.data?.length ? <Menu.Divider /> : null}
-        <Menu.Item leftSection={<Plus size={16} />} onClick={onNewDashboard}>New dashboard</Menu.Item>
+        <Menu.Item leftSection={<Plus size={iconSize.inline} />} onClick={onNewDashboard}>New dashboard</Menu.Item>
       </Menu.Dropdown>
     </Menu>
   </Stack>;
 
   return <Stack gap="sm" h="100%" component="nav" aria-label="Navigation">
-    {agentAvailable && <Button leftSection={<Plus size={16} weight="bold" />} onClick={onNewChat}>New chat</Button>}
+    {agentAvailable && <Button leftSection={<Plus />} onClick={onNewChat}>New chat</Button>}
     <ScrollArea type="auto" offsetScrollbars flex={1} mx={-4} px={4}>
       <Stack gap="lg" pb="sm">
         {agentAvailable && <Stack gap={4}>
@@ -183,7 +184,7 @@ export default function Rail({ collapsed = false, agentAvailable, activeThreadID
         </Stack>}
         {/* Direct paths to ad-hoc queries; they work without chat. */}
         <Stack gap={0}>
-          {pages.map(({ path, label, Icon }) => <NavItem key={path} href={path} label={label} leftSection={<Icon size={16} />} active={activePath === path} onClick={event => {
+          {pages.map(({ path, label, Icon }) => <NavItem key={path} href={path} label={label} leftSection={<Icon size={iconSize.navigation} />} active={activePath === path} onClick={event => {
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
             onNavigate(path);
@@ -200,7 +201,7 @@ export default function Rail({ collapsed = false, agentAvailable, activeThreadID
           {visibleDashboards.map((dashboard) => {
             const active = (!activePath || activePath.startsWith("/dashboards")) && dashboard.id === activeDashboardID;
             return <Stack key={dashboard.id} gap={0}>
-              <NavItem href={`/dashboards/${encodeURIComponent(dashboard.id)}`} active={active} leftSection={<SquaresFour size={16} />}
+              <NavItem href={`/dashboards/${encodeURIComponent(dashboard.id)}`} active={active} leftSection={<SquaresFour size={iconSize.navigation} />}
                 label={<Text span inherit display="block" truncate title={dashboard.name}>{dashboard.name}</Text>}
                 rightSection={dashboard.is_default ? <Tooltip label="Default"><ThemeIcon size={16} variant="light" color="gray" role="img" aria-label="Default"><Star size={12} weight="fill" aria-hidden="true" /></ThemeIcon></Tooltip> : undefined}
                 onClick={event => {
@@ -217,12 +218,12 @@ export default function Rail({ collapsed = false, agentAvailable, activeThreadID
                 }} />}
             </Stack>;
           })}
-          <Button variant="subtle" color="gray" size="sm" px="sm" justify="flex-start" leftSection={<Plus size={16} />} onClick={onNewDashboard}>New dashboard</Button>
-          {agentAvailable && <Button variant="subtle" color="gray" size="sm" px="sm" justify="flex-start" leftSection={<Sparkle size={16} weight="fill" />} onClick={onCreateDashboard}>Create with AI</Button>}
+          <Button variant="subtle" color="gray" size="sm" px="sm" justify="flex-start" leftSection={<Plus size={iconSize.navigation} />} onClick={onNewDashboard}>New dashboard</Button>
+          {agentAvailable && <Button variant="subtle" color="gray" size="sm" px="sm" justify="flex-start" leftSection={<Sparkle size={iconSize.navigation} />} onClick={onCreateDashboard}>Create with AI</Button>}
         </Stack>
       </Stack>
     </ScrollArea>
-    <TextInput ref={searchRef} value={search} onChange={(event) => setSearch(event.currentTarget.value)} leftSection={<MagnifyingGlass size={16} />} rightSection={<Kbd size="xs">⌘K</Kbd>} rightSectionWidth={44} placeholder="Search" aria-label="Search chats, dashboards and services" size="sm" />
+    <TextInput ref={searchRef} value={search} onChange={(event) => setSearch(event.currentTarget.value)} leftSection={<MagnifyingGlass />} rightSection={<Kbd size="xs">⌘K</Kbd>} rightSectionWidth={44} placeholder="Search" aria-label="Search chats, dashboards and services" size="sm" />
     <Modal opened={renaming !== null} onClose={() => !busy && setRenaming(null)} title="Rename chat" centered>
       <form onSubmit={(event) => { event.preventDefault(); void renameThread(); }}>
         <Stack>
@@ -236,31 +237,31 @@ export default function Rail({ collapsed = false, agentAvailable, activeThreadID
       </form>
     </Modal>
     <ConfirmDialog opened={deleting !== null} onClose={() => setDeleting(null)} title="Delete chat?" confirmLabel="Delete chat" tone="danger" pending={busy ? "confirm" : null} error={mutationError || undefined} onConfirm={() => void deleteThread()}>
-      This permanently removes <Text span ff="monospace">{deleting?.title}</Text> and its saved messages.
+      This permanently removes {deleting?.title} and its saved messages.
     </ConfirmDialog>
   </Stack>;
 }
 
 function SectionLabel({ children }: { children: string }) {
-  return <Text c="dimmed" size="xs" fw={700} tt="uppercase" lts="0.08em" px="sm">{children}</Text>;
+  return <Text c="dimmed" size="xs" fw={500} px="sm">{children}</Text>;
 }
 
 function ThreadRow({ thread, active, onSelect, onRename, onDelete }: { thread: ThreadSummary; active: boolean; onSelect: () => void; onRename: () => void; onDelete: () => void }) {
   const updatedAt = parseSQLiteTime(thread.updated_at);
-  const timestamp = updatedAt.valueOf();
   return <Group gap={2} wrap="nowrap" className="rail-chat">
-    <NavItem component="button" type="button" flex={1} miw={0} active={active} onClick={onSelect}
-      leftSection={<ChatCircle size={16} />}
-      label={<Text span inherit display="block" truncate title={thread.title}>{thread.title}</Text>}
-      description={<Text component="time" dateTime={Number.isFinite(timestamp) ? updatedAt.toISOString() : undefined} inherit ff="monospace">{formatTimestamp(timestamp)}</Text>} />
+    <Timestamp value={updatedAt} renderTarget={(text, description) =>
+      <NavItem component="button" type="button" flex={1} miw={0} active={active} onClick={onSelect} {...description}
+        leftSection={<ChatCircle size={iconSize.navigation} />}
+        label={<Text span inherit display="block" truncate title={thread.title}>{thread.title}</Text>}
+        description={text} />} />
     {/* The action trigger is a sibling so both buttons get their own focus and activation. */}
     <Menu position="bottom-end" withinPortal>
       <Menu.Target>
-        <ActionIcon className="rail-chat-actions" variant="subtle" color="gray" size="sm" mr={4} aria-label={`Actions for ${thread.title}`}><DotsThree size={18} weight="bold" /></ActionIcon>
+        <ActionIcon className="rail-chat-actions" variant="subtle" color="gray" size="sm" mr={4} aria-label={`Actions for ${thread.title}`}><DotsThree size={iconSize.action} /></ActionIcon>
       </Menu.Target>
       <Menu.Dropdown>
-        <Menu.Item leftSection={<PencilSimple size={16} />} onClick={onRename}>Rename</Menu.Item>
-        <Menu.Item color="bad" leftSection={<Trash size={16} />} onClick={onDelete}>Delete</Menu.Item>
+        <Menu.Item leftSection={<PencilSimple />} onClick={onRename}>Rename</Menu.Item>
+        <Menu.Item color="bad" leftSection={<Trash />} onClick={onDelete}>Delete</Menu.Item>
       </Menu.Dropdown>
     </Menu>
   </Group>;

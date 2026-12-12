@@ -60,7 +60,7 @@ export function ServiceMapViz({ panel, title = panel.title, result, dark, height
     const xs = [...graph.nodes.flatMap(node => [node.x, node.x + node.width]), ...points.map(point => point.x)];
     const ys = [...graph.nodes.flatMap(node => [node.y, node.y + node.height]), ...points.map(point => point.y)];
     if (graph.uncalledLabel) {
-      const labelWidth = measureText?.("No traced calls in this window", `${typeScale.small}px ${fonts.display}`) ?? 29 * typeScale.small * .6;
+      const labelWidth = measureText?.("No traced calls in this window", `${typeScale.small}px ${fonts.body}`) ?? 29 * typeScale.small * .6;
       xs.push((graph.contentWidth - labelWidth / textZoom) / 2, (graph.contentWidth + labelWidth / textZoom) / 2);
       ys.push(graph.uncalledLabel.y, graph.uncalledLabel.y + (typeScale.small * serviceMapLineHeight + 2) / textZoom);
     }
@@ -148,9 +148,7 @@ export function ServiceMapViz({ panel, title = panel.title, result, dark, height
               <span {...(import.meta.env.DEV ? { "data-service-name": true } : {})} style={{ flex: "none", fontWeight: 600, whiteSpace: "nowrap" }}>{label.name}</span>
               <VisuallyHidden component="span">, {n.health}</VisuallyHidden>
             </span>
-            {!graph.compact && <span {...(import.meta.env.DEV ? { "data-service-text": true, "data-service-metric": true } : {})} style={{ width:"100%", fontSize:label.metricSize*graph.scale, lineHeight:serviceMapLineHeight, color: n.health === "unhealthy" ? color : theme.text, whiteSpace:"nowrap" }}>{label.metricParts.map((part, i) =>
-              i % 2 ? <span key={i} style={{ fontFamily: fonts.display }}>{part}</span> : part,
-            )}</span>}
+            {!graph.compact && <span {...(import.meta.env.DEV ? { "data-service-text": true, "data-service-metric": true } : {})} style={{ width:"100%", fontSize:label.metricSize*graph.scale, lineHeight:serviceMapLineHeight, color: n.health === "unhealthy" ? color : theme.text, whiteSpace:"nowrap", fontVariantNumeric:"tabular-nums" }}>{label.metric}</span>}
           </button>;
         })}
       </div>

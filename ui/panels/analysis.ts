@@ -8,7 +8,8 @@ import { frameRows } from "./rows";
 import { isOtherSeries, seriesGroups, sumPresent, wrappingLegend } from "./series";
 import { statusFor } from "./thresholds";
 import type { Cell, Panel, PanelResult } from "./types";
-import { formatAxis, formatBucket, ticksShowUnit, formatTimeAxis, formatTimestamp, formatValue, valueAxis, valueAxisTicks } from "./units";
+import { formatTimeAxis, formatTimestampRange } from "../format";
+import { formatAxis, formatBucket, ticksShowUnit, formatValue, valueAxis, valueAxisTicks } from "./units";
 import { tint, markStyle } from "./style";
 
 function spanMs(interval?: string): number {
@@ -62,7 +63,7 @@ export function analysisOption(panel: Panel, result: PanelResult, theme: ChartTh
     grid: { left: 70, right: 24, top: 30, bottom: 40, containLabel: true },
     tooltip: { trigger: "item", backgroundColor: theme.surface, borderColor: theme.border, textStyle: { color: theme.text,fontFamily:theme.font,fontSize:12 }, renderMode: "html", formatter: htmlTooltip(value => formatValue(panel.unit, value)) },
     legend: { show: false, textStyle: { color: theme.muted } },
-    xAxis: { type: "value",axisLine:{show:false},axisTick:{show:false},axisLabel:{color:theme.muted,fontFamily:theme.font,fontSize:11},splitLine:{lineStyle:{color:theme.grid}} }, yAxis: { type: "value",splitNumber:valueAxisTicks(size.height-92),axisLine:{show:false},axisTick:{show:false},axisLabel:{color:theme.muted,fontFamily:theme.font,fontSize:11},splitLine:{lineStyle:{color:theme.grid}} }, series: [] as unknown[],
+    xAxis: { type: "value",axisLine:{show:false},axisTick:{show:false},axisLabel:{color:theme.muted,fontFamily:theme.axisFont,fontSize:11},splitLine:{lineStyle:{color:theme.grid}} }, yAxis: { type: "value",splitNumber:valueAxisTicks(size.height-92),axisLine:{show:false},axisTick:{show:false},axisLabel:{color:theme.muted,fontFamily:theme.axisFont,fontSize:11},splitLine:{lineStyle:{color:theme.grid}} }, series: [] as unknown[],
   };
 
   if (panel.viz === "scatter") {
@@ -79,7 +80,7 @@ export function analysisOption(panel: Panel, result: PanelResult, theme: ChartTh
       const min = Math.min(0, ...values), max = Math.max(0, ...values);
       const bounds = scale === "log" ? undefined : valueAxis(min, max, unit, pixels);
       return { type: scale === "log" ? "log" : "value", ...(bounds ?? {splitNumber:valueAxisTicks(pixels)}),
-        axisLine: { lineStyle: { color: theme.grid } }, axisTick: { show: false }, splitLine: { lineStyle: { color: theme.grid } }, axisLabel: { fontFamily: theme.font, fontSize: 11, color: theme.muted, formatter: formatAxis(unit, bounds), hideOverlap: true } };
+        axisLine: { lineStyle: { color: theme.grid } }, axisTick: { show: false }, splitLine: { lineStyle: { color: theme.grid } }, axisLabel: { fontFamily: theme.axisFont, fontSize: 11, color: theme.muted, formatter: formatAxis(unit, bounds), hideOverlap: true } };
     };
     return {
       ...base,
@@ -161,7 +162,7 @@ export function analysisOption(panel: Panel, result: PanelResult, theme: ChartTh
     const counts = occupied.map(bucket => Number(bucket.value[2])).sort((a,b)=>a-b);
     // Nearest-rank p99 uses only finite, non-empty cells; outliers saturate.
     const cap = counts[Math.max(0, Math.ceil(counts.length * .99) - 1)] ?? 1, ramp = heatRamp(theme);
-    const data = heat ? occupied.map(bucket => ({ ...bucket, value: [...bucket.value, heatStep(Number(bucket.value[2]), cap)] })) : mergeStateRuns(buckets).map(run => ({ ...run, tooltip: { formatter: () => `${escapeHTML(names[Number(run.value[1])])} · ${["Unknown", "Healthy", "Degraded", "Unhealthy"][Number(run.value[4])]}\n${formatTimestamp(Number(run.value[0]))} – ${formatTimestamp(Number(run.value[3]))}` } }));
+    const data = heat ? occupied.map(bucket => ({ ...bucket, value: [...bucket.value, heatStep(Number(bucket.value[2]), cap)] })) : mergeStateRuns(buckets).map(run => ({ ...run, tooltip: { formatter: () => `${escapeHTML(names[Number(run.value[1])])} · ${["Unknown", "Healthy", "Degraded", "Unhealthy"][Number(run.value[4])]}\n${formatTimestampRange(Number(run.value[0]), Number(run.value[3]), "second")}` } }));
     const capLabel = heatCountLabel(counts.length ? cap : 0);
     return {
       ...base,
@@ -171,15 +172,15 @@ export function analysisOption(panel: Panel, result: PanelResult, theme: ChartTh
         return points.map(point => {
           const v = Array.isArray(point.value) ? point.value : [];
           return tooltipLines([`${point.seriesName ?? ""} · ${point.name ?? ""}`, heat ? labels.get(names[Number(v[1])]) ?? "" : names[Number(v[1])] ?? "",
-            `${formatTimestamp(Number(v[0]))} – ${formatTimestamp(Number(v[3]))}`, `${displayLabel(measures[0] ?? measure, panel)}: ${formatValue(heat ? "count" : panel.unit ?? measures[0]?.unit, typeof v[2] === "number" ? v[2] : null)}`]);
+            formatTimestampRange(Number(v[0]), Number(v[3]), "second"), `${displayLabel(measures[0] ?? measure, panel)}: ${formatValue(heat ? "count" : panel.unit ?? measures[0]?.unit, typeof v[2] === "number" ? v[2] : null)}`]);
         }).join("<br/>");
       } },
       axisPointer: { link: [{ xAxisIndex: "all" }] },
-      xAxis: { type: "time", min: result.from_ms, max: result.to_ms, axisPointer: { show: true }, axisLine: { lineStyle: { color: theme.grid } }, axisTick: { show: false }, splitLine:{show:false}, axisLabel: { fontFamily: theme.font, fontSize: 11, color: theme.muted, formatter: formatTimeAxis, hideOverlap: true } },
-      yAxis: { type: "category", data: heat ? names.map(name => labels.get(name)) : names, axisLine: { show: false }, axisTick: { show: false }, splitLine:{show:false}, axisLabel: { fontFamily: theme.font, fontSize: 11, color: theme.muted, width: 140, overflow: "truncate", ...(heat ? { interval: (size.height-60)/Math.max(1,names.length)<12 ? 1 : 0, hideOverlap: true } : { interval: 0 }) } },
+      xAxis: { type: "time", min: result.from_ms, max: result.to_ms, axisPointer: { show: true }, axisLine: { lineStyle: { color: theme.grid } }, axisTick: { show: false }, splitLine:{show:false}, axisLabel: { fontFamily: theme.axisFont, fontSize: 11, color: theme.muted, formatter: formatTimeAxis, hideOverlap: true } },
+      yAxis: { type: "category", data: heat ? names.map(name => labels.get(name)) : names, axisLine: { show: false }, axisTick: { show: false }, splitLine:{show:false}, axisLabel: { fontFamily: theme.axisFont, fontSize: 11, color: theme.muted, width: 140, overflow: "truncate", ...(heat ? { interval: (size.height-60)/Math.max(1,names.length)<12 ? 1 : 0, hideOverlap: true } : { interval: 0 }) } },
       visualMap: heat ? {
         type: "continuous", show: true, orient: "horizontal", right: 16, bottom: 0, padding: 0,
-        itemWidth: 8, itemHeight: 96, text: [capLabel, counts.length ? "1" : "0"], textGap: 10, textStyle: { color: theme.muted,fontFamily:theme.font,fontSize:12 },
+        itemWidth: 8, itemHeight: 96, text: [capLabel, counts.length ? "1" : "0"], textGap: 10, textStyle: { color: theme.muted,fontFamily:theme.axisFont,fontSize:12 },
         min: 0, max: 6, dimension: 5, inRange: { color: ramp },
       } : undefined,
       graphic: heat ? [{type:"text", left:8, bottom:2, style:{text:"Requests / bucket · log scale", fill:theme.muted, fontSize:11, fontFamily:theme.font}}] : hiddenRows.length ? [{type:"text",right:0,bottom:0,style:{text:`+${hiddenRows.length} rows`,fill:theme.muted,fontSize:12,fontFamily:theme.font},tooltip:{formatter:()=>hiddenRows.map(escapeHTML).join("<br/>")}}] : [],

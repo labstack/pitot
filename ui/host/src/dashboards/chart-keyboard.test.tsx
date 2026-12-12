@@ -1,3 +1,4 @@
+import { exactTimestamp } from "../../../format";
 import { MantineProvider } from '@mantine/core';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -66,7 +67,7 @@ it.each([false,true])('uses real focus and ECharts highlight; Enter and mouse di
     await press(point,'Home');
     const live=el.querySelector('[aria-live]')!;
     expect(live.textContent).toContain('checkout · previous');
-    expect(live.textContent).toContain('1970-01-01T00:00:02.000Z');
+    expect(live.textContent).toContain(`${exactTimestamp(2000)} – ${exactTimestamp(3000)}`);
     expect(live.textContent).toContain('25 ms');
     await press(point,'Enter');
     expect(selected).toHaveBeenCalledOnce();expect(variable).not.toHaveBeenCalled();
@@ -97,7 +98,7 @@ it('updates the matching drill variable from a namespace-qualified service selec
     .toEqual({ target: 'server' });
 });
 
-it('extends and explicitly commits a compact UTC range once without local dataZoom',async()=>{
+it('extends and explicitly commits a compact local range once without local dataZoom',async()=>{
   const el=document.createElement('div');document.body.append(el);const root=createRoot(el);const zoom=vi.fn();
   chart.dispatchAction.mockClear();
   try{
@@ -106,7 +107,7 @@ it('extends and explicitly commits a compact UTC range once without local dataZo
     const point=el.querySelector<HTMLElement>('[data-chart-plot]')!;
     await press(point,'ArrowRight',{shiftKey:true});
     expect(el.querySelectorAll('input')).toHaveLength(0);
-    expect(el.querySelector<HTMLElement>('[data-chart-range-label]')?.title).toBe('1970-01-01T00:00:02.000Z – 1970-01-01T00:00:04.000Z');
+    expect(el.querySelector<HTMLElement>('[data-chart-range-label]')?.title).toBe(exactTimestamp(2000) + " – " + exactTimestamp(4000));
     expect(zoom).not.toHaveBeenCalled();
     await act(async()=>findButton(el,'Zoom to range').click());
     expect(zoom).toHaveBeenCalledExactlyOnceWith(2000,4000);
@@ -127,9 +128,9 @@ it('keeps the original range anchor across consecutive Shift arrows and contract
     await act(async()=>el.querySelector<HTMLElement>('[data-chart-plot]')!.focus());
     const point=el.querySelector<HTMLElement>('[data-chart-plot]')!;
     await press(point,'ArrowRight',{shiftKey:true});await press(point,'ArrowRight',{shiftKey:true});
-    expect(el.querySelector<HTMLElement>('[data-chart-range-label]')?.title).toBe('1970-01-01T00:00:01.000Z – 1970-01-01T00:00:03.000Z');
+    expect(el.querySelector<HTMLElement>('[data-chart-range-label]')?.title).toBe(exactTimestamp(1000) + " – " + exactTimestamp(3000));
     await press(point,'ArrowLeft',{shiftKey:true});
-    expect(el.querySelector<HTMLElement>('[data-chart-range-label]')?.title).toBe('1970-01-01T00:00:01.000Z – 1970-01-01T00:00:02.000Z');
+    expect(el.querySelector<HTMLElement>('[data-chart-range-label]')?.title).toBe(exactTimestamp(1000) + " – " + exactTimestamp(2000));
   }finally{await act(async()=>root.unmount());el.remove();}
 });
 
@@ -292,6 +293,6 @@ it('omits fragment shortcut help and ignores all character keys while chart navi
     for(const key of ['r','e','h','f','?']){await press(plot,key);}
     expect(display).not.toHaveBeenCalled();expect(query).not.toHaveBeenCalled();expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(el.querySelector('[aria-label="Keyboard shortcuts (?)"]')).toBeNull();expect(el.textContent).not.toContain('Single-key shortcuts');
-    await press(plot,'ArrowRight');expect(plot.querySelector('[aria-live]')?.textContent).toContain('00:00:03.000Z');
+    await press(plot,'ArrowRight');expect(plot.querySelector('[aria-live]')?.textContent).toContain(`${exactTimestamp(3000)} – ${exactTimestamp(4000)}`);
   }finally{await act(async()=>root.unmount());el.remove();client.clear();}
 });

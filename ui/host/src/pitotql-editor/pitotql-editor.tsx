@@ -16,6 +16,7 @@ const noNotices: readonly Notice[] = [];
 const oneLine = EditorView.theme({
   ".cm-scroller": { minHeight: "0", maxHeight: "none", overflow: "hidden", fontSize: "var(--mantine-font-size-sm)" },
   ".cm-content": { padding: "8px 4px" },
+  ".cm-placeholder": { fontStyle: "normal" },
   // The list stays clear of the screen edge, and on a phone its descriptions wrap instead of being cut.
   ".cm-tooltip.cm-tooltip-autocomplete > ul": { maxWidth: "min(700px, calc(100vw - 40px))" },
   // Messages and fix-its are listed under the editor; the lint tooltip over a mark would repeat them

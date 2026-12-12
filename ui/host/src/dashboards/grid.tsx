@@ -175,7 +175,7 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     if (canEdit) setLayout(next.map(({ i, x, y, w, h }) => ({ i, x, y, w, h })));
   };
   return <div ref={container} style={{ minWidth: 0 }}>
-    {editing && <Group justify="space-between" mb="sm" p="xs" style={{ border: "1px dashed var(--mantine-color-default-border)", borderRadius: 8 }}>
+    {editing && <Group justify="space-between" mb="sm" p="xs" style={{ border: "1px dashed var(--labstack-border)", borderRadius: 8 }}>
       <Text size="sm" c="dimmed">{canEdit ? "Drag a panel by its title and resize it from the corner. Changes are saved as a new version." : "The layout can be edited only on a wider screen."}</Text>
       <Group gap="xs">
         {canManage && dashboardId && <Button size="compact-sm" variant="default" onClick={event => { editReturnFocus.current = event.currentTarget; setPanelEdit({ spec, version }); }}>Add panel</Button>}

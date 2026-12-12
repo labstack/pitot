@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TraceDetailView } from "./detail";
 import { Waterfall } from "./waterfall";
 import { traceFixture } from "../../../tests/fixtures";
-import { formatTimestamp } from "../../../../panels/units";
+import { formatTimestamp } from "../../../../format";
 import { duration } from "../../../../format";
 
 it("uses the dashboard logs table for correlated logs with compact times and complete badges", async () => {
