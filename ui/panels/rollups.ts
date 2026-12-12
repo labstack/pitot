@@ -24,8 +24,10 @@ export function serviceMapModel(frame: Frame, window: Pick<PanelResult, "from_ms
   const cell = (name: string, row: number) => frame.values[index.get(name) ?? -1]?.[row];
   const text = (name: string, row: number) => String(cell(name, row) ?? "");
   const num = (name: string, row: number) => { const n = cell(name, row); return typeof n === "number" && Number.isFinite(n) ? n : null; };
-  const seconds = window.from_ms !== undefined && window.to_ms !== undefined && window.to_ms > window.from_ms ? (window.to_ms - window.from_ms) / 1000 : undefined;
-  const rate = (count: number | null) => seconds && count !== null ? count / seconds : null;
+  // Rollup counts include minute buckets whose starts fall inside the window.
+  const firstBucket = window.from_ms === undefined ? undefined : Math.ceil(window.from_ms / 60_000) * 60_000;
+  const seconds = firstBucket !== undefined && window.to_ms !== undefined ? (window.to_ms - firstBucket) / 1000 : 0;
+  const rate = (count: number | null) => seconds > 0 && count !== null ? count / seconds : null;
   const nodes = new Map<string, ServiceNode>(); const edges: ServiceEdge[] = [];
   for (let r = 0; r < frame.rows; r++) {
     const namespace = text("namespace", r);

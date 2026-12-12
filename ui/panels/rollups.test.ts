@@ -16,4 +16,22 @@ describe("serviceMapModel", () => {
       ["orbit/server", "healthy"],
     ]);
   });
+
+  it("uses the time covered by rollup buckets for request and call rates", () => {
+    const frame: Frame = {
+      columns: [
+        ...["kind", "service", "caller", "callee"].map(name => ({
+          name, type: "string" as const, role: "dimension" as const,
+        })),
+        { name: "requests", type: "number", role: "measure" },
+        { name: "calls", type: "number", role: "measure" },
+      ],
+      values: [["node", "edge"], ["api", ""], ["", "api"], ["", "db"], [180, null], [null, 90]],
+      rows: 2,
+    };
+
+    const { nodes, edges } = serviceMapModel(frame, { from_ms: 30_000, to_ms: 150_000 });
+    expect(nodes[0].request_rate).toBe(2);
+    expect(edges[0].request_rate).toBe(1);
+  });
 });

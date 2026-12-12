@@ -1,0 +1,1 @@
+import{n as e}from"./settings-CvT3niBJ.js";var t=e;export{t as component};
