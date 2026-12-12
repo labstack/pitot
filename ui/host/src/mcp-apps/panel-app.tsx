@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { Box, MantineProvider } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import { IconContext } from "@phosphor-icons/react";
+import { iconDefaults } from "../icons";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { pitotTheme, pitotCssVariables } from "../../../theme";
 import { FragmentView } from "../dashboards/fragment-view";
@@ -22,7 +23,7 @@ export function PanelApp() {
   const dark = host?.theme ? host.theme === "dark" : systemDark;
   const failure = toolError ?? (error ? "This view could not be loaded. Please try again." : null);
   return <MantineProvider theme={pitotTheme} cssVariablesResolver={pitotCssVariables} forceColorScheme={dark ? "dark" : "light"}>
-    <IconContext.Provider value={{ size: 16, weight: "regular" }}><QueryClientProvider client={queryClient}><div ref={wrapper} role="main" aria-label="Pitot analysis view" data-app-content>
+    <IconContext.Provider value={iconDefaults}><QueryClientProvider client={queryClient}><div ref={wrapper} role="main" aria-label="Pitot analysis view" data-app-content>
       {fragment && transport && host ? <>
         {failure && <Box m="md"><DataState state="error" error={{ message: failure }} /></Box>}
         <FragmentView fragment={fragment} dark={dark} onQuery={transport.query} drillClient={transport.drill} resolveVariables={transport.resolveVariables} hostDisplayMode={host.displayMode ?? "inline"}

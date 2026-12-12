@@ -1,6 +1,7 @@
 import { Box, Button, Group, Text, VisuallyHidden } from "@mantine/core";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { duration } from "../../../format";
+import { duration, formatTimestampRange } from "../../../format";
+import { Timestamp } from "../timestamp";
 import type { KeyboardPoint, PointEvent } from "../../../panels/keyboard";
 
 // Identity excludes values, rendered indices and object identity: updates may
@@ -14,14 +15,9 @@ type Range = {anchor: string; window: Window; from: string; to: string};
 type Window = {from: number; to: number};
 
 function rangeLabel(range: Range): string {
-  const today = new Date().toISOString().slice(0, 10);
-  const fromDate = range.from.slice(0, 10), toDate = range.to.slice(0, 10);
-  const clock = (value: string) => value.slice(11, -1).replace(/\.000$/, "");
-  const from = (fromDate === today ? "" : fromDate + " ") + clock(range.from);
-  const to = (toDate !== fromDate && toDate !== today ? toDate + " " : "") + clock(range.to);
-  return `${from} – ${to} UTC · ${duration(Date.parse(range.to) - Date.parse(range.from))}`;
+  return `${formatTimestampRange(range.from, range.to)} · ${duration(Date.parse(range.to) - Date.parse(range.from))}`;
 }
-const surface = {background: "color-mix(in srgb, var(--mantine-color-body) 92%, transparent)", border: "1px solid var(--mantine-color-default-border)", borderRadius: "var(--mantine-radius-sm)", padding: "2px 6px"};
+const surface = {background: "color-mix(in srgb, var(--mantine-color-body) 92%, transparent)", border: "1px solid var(--labstack-border)", borderRadius: "var(--mantine-radius-sm)", padding: "2px 6px"};
 
 // Panel chrome owns the visual hint; every plot owns its static accessible description.
 /** Glyph form for the one-line panel subtitle; screen readers get the spelled-out hint. */
@@ -179,7 +175,8 @@ export function ChartKeyboard({ points, label, summary, children, onClick, canSe
     {children}
     <Box data-chart-overlay style={{position: "absolute", inset: 0, zIndex: 1, pointerEvents: "none", overflow: "hidden"}}>
       {pending && rangeAvailable && <Group ref={rangeBar} data-chart-range-bar gap={6} style={{...surface, position: "absolute", bottom: 4, left: 4, right: 4, maxHeight: "100%", overflow: "auto", pointerEvents: "auto"}}>
-        <Text data-chart-range-label size="xs" title={pending.from + " – " + pending.to} truncate style={{flex: "1 1 140px", minWidth: 0}}>{rangeLabel(pending)}</Text>
+        <Timestamp value={pending.from} end={pending.to} label={rangeLabel(pending)} renderTarget={(text, description) =>
+          <Text data-chart-range-label size="xs" {...description} tabIndex={0} truncate style={{flex: "1 1 140px", minWidth: 0}}>{text}</Text>} />
         <Button size="compact-xs" data-mantine-stop-propagation="true" onClick={() => {
           onZoom!(Date.parse(pending.from), Date.parse(pending.to)); cancel();
         }}>Zoom to range</Button>

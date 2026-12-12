@@ -66,7 +66,7 @@ it.each([false,true])("every axis is muted mono 11–12, gauges respect the micr
  const scatter:PanelResult={...heat,frame:{columns:[{name:"service",type:"string",role:"dimension"},{name:"x",type:"number",role:"measure",unit:"count"},{name:"y",type:"number",role:"measure",unit:"ms"}],values:[["s"],[3],[80]],rows:1}};
  const options=[barOption({id:"b",title:"Bars",viz:"bar"},bars,theme),timeseriesOption({id:"t",title:"Time",viz:"timeseries"},heat,theme),...(["heatmap","histogram","state_timeline","scatter"] as const).map(viz=>analysisOption({id:"a",title:"Analysis",viz},viz==="scatter"?scatter:heat,theme))] as any[];
  for(const option of options) for(const axis of [option.xAxis,option.yAxis].flat()) {
-  expect(axis.axisLabel.fontFamily).toBe(fonts.display); expect(axis.axisLabel.fontSize).toBeGreaterThanOrEqual(11);expect(axis.axisLabel.fontSize).toBeLessThanOrEqual(12);expect(axis.axisLabel.color).toBe(theme.muted);
+  expect(axis.axisLabel.fontFamily).toBe(fonts.mono); expect(axis.axisLabel.fontSize).toBeGreaterThanOrEqual(11);expect(axis.axisLabel.fontSize).toBeLessThanOrEqual(12);expect(axis.axisLabel.color).toBe(theme.muted);
   if(axis.splitLine?.show!==false) expect(axis.splitLine.lineStyle.color).toBe(theme.grid);
  }
  const option=gaugeOption({id:"g",title:"Gauge",viz:"gauge",min:0,max:100,thresholds:[{value:50,status:"bad"}]},99,theme,"percent",{width:100,height:60}) as any;

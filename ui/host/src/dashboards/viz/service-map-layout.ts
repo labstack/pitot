@@ -8,7 +8,7 @@ const order = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 const compactHeight = 20, fullHeight = 44;
 export const serviceMapLineHeight = 1.4;
-// Contain Geist Mono's ascent/descent as well as the two one-pixel borders.
+// Contain Geist’s ascent and descent as well as the two one-pixel borders.
 // A font-size-only floor lets text extend beyond the card's opaque background.
 const compactReadableScale = Math.ceil(typeScale.small * serviceMapLineHeight + 2) / compactHeight;
 export type Point = { x: number; y: number };
@@ -50,7 +50,7 @@ function layoutCards(model:ServiceGraph,cardWidths:CardWidths,compact:boolean):C
   const routes = edges.map(e => graph.edge(e.caller, e.callee, e.id).points as Point[]);
   const uncalled = nodes.filter(n => !connected.has(n.id));
   const rowWidth = uncalled.reduce((sum,n) => sum + widths.get(n.id)! + 12, 0) - (uncalled.length ? 12 : 0);
-  const labelWidth = uncalled.length ? textMeasure("No traced calls in this window", `12px ${fonts.display}`) : 0;
+  const labelWidth = uncalled.length ? textMeasure("No traced calls in this window", `12px ${fonts.body}`) : 0;
   const width = Math.max(1, graph.graph().width ?? 0, rowWidth, labelWidth);
   let rowX = (width - rowWidth) / 2;
   const graphHeight = Math.max(0, graph.graph().height ?? 0, ...routes.flat().map(p => p.y), ...boxes.map(n => n.y + n.height));
@@ -158,22 +158,21 @@ const shortDuration = (value: number | null) => value === null ? "—" : Number(
 
 const textMeasure: NonNullable<ChartSize["measureText"]> = (text,font)=>Array.from(text).length*Number(font.match(/([\d.]+)px/)?.[1]??11)*.6;
 const protectedName=(name:string)=>Array.from(name).length>24?Array.from(name).slice(0,24).join("")+"…":name;
-const metricParts = (label: string) => label.split(/(?<![\p{L}\p{N}])(<?\d[\d,.]*%?)/u);
 
 /** Identity owns its line. Compact cards keep all metrics in the tooltip/Data view. */
 export function serviceCardLabels(n: ServiceNode, { width, scale, compact=false, measureText }: { width: number; scale: number; compact?:boolean; measureText?: ChartSize["measureText"] }) {
   const nameSize = Math.max(12, typeScale.small / scale), metricSize = typeScale.small / scale;
   const measure = measureText ?? textMeasure;
-  const available = Math.max(0, width - 12 / scale), glyph = measure(healthGlyph[n.health] ?? "○", `${nameSize}px ${fonts.display}`);
+  const available = Math.max(0, width - 12 / scale), glyph = measure(healthGlyph[n.health] ?? "○", `${nameSize}px ${fonts.body}`);
   const name = protectedName(n.name);
   const candidate = n.error_rate !== null && n.error_rate > 0 ? shortError(n.error_rate) : `${shortNumber(n.request_rate)}/s`;
   const pair = `${shortNumber(n.request_rate)}/s · ${shortError(n.error_rate)}`;
   const detailed = `${formatValue("count", n.requests)} requests · ${formatValue("percent", n.error_rate)} request errors`;
   const labels = scale > 1 ? [`${detailed} · ${formatValue("ms", n.p95_ms)} p95`, detailed, pair, candidate] : [`${pair} · p95 ${shortDuration(n.p95_ms)}`, pair, candidate];
   const metric = compact ? "" : labels.find(text =>
-    metricParts(text).reduce((sum, part, i) => sum + measure(part, `${metricSize}px ${i % 2 ? fonts.display : fonts.body}`), 0) <= available,
+    measure(text, `${metricSize}px ${fonts.body}`) <= available,
   ) ?? "";
-  return { name, metric, metricParts: metricParts(metric), nameSize, metricSize, nameWidth: Math.max(0, available - glyph - 4 / scale) };
+  return { name, metric, nameSize, metricSize, nameWidth: Math.max(0, available - glyph - 4 / scale) };
 }
 // Widths depend on names and fonts, never on live health/rate values.
 const slotWidths = new WeakMap<NonNullable<ChartSize["measureText"]>, Map<string,number>>();

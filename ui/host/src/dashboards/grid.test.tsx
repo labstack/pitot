@@ -1,3 +1,4 @@
+import { formatTimestamp } from "../../../format";
 import { Toaster } from "@labstack/ui";
 import { within } from "@testing-library/dom";
 import { statusInk } from "../../../panels/style";
@@ -145,7 +146,7 @@ describe("PanelGrid", () => {
   it("opens Data and Spec within the card with query and timing", async () => {
     const { host } = await render(); const card = host.querySelector('[data-panel="requests"]')!;
     await act(async () => card.querySelector<HTMLButtonElement>('[data-panel-view="Data"]')!.click());
-    for (const value of ["1970-01-01T00:00:00.001Z", "SELECT 1", "Ran in 4 ms, 2 rows."]) expect(card.textContent).toContain(value);
+    for (const value of [formatTimestamp(1), "SELECT 1", "Ran in 4 ms, 2 rows."]) expect(card.textContent).toContain(value);
     await act(async () => card.querySelector<HTMLButtonElement>('[data-panel-view="Spec"]')!.click());
     expect(card.querySelector('pre')!.textContent).toContain('"id": "requests"');
   });

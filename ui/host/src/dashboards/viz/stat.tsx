@@ -11,6 +11,7 @@ export function StatViz({ panel, result, dark = false, compare = true, range }: 
   const frame = result.frame!;
   const value = statValue(panel, frame);
   const unit = frame.columns.find((c) => c.role === "measure")?.unit ?? panel.unit;
+  const parts = statParts(unit, value);
   const better = panel.better ?? result.better ?? thresholdDirection(panel.thresholds);
   const status = statusFor(value, panel.thresholds, better) ?? (frame.health?.health === "healthy" ? "ok" : frame.health?.health === "degraded" ? "warn" : frame.health?.health === "unhealthy" ? "bad" : null);
   const previous = previousStat(panel, result);
@@ -20,12 +21,19 @@ export function StatViz({ panel, result, dark = false, compare = true, range }: 
   return <Box h="100%" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 4 }}>
     <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
       <Stat surface="plain" label={null}
-        value={<Text span inherit ff="monospace" data-stat-value>{formatValue(unit, value)}</Text>}
+        value={<Text span inherit data-stat-value>{parts.map((part, i) => i % 2 ? <span key={i} className="stat-unit">{part}</span> : part)}</Text>}
         delta={delta} comparison={delta && `vs previous ${previousPeriod(range, result)}`} />
       {status && <Box data-stat-status><StatusBadge tone={status === "bad" ? "danger" : status === "warn" ? "warning" : "success"}>{thresholdLabel ?? (status === "bad" ? "Unhealthy" : status === "warn" ? "Degraded" : "Healthy")}</StatusBadge></Box>}
     </Group>
     <Sparkline points={points} area dark={dark} height={40} />
   </Box>;
+}
+
+function statParts(unit: string | undefined, value: number | null): string[] {
+  const text = formatValue(unit, value);
+  if (unit === "ms" || unit === "s" || unit === "ns") return text.split(/(?<=\d)( (?:ms|ns|s|m|h))(?= |$)/);
+  if (unit === "bytes") return text.split(/( (?:B|[KMGT]iB))$/);
+  return text.split(/(%|×|\/s|\/min)$/);
 }
 
 function statDelta(value: number, previous: number, better?: "lower" | "higher", unit?: string): StatDelta {

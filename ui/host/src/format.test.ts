@@ -73,21 +73,13 @@ describe("duration seams", () => {
 });
 
 describe("time zone", () => {
-  // Every timestamp is rendered in the browser's zone and none of them said
-  // so, which is ambiguous the moment two people read the same incident from
-  // different offices.
-  it("names the viewer's zone and spells an instant out in full", () => {
-    const exact = exactTimestamp("2026-09-07T14:00:00Z");
+  it("describes the exact instant in UTC and preserves sub-millisecond precision", () => {
+    const exact = exactTimestamp("2026-09-07T07:00:00.123456-07:00");
     expect(exact).toContain("2026");
-    expect(exact).toMatch(/\d{1,2}:\d{2}:\d{2}/);
-    expect(exact).toMatch(/(?:GMT|UTC|PDT|PST|[A-Z]{2,5})/);
-    expect(exactTimestamp(new Date("2026-09-07T14:00:00Z"))).toBe(exact);
-    // A value that is not a time is passed through rather than shown as
-    // "Invalid Date".
-    expect(exactTimestamp("not a time")).toBe("not a time");
-    // Callers hold epochs and Dates as often as strings, and a round-trip
-    // through toISOString throws where this returns the value unchanged.
-    expect(exactTimestamp(Date.parse("2026-09-07T14:00:00Z"))).toBe(exact);
-    expect(exactTimestamp(new Date("2026-09-07T14:00:00Z"))).toBe(exact);
+    expect(exact).toContain("14:00:00.123456");
+    expect(exact).toMatch(/(?:GMT|UTC)/);
+    expect(exactTimestamp("2026-09-07T14:00:00.123456Z")).toBe(exact);
+    expect(exactTimestamp("not a time")).toBe("—");
+    expect(exactTimestamp(Date.parse("2026-09-07T14:00:00Z"))).toBe(exactTimestamp(new Date("2026-09-07T14:00:00Z")));
   });
 });

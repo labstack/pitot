@@ -1,5 +1,6 @@
 import { ActionIcon, Tooltip, VisuallyHidden } from "@mantine/core";
 import { Check, Copy, WarningCircle } from "@phosphor-icons/react";
+import { iconSize } from "./icons";
 import { useCopy } from "./copy";
 
 export function CopyIconButton({ value, label, title, size = "sm" }: {
@@ -13,7 +14,7 @@ export function CopyIconButton({ value, label, title, size = "sm" }: {
       <ActionIcon type="button" variant="subtle" color="gray" size={size} aria-label={label} title={title}
         data-state={state === "idle" ? undefined : state}
         onClick={event => { event.stopPropagation(); void copy(value); }}>
-        <Icon size={size === "xs" ? 12 : 16} aria-hidden="true" />
+        <Icon size={iconSize.action} aria-hidden="true" />
       </ActionIcon>
     </Tooltip>
     <VisuallyHidden aria-live="polite">{feedback}</VisuallyHidden>

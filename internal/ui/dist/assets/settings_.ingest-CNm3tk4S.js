@@ -1,1 +1,0 @@
-import{t as e}from"./settings-Dumyb74J.js";var t=e;export{t as component};

@@ -35,7 +35,7 @@ export function TraceDetailView({ result, dark, onSpan, loadSpan }: { result: Re
       </Tabs>
       {picked && <SpanDetails key={picked.span_id} traceId={data.trace_id} span={picked} load={loadSpan} onClose={() => setPicked(undefined)} />}
     </> : <DataState state="empty" empty={{ title: "No spans were found for this trace." }} />}
-    <Text fw={600}>Correlated logs</Text>{data.logs.length ? <Box style={{ overflow: "auto", minWidth: 0 }}><LogsViz foldConstants={false} panel={{ id: "correlated_logs", title: "Correlated logs", viz: "logs" }} result={logResult} dark={dark} height={320} /></Box> : <DataState state="empty" empty={{ icon: <ListBullets size={20} weight="duotone" />, title: "No correlated logs", description: "No logs in this window carry the selected trace ID." }} />}
+    <Text fw={600}>Correlated logs</Text>{data.logs.length ? <Box style={{ overflow: "auto", minWidth: 0 }}><LogsViz foldConstants={false} panel={{ id: "correlated_logs", title: "Correlated logs", viz: "logs" }} result={logResult} dark={dark} height={320} /></Box> : <DataState state="empty" empty={{ icon: <ListBullets size={20} />, title: "No correlated logs", description: "No logs in this window carry the selected trace ID." }} />}
   </Stack>;
 }
 
@@ -71,7 +71,7 @@ function FlameGraph({ spans, dark, onSpan, traceMs }: { spans: TraceSpan[]; dark
     <Paper withBorder radius="md" p="sm" data-flame-graph>
       <Box ref={axis} pos="relative" h={22} mb={4}>{ticks.map((position) => <Text key={position} pos="absolute" left={`${position}%`} c="dimmed" size="xs" style={{ whiteSpace: "nowrap", transform: position === 100 ? "translateX(-100%)" : position ? "translateX(-50%)" : undefined }}>{duration(model.total * position / 100)}</Text>)}</Box>
       <Box pos="relative" h={Math.max(150, model.laneCount * 36 + 12)} bg="var(--mantine-color-default-hover)" style={{ overflow: "hidden", borderRadius: "var(--mantine-radius-md)" }}>
-        {ticks.map((position) => <Box key={position} pos="absolute" left={`${position}%`} top={0} bottom={0} style={{ borderLeft: "1px solid var(--mantine-color-default-border)" }} />)}
+        {ticks.map((position) => <Box key={position} pos="absolute" left={`${position}%`} top={0} bottom={0} style={{ borderLeft: "1px solid var(--labstack-border-soft)" }} />)}
         {model.frames.map(({ span, lane, left, width }) => {
           const failed = span.status === "STATUS_CODE_ERROR";
           const compact = width < 7;

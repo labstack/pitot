@@ -18,7 +18,7 @@ it("package-free tokens mirror the library default brand", () => {
   expect({ ok: [...ok], warn: [...warn], bad: [...bad], info: [...info] }).toEqual(brand.colors);
   expect(surfaces).toEqual(brand.surfaces);
   expect(fonts.body).toBe(brand.fontFamily);
-  expect(fonts.display).toBe(brand.fontFamilyMonospace);
+  expect(fonts.mono).toBe(brand.fontFamilyMonospace);
   const { micro: _micro, ...scale } = typeScale;
   expect(scale).toEqual(brand.typeScale);
 });
@@ -26,7 +26,7 @@ it("uses Geist for UI and headings and Geist Mono for data", () => {
   expect(theme.fontFamily).toBe(fonts.body);
   expect(theme.headings.fontFamily).toBe(fonts.body);
   expect(theme.headings.fontWeight).toBe("600");
-  expect(theme.fontFamilyMonospace).toBe(fonts.display);
+  expect(theme.fontFamilyMonospace).toBe(fonts.mono);
 });
 it("sets the Console scale, soft radii and compact controls", () => {
   expect(typeScale).toEqual({ micro: 11, small: 12, body: 14, title: 16, section: 20, page: 28 });

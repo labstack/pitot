@@ -1,11 +1,10 @@
 import { ConfirmDialog } from "@labstack/ui";
-import { Text } from "@mantine/core";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, within } from "storybook/test";
 
 const meta = {
   id: "components-confirm-dialog", title: "Components/Confirm dialog", component: ConfirmDialog,
-  args: { opened: true, title: "Delete chat?", confirmLabel: "Delete chat", tone: "danger", onClose: fn(), onConfirm: fn(), children: <>Permanently delete <Text span ff="monospace">Checkout latency</Text> and its saved messages.</> },
+  args: { opened: true, title: "Delete chat?", confirmLabel: "Delete chat", tone: "danger", onClose: fn(), onConfirm: fn(), children: <>Permanently delete Checkout latency and its saved messages.</> },
 } satisfies Meta<typeof ConfirmDialog>;
 export default meta;
 type Story = StoryObj<typeof meta>;

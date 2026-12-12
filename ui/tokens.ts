@@ -47,7 +47,7 @@ export const typeScale = { micro: 11, small: 12, body: 14, title: 16, section: 2
 export const fonts = {
   /** Mono is for data: code, ids, timestamps, numeric cells, and the chart
    *  axes that borrow it. It no longer sets headings. */
-  display: '"Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+  mono: '"Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
   /** One grotesk for everything a person reads: UI, prose, headings, the
    *  brand lockup. Headings differ by weight and size, not by family. */
   body: '"Geist Variable", "Geist", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',

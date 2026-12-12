@@ -1,5 +1,5 @@
 import { LoadingSkeleton } from "./loading-skeleton";
-import { formatTimestamp } from "../../panels/units";
+import { Timestamp } from "./timestamp";
 import { ConfirmDialog, CopyCode, DataState, KeyValueList, Notice } from "@labstack/ui";
 import { Anchor, Box, Button, Group, Paper, Stack, Text, TextInput, Title } from "@mantine/core";
 import { Plus } from "@phosphor-icons/react";
@@ -84,10 +84,6 @@ function hintLabel(token: IngestToken) {
   return token.hint ? `foi_…${token.hint}` : "Not recorded";
 }
 
-function lastUsedLabel(token: IngestToken) {
-  return token.last_used_at ? formatTimestamp(Date.parse(token.last_used_at)) : "Never";
-}
-
 /** The one place a token's value appears. The state holding it lives in this
  *  page and dies with it; the mutation that produced it keeps nothing. */
 function CreatedToken({ created, config, onDone }: { created: { name: string; value: string }; config: string; onDone: () => void }) {
@@ -116,9 +112,9 @@ function TokenRow({ token, onRevoke, disabled }: { token: IngestToken; onRevoke:
       <Button variant="default" size="compact-sm" onClick={onRevoke} disabled={disabled} style={{ flex: "none" }}>Revoke</Button>
     </Group>
     <KeyValueList layout="grid" columns={3} items={[
-        { label: "Hint", value: <Text span ff="monospace" size="sm">{hintLabel(token)}</Text> },
-        { label: "Created", value: <time style={{ fontFamily: "var(--mantine-font-family-monospace)" }} dateTime={token.created_at}>{formatTimestamp(Date.parse(token.created_at))}</time> },
-        { label: "Last used", value: <Text span ff="monospace" size="sm">{lastUsedLabel(token)}</Text> },
+        { label: "Hint", value: <Text span ff={token.hint ? "monospace" : undefined} size="sm">{hintLabel(token)}</Text> },
+        { label: "Created", value: <Timestamp value={token.created_at} /> },
+        { label: "Last used", value: <Timestamp size="sm" value={token.last_used_at} empty="Never" /> },
       ]} />
   </Stack>;
 }
@@ -200,7 +196,7 @@ function IngestTokens({ hasToken, config }: { hasToken: boolean; config: string 
           <Stack gap="xs">
             <Group align="flex-end" wrap="nowrap">
               <TextInput label="Token name" description="Name the Collector or environment that will use it." placeholder="production-collector" inputWrapperOrder={["label", "description", "input", "error"]} maxLength={64} value={name} onChange={(event) => { create.reset(); setName(event.currentTarget.value); }} style={{ flex: 1 }} />
-              <Button type="submit" leftSection={<Plus size={16} weight="bold" />} loading={create.isPending} disabled={name.trim() === "" || atLimit}>Create token</Button>
+              <Button type="submit" leftSection={<Plus />} loading={create.isPending} disabled={name.trim() === "" || atLimit}>Create token</Button>
             </Group>
             {create.isError && <Notice tone="danger">{create.error.message}</Notice>}
             {atLimit && <Text c="dimmed" size="xs">This workspace has {limit} active tokens, the maximum. Revoke one to create another.</Text>}
@@ -259,7 +255,7 @@ export function ConnectTelemetry() {
           <CopyCode key={endpoint} value={endpoint} field={{ label: "Endpoint" }} label="Copy endpoint" />
           <Text c="dimmed" size="xs">{overTLS(endpoint, tlsConfigured) ? "OTLP over gRPC, secured with TLS." : "OTLP over gRPC. Pitot serves this endpoint in plaintext, so an exporter needs tls.insecure unless a proxy in front of it terminates TLS."}</Text>
           <TextInput label="Endpoint override" description="Set this when collectors reach Pitot through another hostname." value={endpointOverride} onChange={event => setEndpointOverride(event.currentTarget.value)}
-            styles={{ input: { fontFamily: "var(--mantine-font-family-monospace)" } }} />
+            classNames={{ input: "code-entry-input" }} />
         </Stack>
         <Stack gap="xs">
           <CopyCode title="Authorization" value={authorization} label="Copy authorization" />
