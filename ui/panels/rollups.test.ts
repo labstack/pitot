@@ -17,7 +17,12 @@ describe("serviceMapModel", () => {
     ]);
   });
 
-  it("uses the time covered by rollup buckets for request and call rates", () => {
+  it.each([
+    [undefined, 2, 1],
+    [120_000, 3, 1.5],
+    [180_000, 2, 1],
+    [60_000, null, null],
+  ])("uses the covered seconds for request and call rates with freshness %s", (fresh_to_ms, requestRate, callRate) => {
     const frame: Frame = {
       columns: [
         ...["kind", "service", "caller", "callee"].map(name => ({
@@ -30,8 +35,9 @@ describe("serviceMapModel", () => {
       rows: 2,
     };
 
-    const { nodes, edges } = serviceMapModel(frame, { from_ms: 30_000, to_ms: 150_000 });
-    expect(nodes[0].request_rate).toBe(2);
-    expect(edges[0].request_rate).toBe(1);
+    const window = { from_ms: 30_000, to_ms: 150_000, fresh_to_ms };
+    const { nodes, edges } = serviceMapModel(frame, window);
+    expect(nodes[0].request_rate).toBe(requestRate);
+    expect(edges[0].request_rate).toBe(callRate);
   });
 });

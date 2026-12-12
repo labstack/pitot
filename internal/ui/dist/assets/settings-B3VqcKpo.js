@@ -1,0 +1,1 @@
+import{n as e}from"./settings--r8kEpEA.js";var t=e;export{t as component};

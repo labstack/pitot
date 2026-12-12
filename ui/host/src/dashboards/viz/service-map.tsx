@@ -30,7 +30,7 @@ export function ServiceMapViz({ panel, title = panel.title, result, dark, height
   const [view, setView] = useState(fittedView);
   const dragging = useRef<{ x: number; y: number; initial: typeof view; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
-  const model = useMemo(() => serviceMapModel(result.frame!, result), [result.frame, result.from_ms, result.to_ms]);
+  const model = useMemo(() => serviceMapModel(result.frame!, result), [result.frame, result.from_ms, result.to_ms, result.fresh_to_ms]);
   const structure = useMemo(() => serviceMapStructure(model, measureText), [model, measureText]);
   const [cached, setCached] = useState<{ key: string; layout: MapLayout; model: typeof model }>();
   const [layoutError, setLayoutError] = useState<string>();
