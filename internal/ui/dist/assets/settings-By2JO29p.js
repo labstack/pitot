@@ -1,0 +1,1 @@
+import{n as e}from"./settings-BSuFCL0H.js";var t=e;export{t as component};

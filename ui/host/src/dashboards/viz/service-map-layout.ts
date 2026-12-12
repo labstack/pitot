@@ -158,6 +158,7 @@ const shortDuration = (value: number | null) => value === null ? "—" : Number(
 
 const textMeasure: NonNullable<ChartSize["measureText"]> = (text,font)=>Array.from(text).length*Number(font.match(/([\d.]+)px/)?.[1]??11)*.6;
 const protectedName=(name:string)=>Array.from(name).length>24?Array.from(name).slice(0,24).join("")+"…":name;
+const metricParts = (label: string) => label.split(/(?<![\p{L}\p{N}])(<?\d[\d,.]*%?)/u);
 
 /** Identity owns its line. Compact cards keep all metrics in the tooltip/Data view. */
 export function serviceCardLabels(n: ServiceNode, { width, scale, compact=false, measureText }: { width: number; scale: number; compact?:boolean; measureText?: ChartSize["measureText"] }) {
@@ -169,8 +170,10 @@ export function serviceCardLabels(n: ServiceNode, { width, scale, compact=false,
   const pair = `${shortNumber(n.request_rate)}/s · ${shortError(n.error_rate)}`;
   const detailed = `${formatValue("count", n.requests)} requests · ${formatValue("percent", n.error_rate)} request errors`;
   const labels = scale > 1 ? [`${detailed} · ${formatValue("ms", n.p95_ms)} p95`, detailed, pair, candidate] : [`${pair} · p95 ${shortDuration(n.p95_ms)}`, pair, candidate];
-  const metric = compact ? "" : labels.find(text => measure(text, `${metricSize}px ${fonts.display}`) <= available) ?? "";
-  return { name, metric, nameSize, metricSize, nameWidth: Math.max(0, available - glyph - 4 / scale) };
+  const metric = compact ? "" : labels.find(text =>
+    metricParts(text).reduce((sum, part, i) => sum + measure(part, `${metricSize}px ${i % 2 ? fonts.display : fonts.body}`), 0) <= available,
+  ) ?? "";
+  return { name, metric, metricParts: metricParts(metric), nameSize, metricSize, nameWidth: Math.max(0, available - glyph - 4 / scale) };
 }
 // Widths depend on names and fonts, never on live health/rate values.
 const slotWidths = new WeakMap<NonNullable<ChartSize["measureText"]>, Map<string,number>>();
