@@ -83,7 +83,8 @@ func TestServiceWindowAgreesAcrossOverviewAlertsDetectorAndDashboards(t *testing
 				t.Fatalf("request metrics: %+v", svc)
 			}
 			env := envs[0].Env
-			if env.P50 != svc.P50MS || env.P95 != *svc.P95MS || env.ErrorRate != *svc.ErrorRate || env.Throughput != 200 {
+			if env.P50 == nil || *env.P50 != svc.P50MS || env.P95 == nil || *env.P95 != *svc.P95MS ||
+				env.ErrorRate == nil || *env.ErrorRate != *svc.ErrorRate || env.Throughput != 200 {
 				t.Fatalf("alert %+v differs from overview %+v", env, svc)
 			}
 			// The preceding window contains one 8ms population, with 10 errors in 100 spans.
@@ -91,7 +92,8 @@ func TestServiceWindowAgreesAcrossOverviewAlertsDetectorAndDashboards(t *testing
 			if err := d.QueryRowScan(t.Context(), []any{&previous}, "SELECT "+rollupQuantileSQL(.95)+" FROM span_rollup WHERE service=? AND bucket<?", svc.Service, start); err != nil {
 				t.Fatal(err)
 			}
-			if math.Abs(env.P95Delta-(*svc.P95MS-previous)/previous*100) > 1e-10 || math.Abs(env.ErrorRateDelta-100) > 1e-10 || env.ThroughputDelta != 100 {
+			if env.P95Delta == nil || math.Abs(*env.P95Delta-(*svc.P95MS-previous)/previous*100) > 1e-10 ||
+				env.ErrorRateDelta == nil || math.Abs(*env.ErrorRateDelta-100) > 1e-10 || env.ThroughputDelta != 100 {
 				t.Fatalf("previous window: %+v", env)
 			}
 			findings := map[intelligence.AnomalyType]float64{}

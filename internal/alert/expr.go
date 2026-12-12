@@ -14,10 +14,19 @@ import (
 	"cel.dev/cel-go/common/types"
 )
 
-// Program is a compiled, ready-to-evaluate alert expression. Aliasing cel.Program
-// keeps the expression engine an implementation detail of this file — the rest of
-// the package (and callers) refer only to alert.Program.
-type Program = cel.Program
+// Program is a compiled alert expression and its span-data requirements.
+type Program struct {
+	impl     cel.Program
+	outbound bool
+	served   bool
+}
+
+func (p *Program) hasData(env Env) bool {
+	if p.outbound && env.CallErrorRate == nil {
+		return false
+	}
+	return env.ErrorRate != nil || p.outbound && !p.served
+}
 
 // alertCELEnv is the CEL environment shared by every compile. Each Env field
 // is declared as a typed variable so the type checker rejects unknown names and
@@ -30,6 +39,7 @@ func mustAlertCELEnv() *cel.Env {
 	env, err := cel.NewEnv(
 		cel.CrossTypeNumericComparisons(true),
 		cel.Variable("error_rate", cel.DoubleType),
+		cel.Variable("call_error_rate", cel.DoubleType),
 		cel.Variable("p50", cel.DoubleType),
 		cel.Variable("p95", cel.DoubleType),
 		cel.Variable("throughput", cel.DoubleType),
@@ -50,7 +60,7 @@ func mustAlertCELEnv() *cel.Env {
 
 // CompileExpression compiles a CEL expression against the alert environment and
 // validates that it type-checks to a boolean.
-func CompileExpression(expression string) (Program, error) {
+func CompileExpression(expression string) (*Program, error) {
 	if expression == "" {
 		return nil, fmt.Errorf("expression must not be empty")
 	}
@@ -69,7 +79,41 @@ func CompileExpression(expression string) (Program, error) {
 	if err != nil {
 		return nil, fmt.Errorf("build program: %w", err)
 	}
-	return prog, nil
+	out := &Program{impl: prog}
+	for _, ident := range ast.MatchDescendants(ast.NavigateAST(checked.NativeRep()), ast.KindMatcher(ast.IdentKind)) {
+		switch strings.TrimPrefix(ident.AsIdent(), ".") {
+		case "call_error_rate":
+			out.outbound = out.outbound || !localIdentifier(ident)
+		case "error_rate", "p50", "p95", "error_rate_delta", "p95_delta":
+			out.served = out.served || !localIdentifier(ident)
+		}
+	}
+	return out, nil
+}
+
+// CEL macros can shadow the alert variables with a comprehension's local names.
+func localIdentifier(ident ast.NavigableExpr) bool {
+	name := ident.AsIdent()
+	for child := ident; ; {
+		parent, ok := child.Parent()
+		if !ok {
+			return false
+		}
+		if parent.Kind() == ast.ComprehensionKind {
+			comp := parent.AsComprehension()
+			switch child.ID() {
+			case comp.LoopCondition().ID(), comp.LoopStep().ID():
+				if name == comp.IterVar() || name == comp.IterVar2() || name == comp.AccuVar() {
+					return true
+				}
+			case comp.Result().ID():
+				if name == comp.AccuVar() {
+					return true
+				}
+			}
+		}
+		child = parent
+	}
 }
 
 // CEL reserves the standalone identifier "namespace". Use an equally wide
@@ -170,24 +214,32 @@ func issueMessage(e *cel.Error) string {
 // eval time.
 func celActivation(env Env) map[string]any {
 	return map[string]any{
-		"error_rate":       env.ErrorRate,
-		"p50":              env.P50,
-		"p95":              env.P95,
+		"error_rate":       nullableNumber(env.ErrorRate),
+		"call_error_rate":  nullableNumber(env.CallErrorRate),
+		"p50":              nullableNumber(env.P50),
+		"p95":              nullableNumber(env.P95),
 		"throughput":       env.Throughput,
 		"log_count":        env.LogCount,
 		"z_score":          env.ZScore,
 		"health_score":     env.HealthScore,
-		"error_rate_delta": env.ErrorRateDelta,
-		"p95_delta":        env.P95Delta,
+		"error_rate_delta": nullableNumber(env.ErrorRateDelta),
+		"p95_delta":        nullableNumber(env.P95Delta),
 		"throughput_delta": env.ThroughputDelta,
 		"service":          env.Service,
 		namespaceBinding:   env.Namespace,
 	}
 }
 
+func nullableNumber(value *float64) any {
+	if value == nil {
+		return nil
+	}
+	return *value
+}
+
 // EvalExpression runs a compiled program with the given environment.
-func EvalExpression(prog Program, env Env) (bool, error) {
-	out, _, err := prog.Eval(celActivation(env))
+func EvalExpression(prog *Program, env Env) (bool, error) {
+	out, _, err := prog.impl.Eval(celActivation(env))
 	if err != nil {
 		return false, fmt.Errorf("eval expression: %w", err)
 	}
@@ -200,7 +252,7 @@ func EvalExpression(prog Program, env Env) (bool, error) {
 
 // SafeEval wraps EvalExpression with panic recovery, logging unexpected panics
 // via slog. Returns false on panic.
-func SafeEval(prog Program, env Env) (result bool, err error) {
+func SafeEval(prog *Program, env Env) (result bool, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("alert: expression eval panic", "panic", r, "stack", string(debug.Stack()))

@@ -5,11 +5,16 @@ package rollupsql
 import "fmt"
 
 const (
-	Served              = "(kind IS NULL OR kind NOT IN ('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER'))"
+	outboundKinds       = "('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER')"
+	outbound            = "kind IN " + outboundKinds
+	Served              = "(kind IS NULL OR kind NOT IN " + outboundKinds + ")"
 	servedError         = Served + " AND status='STATUS_CODE_ERROR'"
 	ServedSpans         = "coalesce(sum(spans) FILTER (WHERE " + Served + "),0)"
 	ServedErrorSpans    = "coalesce(sum(spans) FILTER (WHERE " + servedError + "),0)"
 	RequestErrorRate    = "(" + ServedErrorSpans + "::DOUBLE / nullif(" + ServedSpans + ",0))"
+	outboundSpans       = "sum(spans) FILTER (WHERE " + outbound + ")"
+	outboundErrorSpans  = "coalesce(sum(spans) FILTER (WHERE " + outbound + " AND status='STATUS_CODE_ERROR'),0)"
+	CallErrorRate       = "(" + outboundErrorSpans + "::DOUBLE / nullif(" + outboundSpans + ",0))"
 	RawServedSpans      = "count(*) FILTER (WHERE " + Served + ")"
 	RawServedErrorSpans = "count(*) FILTER (WHERE " + servedError + ")"
 	RawRequestErrorRate = "(" + RawServedErrorSpans + "::DOUBLE / nullif(" + RawServedSpans + ",0))"
@@ -50,6 +55,7 @@ func NamespaceServiceWindow(where, bucket string) string {
 ), counts AS (
     SELECT ` + group + `, sum(spans)::BIGINT AS spans, ` + ServedErrorSpans + `::BIGINT AS error_spans,
            ` + RequestErrorRate + ` AS error_rate,
+           ` + CallErrorRate + ` AS call_error_rate,
            ` + ServedSpans + `::BIGINT AS served_spans
     FROM scoped GROUP BY ` + group + `
 ), entries AS (
@@ -69,6 +75,6 @@ func NamespaceServiceWindow(where, bucket string) string {
     FROM cdf GROUP BY ` + group + `
 )
 SELECT ` + group + `, spans, served_spans, error_spans, error_rate,
-       coalesce(p50,0) AS p50, coalesce(p95,0) AS p95
+       coalesce(p50,0) AS p50, coalesce(p95,0) AS p95, call_error_rate
 FROM counts LEFT JOIN latency USING (` + group + `)`
 }

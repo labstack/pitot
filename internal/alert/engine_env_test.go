@@ -3,6 +3,8 @@ package alert
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,20 +16,20 @@ import (
 
 func TestAlertEnvErrorRateUsesServedSpans(t *testing.T) {
 	eng, _ := newTestEngine(t)
-	seedAlertRequests(t, eng, 100, 10)
+	seedAlertRequests(t, eng, 100, 10, 100)
 	envs := eng.buildEnvs(t.Context())
 	if envs == nil {
 		t.Fatal("buildEnvs failed")
 	}
 	env := envs.services[serviceTarget{"monk", "server"}]
-	if env.ErrorRate != .10 || env.P95 < 19 || env.P95 > 22 {
+	if env.ErrorRate == nil || *env.ErrorRate != .10 || env.P95 == nil || *env.P95 < 19 || *env.P95 > 22 {
 		t.Fatalf("env=%+v; want 0.10 request error rate and p95 near 20 ms", env)
 	}
 }
 
 func TestAlertSkipsTargetsWithoutServedSpans(t *testing.T) {
 	eng, store := newTestEngine(t)
-	seedAlertRequests(t, eng, 0, 0)
+	seedAlertRequests(t, eng, 0, 0, 100)
 	rule, err := store.CreateRule(Rule{Name: "Errors", Enabled: true, Namespace: "monk", Service: "server", Expression: "error_rate >= 0"})
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +45,66 @@ func TestAlertSkipsTargetsWithoutServedSpans(t *testing.T) {
 	}
 }
 
-func seedAlertRequests(t *testing.T, eng *Engine, requests, errors int) {
+func TestAlertCallErrorRateForOutboundOnlyService(t *testing.T) {
+	eng, store := newTestEngine(t)
+	db, at := seedAlertRequests(t, eng, 0, 0, 40)
+	querytest.SeedSpanRollup(t, db, at, "orbit", "server", "SPAN_KIND_SERVER", 500, 500, 20)
+	querytest.SeedSpanRollup(t, db, at, "orbit", "server", "SPAN_KIND_PRODUCER", 100, 20, 20)
+	querytest.SeedSpanRollup(t, db, at, "monk", "ingress", "SPAN_KIND_SERVER", 100, 100, 20)
+
+	callRule, err := store.CreateRule(Rule{Name: "Call errors", Enabled: true, Service: "server", Expression: "call_error_rate > 0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	results, err := eng.Test(t.Context(), callRule)
+	if err != nil || len(results) != 2 || !results[0].Triggered || !results[1].Triggered {
+		t.Fatalf("outbound rule test: %+v, %v", results, err)
+	}
+	data, err := json.Marshal(results[0].Env)
+	if err != nil || !strings.Contains(string(data), `"call_error_rate":0.4`) || !strings.Contains(string(data), `"error_rate":null`) {
+		t.Fatalf("outbound-only environment: %s, %v", data, err)
+	}
+	for _, tc := range []struct{ service, expression string }{
+		{"server", "error_rate > 0.1"},
+		{"server", "call_error_rate > 0.1 || error_rate > 0.1"},
+		{"server", "call_error_rate > 0.1 || [1].exists(error_rate, .error_rate > 0.1)"},
+		{"ingress", "error_rate > 0.1 || call_error_rate > 0.1"},
+		{"server", "[1].exists(call_error_rate, call_error_rate > 0)"},
+	} {
+		rule, err := store.CreateRule(Rule{Name: tc.expression, Enabled: true, Namespace: "monk", Service: tc.service, Expression: tc.expression})
+		if err != nil {
+			t.Fatal(err)
+		}
+		results, err := eng.Test(t.Context(), rule)
+		if err != nil || len(results) != 1 || !results[0].NoData || results[0].Triggered {
+			t.Fatalf("%s/%s: %+v, %v", tc.service, tc.expression, results, err)
+		}
+	}
+	servedRule := Rule{Namespace: "monk", Service: "ingress", Expression: "error_rate > 0.1 && [1].exists(call_error_rate, call_error_rate > 0)"}
+	served, err := eng.Test(t.Context(), servedRule)
+	if err != nil || len(served) != 1 || !served[0].Triggered || served[0].Env.CallErrorRate != nil {
+		t.Fatalf("served-only rule with a macro-local variable: %+v, %v", served, err)
+	}
+	scopedCallRule := Rule{Namespace: "monk", Service: "server", Expression: "call_error_rate > 0.1 && [1].exists(error_rate, error_rate > 0)"}
+	outbound, err := eng.Test(t.Context(), scopedCallRule)
+	if err != nil || len(outbound) != 1 || !outbound[0].Triggered {
+		t.Fatalf("outbound-only rule with a macro-local variable: %+v, %v", outbound, err)
+	}
+	eng.evaluateOnce(t.Context())
+	firing, err := store.ListAlerts("firing", "", "", "")
+	rates := map[string]float64{}
+	for _, a := range firing {
+		if a.RuleID != callRule.ID {
+			t.Errorf("rule with missing inputs fired: %+v", a)
+		}
+		rates[a.Namespace] = a.Value
+	}
+	if err != nil || len(firing) != 2 || rates["monk"] != .40 || rates["orbit"] != .20 {
+		t.Fatalf("call error alerts: %+v, %v", firing, err)
+	}
+}
+
+func seedAlertRequests(t *testing.T, eng *Engine, requests, errors, clientErrors int) (*sql.DB, time.Time) {
 	t.Helper()
 	db, err := sql.Open("duckdb", "")
 	if err != nil {
@@ -59,13 +120,16 @@ func seedAlertRequests(t *testing.T, eng *Engine, requests, errors int) {
 	}
 	querytest.CreateSummaryFixtures(t, db)
 	at := time.Now().UTC().Truncate(time.Minute).Add(-time.Minute)
-	querytest.SeedSpanRollup(t, db, at, "monk", "server", "SPAN_KIND_SERVER", requests, errors, 20)
-	querytest.SeedSpanRollup(t, db, at, "monk", "server", "SPAN_KIND_CLIENT", 100, 100, 200)
-	if _, err := db.Exec(`INSERT INTO service_rollup VALUES ('monk',$1,'server',$2,$3,$4,0)`, at, requests+100, requests, errors+100); err != nil {
+	if requests > 0 {
+		querytest.SeedSpanRollup(t, db, at, "monk", "server", "SPAN_KIND_SERVER", requests, errors, 20)
+	}
+	querytest.SeedSpanRollup(t, db, at, "monk", "server", "SPAN_KIND_CLIENT", 100, clientErrors, 200)
+	if _, err := db.Exec(`INSERT INTO service_rollup VALUES ('monk',$1,'server',$2,$3,$4,0)`, at, requests+100, requests, errors+clientErrors); err != nil {
 		t.Fatal(err)
 	}
 	eng.duck = &engine.Duck{DB: db}
 	eng.envOverride = nil
+	return db, at
 }
 
 // buildEnvs feeds CEL rules from a SQL aggregate over the service and span rollups. DuckDB
@@ -133,8 +197,8 @@ func TestAlertRulesMeasureOnlyTheirNamespaceInTheCurrentWindow(t *testing.T) {
 	if env.LogCount != 10 {
 		t.Errorf("LogCount = %v, want 10 (sum(log_count) is HUGEINT — lost in conversion?)", env.LogCount)
 	}
-	if env.P95 < 19 || env.P95 > 22 {
-		t.Errorf("P95 = %v, want 20", env.P95)
+	if env.P95 == nil || *env.P95 < 19 || *env.P95 > 22 {
+		t.Errorf("P95 outside expected range: %+v", env)
 	}
 	// The clock advances even when a service stops publishing.
 	if _, ok := envs[serviceTarget{"acme", "stale"}]; ok {
@@ -142,7 +206,8 @@ func TestAlertRulesMeasureOnlyTheirNamespaceInTheCurrentWindow(t *testing.T) {
 	}
 
 	other := envs[serviceTarget{"globex", "api"}]
-	if env.ErrorRate != .9 || other.ErrorRate != 0 || other.Throughput != 1000 || other.LogCount != 77 || other.P95 < 180 {
+	if env.ErrorRate == nil || *env.ErrorRate != .9 || other.ErrorRate == nil || *other.ErrorRate != 0 ||
+		other.Throughput != 1000 || other.LogCount != 77 || other.P95 == nil || *other.P95 < 180 {
 		t.Fatalf("acme=%+v globex=%+v", env, other)
 	}
 	rule, err := store.CreateRule(Rule{Name: "Errors", Enabled: true, Namespace: " acme ", Service: "api", Expression: "error_rate > 0.8"})

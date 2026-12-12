@@ -89,8 +89,12 @@ prevents a single failure on a quiet service from triggering this rule.
 Request errors (`error_rate`) measure the fraction of served spans with error
 status. Served spans include all span kinds except client and producer.
 `p50` and `p95` merge latency bins from served spans across the whole window.
-The engine skips services with no served spans before evaluating any rule.
-For example, a `log_count > 0` rule does not evaluate a logs-only service.
+`call_error_rate > 0.1` alerts when more than 10% of a service's client and
+producer spans have error status. Both rates range from 0 to 1. Each rate is
+null when the service has no spans of the corresponding kinds. A rule skips
+the target if it references a null variable. Targets with only outbound spans
+can be evaluated by rules that read `call_error_rate` and require no served-span
+metrics. A logs-only service still has no alert data.
 
 **Migrating existing thresholds.** Earlier versions averaged minute error rates
 and minute percentiles with equal weight. A busy minute now contributes in
@@ -111,9 +115,9 @@ An alert moves through three states:
 - **resolved**: the expression went false. If `notify_on_resolve` is set, that
   is delivered too.
 
-When a service has no served spans in the evaluation window, any pending hold
-starts over on the next matching evaluation. Firing alerts stay open until
-served spans return.
+When the data a rule requires is missing, any pending hold starts over on the
+next matching evaluation. Firing alerts stay open until the required data
+returns.
 
 `cooldown_s` then holds the rule quiet for that long after resolving, which is
 what stops a metric hovering at the threshold from delivering repeatedly.
@@ -127,9 +131,8 @@ notification when `notify_on_resolve` is set.
 
 Each namespace and service pair has its own metrics, hold timer, cooldown and
 episode history. A wildcard discovers matching pairs from recent rollups.
-If a service stops reporting served spans, its open episode waits for new
-request data. Narrowing a rule drops pending episodes and resolves firing
-episodes outside its new scope.
+Narrowing a rule drops pending episodes and resolves firing episodes outside
+its new scope.
 
 Before namespace scoping, every rule evaluated combined telemetry. On upgrade,
 pending episodes are dropped and firing episodes are resolved without sending

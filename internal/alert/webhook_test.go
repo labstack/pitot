@@ -28,7 +28,8 @@ func makeTestCtx(state, service string) ActionContext {
 
 func TestRenderTemplate_Basic(t *testing.T) {
 	ctx := makeTestCtx("firing", "api")
-	body, err := RenderTemplate(`{"service":"{{.Alert.Service}}","state":"{{.Alert.State}}"}`, ctx)
+	ctx.Env.ErrorRate = new(0.05)
+	body, err := RenderTemplate(`{"service":"{{.Alert.Service}}","state":"{{.Alert.State}}","request_error":{{printf "%.2f" .Env.ErrorRate}},"call_error":{{json .Env.CallErrorRate}}}`, ctx)
 	if err != nil {
 		t.Fatalf("RenderTemplate: %v", err)
 	}
@@ -37,6 +38,9 @@ func TestRenderTemplate_Basic(t *testing.T) {
 	}
 	if !strings.Contains(body, `"firing"`) {
 		t.Errorf("body missing state: %q", body)
+	}
+	if !strings.Contains(body, `"request_error":0.05,"call_error":null`) {
+		t.Errorf("body missing numeric request and null call error rates: %q", body)
 	}
 }
 

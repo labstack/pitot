@@ -206,10 +206,14 @@ func collectAlertEnv(source string) ([]field, error) {
 			)
 		}
 		seen[sf.Name] = true
+		valueType := sf.Type
+		if valueType.Kind() == reflect.Pointer {
+			valueType = valueType.Elem()
+		}
 		out = append(out, field{
 			GoName: sf.Name,
 			Key:    name,
-			Type:   typeName(sf.Type),
+			Type:   typeName(valueType),
 			Doc:    docs[sf.Name],
 		})
 	}
@@ -252,7 +256,9 @@ func renderAlertEnv(vars []field) []byte {
 	b.WriteString("Use CEL's standard operators and functions, such as `&&`, `||`, `!`, and\n")
 	b.WriteString("`service.startsWith(\"checkout\")`. Numeric variables are doubles; cross-type\n")
 	b.WriteString("numeric comparisons let you compare them with integer literals, as in\n")
-	b.WriteString("`error_rate > 0.02 && throughput > 10` or `p95 > 500`.\n\n")
+	b.WriteString("`error_rate > 0.02 && throughput > 10`, `p95 > 500`, or `call_error_rate > 0.1`.\n\n")
+	b.WriteString("A rule skips a target when any variable it references is null. Services with no served spans\n")
+	b.WriteString("can be evaluated by rules that read `call_error_rate` and require no served-span metrics.\n\n")
 
 	b.WriteString("| Variable | Type | Means |\n")
 	b.WriteString("|---|---|---|\n")

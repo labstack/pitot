@@ -19,8 +19,9 @@ const when = (value?: string) => value ? exactTimestamp(value) : "—";
 const charts: Record<string, string> = { error_rate: "spans | error_rate()", p95: "spans | p95(duration)", throughput: "spans | count()", log_count: "logs | count()" };
 
 /** A PitotQL query for what the rule watches, named by the first variable it reads. */
-function ruleQuery(rule: Pick<Rule, "namespace" | "service" | "expression">): string {
-  const watched = variables(rule.expression).map(name => name.replace(/_delta$/, "")).find(name => name in charts) ?? "throughput";
+function ruleQuery(rule: Pick<Rule, "namespace" | "service" | "expression">): string | undefined {
+  const watched = variables(rule.expression).map(name => name.replace(/_delta$/, "")).find(name => name === "call_error_rate" || name in charts) ?? "throughput";
+  if (watched === "call_error_rate") return undefined;
   const [source, measure] = charts[watched].split(" | ");
   const filters: string[] = [], groups: string[] = [];
   for (const field of ["namespace", "service"] as const) {
@@ -95,13 +96,14 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
           <Table.Thead><Table.Tr><Table.Th>Rule</Table.Th><Table.Th>Namespace</Table.Th><Table.Th>Service</Table.Th><Table.Th>Expression</Table.Th><Table.Th>State</Table.Th><Table.Th>Last fired</Table.Th><Table.Th>Enabled</Table.Th><Table.Th w={48}><Text size="xs" c="dimmed">Actions</Text></Table.Th></Table.Tr></Table.Thead>
           <Table.Tbody>{rules.data?.map(rule => {
             const now = active(rule);
+            const exploreQuery = ruleQuery(rule);
             return <Table.Tr key={rule.id}>
               <Table.Td><Text size="sm" fw={500}>{rule.name}</Text>{rule.description && <Text size="xs" c="dimmed">{rule.description}</Text>}
                 {rule.email_status && emailIssues[rule.email_status] && <Group gap={6} mt={4} role="status"><StatusBadge tone={emailIssues[rule.email_status].tone}>{emailIssues[rule.email_status].label}</StatusBadge>{rule.email_status_detail && <Text size="xs" c="dimmed">{rule.email_status_detail}</Text>}</Group>}</Table.Td>
               <Table.Td><Text size="sm">{rule.namespace || "All namespaces"}</Text></Table.Td>
               <Table.Td><Text size="sm">{rule.service && rule.service !== "*" ? rule.service : "All services"}</Text></Table.Td>
               <Table.Td><Text size="xs" ff="monospace">{rule.expression}</Text>
-                <Button size="compact-xs" variant="subtle" px={0} onClick={() => onExplore(ruleQuery(rule))}>Open in Explore</Button></Table.Td>
+                {exploreQuery && <Button size="compact-xs" variant="subtle" px={0} onClick={() => onExplore(exploreQuery)}>Open in Explore</Button>}</Table.Td>
               <Table.Td>{!rule.enabled ? <StatusBadge tone="neutral">Disabled</StatusBadge> : !alerts.isSuccess ? <StatusBadge tone="neutral">Unknown</StatusBadge>
                 : now.length > 0 ? <Group gap={4}>{now.map(a => <StatusBadge key={a.id} tone={stateTone[a.state] ?? "neutral"}>{a.state.charAt(0).toUpperCase() + a.state.slice(1)} · {a.namespace && `${a.namespace}/`}{a.service}</StatusBadge>)}</Group> : <StatusBadge tone="success">Ok</StatusBadge>}</Table.Td>
               <Table.Td><Text size="sm" ff="monospace">{alerts.isSuccess ? when(lastFired(rule)) : "—"}</Text></Table.Td>
@@ -152,7 +154,7 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
               : r.no_data && !r.triggered ? <StatusBadge tone="warning">No recent data</StatusBadge>
               : <StatusBadge tone={r.triggered ? "danger" : "success"}>{r.triggered ? "Would fire" : "Quiet"}</StatusBadge>}
           </Group>
-          {r.no_data ? <Text size="xs" c="dimmed">This target has no served spans in the evaluation window.</Text>
+          {r.no_data ? <Text size="xs" c="dimmed">This target is missing span data required by the rule.</Text>
             : <Text size="xs" c="dimmed" ff="monospace">{variables(tested.rule.expression).filter(name => typeof r.env?.[name] === "number").map(name => `${name} ${formatValue(name, r.env![name] as number)}`).join(" · ")}</Text>}
         </Stack>)}</Stack>}
     </Modal>}

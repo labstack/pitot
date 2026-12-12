@@ -76,7 +76,7 @@ func (h *mailHarness) rule(t *testing.T, name string, recipients ...string) Rule
 }
 
 func (h *mailHarness) fire(rule Rule) {
-	h.engine.transition(rule, true, Env{Service: "api", ErrorRate: 0.5}, h.now)
+	h.engine.transition(rule, true, Env{Service: "api", ErrorRate: new(0.5)}, h.now)
 }
 
 func (h *mailHarness) drain() { h.engine.drainEmail(context.Background()) }
@@ -93,7 +93,7 @@ func (h *mailHarness) ruleStatus(t *testing.T, id string) Rule {
 func TestEmailReachesEveryRecipientAndReportsSent(t *testing.T) {
 	h := newMailHarness(t, 30)
 	rule := h.rule(t, "errors", "a@example.com", "b@example.com")
-	h.engine.transition(rule, true, Env{Namespace: "acme", Service: "api", ErrorRate: .5}, h.now)
+	h.engine.transition(rule, true, Env{Namespace: "acme", Service: "api", ErrorRate: new(.5)}, h.now)
 	h.drain()
 	if len(h.box.to("a@example.com")) != 1 || len(h.box.to("b@example.com")) != 1 {
 		t.Fatalf("mails = %+v", h.box.mails)
@@ -286,7 +286,7 @@ func TestLimitSurvivesRestart(t *testing.T) {
 	h.fire(h.rule(t, "one", "a@example.com"))
 	h.drain()
 
-	restarted := &Engine{store: h.store, programs: map[string]Program{}, now: h.engine.now}
+	restarted := &Engine{store: h.store, programs: map[string]*Program{}, now: h.engine.now}
 	box := &outbox{}
 	restarted.EnableEmail(EmailConfig{Send: box.send, HourlyLimit: 1})
 	rule := h.rule(t, "two", "a@example.com")
@@ -694,7 +694,7 @@ func TestRestartResumesQueuedMailAndDoesNotResendFinished(t *testing.T) {
 	queued := h.rule(t, "queued", "wait@example.com")
 	h.fire(queued)
 
-	restarted := &Engine{store: h.store, programs: map[string]Program{}, now: h.engine.now}
+	restarted := &Engine{store: h.store, programs: map[string]*Program{}, now: h.engine.now}
 	box := &outbox{}
 	restarted.EnableEmail(EmailConfig{Send: box.send, HourlyLimit: 30})
 	restarted.recoverEmail(context.Background())
@@ -882,7 +882,7 @@ func TestMailQueuedBeforeSMTPWasRemovedIsMarkedFailed(t *testing.T) {
 	rule := h.rule(t, "errors", "a@example.com")
 	h.fire(rule)
 
-	without := &Engine{store: h.store, programs: map[string]Program{}}
+	without := &Engine{store: h.store, programs: map[string]*Program{}}
 	without.failUndeliverableEmail(context.Background())
 	stored := h.ruleStatus(t, rule.ID)
 	if stored.EmailStatus != "failed" || !strings.Contains(stored.EmailStatusDetail, "SMTP") {

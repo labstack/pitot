@@ -100,7 +100,7 @@ export function RuleForm({ rule, onClose, onSave }: { rule?: Rule; onClose(): vo
           </Menu>
         </Group>
         <Textarea aria-label="Expression" required autosize minRows={2} ff="monospace" value={draft.expression} onChange={event => set({ expression: event.currentTarget.value })}
-          description="Use a CEL condition such as error_rate > 0.05 && throughput > 10. Request errors (error_rate) range from 0 to 1 and p95 is in milliseconds. Both use served spans. Rules skip services with no served spans." />
+          description="Use error_rate for served requests or call_error_rate for outbound calls. Both range from 0 to 1. For example, call_error_rate > 0.1 alerts on more than 10% failed calls, including on outbound-only services. Rules skip targets when a referenced value is missing. Latency is in milliseconds." />
         {mistake && <Text size="xs" c="warn" role="status">{mistake}</Text>}
       </Stack>
       <Group grow align="flex-start">

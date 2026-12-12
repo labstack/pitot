@@ -26,6 +26,18 @@ var webhookClient = &http.Client{
 
 const defaultTemplate = `{"rule":{{json .Rule.Name}},"namespace":{{json .Alert.Namespace}},"service":{{json .Alert.Service}},"state":{{json .Alert.State}},"event":{{json .Event}},"value":{{json .Alert.Value}}}`
 
+// Template lookups call these methods before reading the embedded fields.
+// Available values remain numbers for printf and comparisons, and json still
+// uses Env's field names and nulls.
+type templateEnv struct{ Env }
+
+func (e templateEnv) ErrorRate() any      { return nullableNumber(e.Env.ErrorRate) }
+func (e templateEnv) CallErrorRate() any  { return nullableNumber(e.Env.CallErrorRate) }
+func (e templateEnv) P50() any            { return nullableNumber(e.Env.P50) }
+func (e templateEnv) P95() any            { return nullableNumber(e.Env.P95) }
+func (e templateEnv) ErrorRateDelta() any { return nullableNumber(e.Env.ErrorRateDelta) }
+func (e templateEnv) P95Delta() any       { return nullableNumber(e.Env.P95Delta) }
+
 // RenderTemplate renders tmplStr against ctx using Go text/template.
 // If tmplStr is empty, the defaultTemplate is used.
 func RenderTemplate(tmplStr string, ctx ActionContext) (string, error) {
@@ -37,7 +49,11 @@ func RenderTemplate(tmplStr string, ctx ActionContext) (string, error) {
 		return "", fmt.Errorf("webhook: parse template: %w", err)
 	}
 	var buf bytes.Buffer
-	if err := t.Execute(&buf, ctx); err != nil {
+	data := struct {
+		ActionContext
+		Env templateEnv
+	}{ctx, templateEnv{ctx.Env}}
+	if err := t.Execute(&buf, data); err != nil {
 		return "", fmt.Errorf("webhook: render template: %w", err)
 	}
 	return buf.String(), nil

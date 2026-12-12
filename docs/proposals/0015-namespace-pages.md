@@ -146,9 +146,12 @@ service_map rollup panels (`internal/query/rollup_panels.go`). The shared
 definition replaces `rollupsql.ErrorRate` at its source, so every caller moves
 together. Existing alert rules evaluate against the new definition. A scope
 with no served spans reports zero requests and null request error rate and p95.
-The alert engine skips that target before evaluating any rule, including
-`log_count > 0` on a logs-only service. Missing data resets pending holds.
-Firing alerts stay open until the target has served spans again.
+The alert engine skips a rule when any variable it reads is null. Rules that
+read `call_error_rate` can evaluate outbound-only services if they require no
+served-span metrics. `call_error_rate` measures the share of CLIENT and PRODUCER
+spans with error status. A logs-only service still has no alert data. Missing
+data resets pending holds. Firing alerts stay open until the required data
+returns.
 
 HTTP 4xx (decided): span status is the source of truth. OpenTelemetry HTTP
 semantic conventions leave server spans with 4xx responses unset, so no rule is
