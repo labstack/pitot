@@ -1,14 +1,9 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { DashboardPage } from "../dashboards/page";
-import { parseSearch, toSearchParams } from "../dashboards/search";
+import { DashboardsIndexPage } from "../dashboards/index-page";
 
-export const Route = createFileRoute("/dashboards/")({
-  component: DashboardIndex,
-  validateSearch: (raw: Record<string, unknown>) => toSearchParams(parseSearch(raw)),
-});
+export const Route = createFileRoute("/dashboards/")({ component: DashboardIndex });
 
 function DashboardIndex() {
-  const search = parseSearch(Route.useSearch() as Record<string, unknown>);
   const navigate = useNavigate();
-  return <DashboardPage search={search} onSearch={() => undefined} onOpen={(dashboardId, replace) => void navigate({ to: "/dashboards/$dashboardId", params: { dashboardId }, search: toSearchParams(search), replace })} />;
+  return <DashboardsIndexPage onOpen={dashboardId => void navigate({ to: "/dashboards/$dashboardId", params: { dashboardId }, search: {} })} />;
 }

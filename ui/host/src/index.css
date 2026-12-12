@@ -47,7 +47,113 @@ body,
   box-shadow: 0 0 0 2px var(--labstack-focus);
 }
 
+.shell-header {
+  background: color-mix(in srgb, var(--labstack-ground) 90%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+/* Canon @labstack/ui 2026.12.10 supplies the inset surface and distinct nav fills. */
+.shell-rail-surface {
+  background: var(--labstack-inset);
+}
+
+.shell-nav-item {
+  border-radius: var(--mantine-radius-xl);
+}
+
+@media (hover: hover) {
+  .shell-nav-item:not([data-active]):hover {
+    background: var(--labstack-hover);
+  }
+}
+
+.shell-nav-item[data-active] {
+  background: var(--labstack-selected, var(--mantine-color-accent-light));
+}
+
+[data-rail-collapsed] .shell-nav-item {
+  justify-content: center;
+  padding-inline: 0;
+  min-height: 37px;
+}
+
+[data-rail-collapsed] .mantine-NavLink-section {
+  margin: 0;
+}
+
+[data-rail-collapsed] .mantine-NavLink-body {
+  display: none;
+}
+
+.shell-drawer-content {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.shell-drawer-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.shell-account-trigger {
+  display: grid;
+  place-items: center;
+  border-radius: var(--mantine-radius-xl);
+}
+
+.palette-header {
+  padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+}
+
+.palette-search.mantine-Input-input {
+  border-radius: 0;
+}
+
+.palette-actions.mantine-Spotlight-actionsList {
+  max-height: min(52dvh, 400px);
+  padding-inline: var(--mantine-spacing-xs);
+  border-color: var(--labstack-border-soft);
+}
+
+.palette-action[data-action] {
+  padding: 7px var(--mantine-spacing-sm);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.palette-action[data-selected] {
+  background: var(--labstack-selected);
+  color: var(--labstack-selected-text);
+}
+
+.palette-group::before {
+  text-transform: none;
+  font-weight: 500;
+  padding-inline-start: var(--mantine-spacing-sm);
+  padding-block-end: 4px;
+}
+
+.palette-footer {
+  border-color: var(--labstack-border-soft);
+}
+
+.rail-section-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--mantine-color-dimmed);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.rail-chat {
+  position: relative;
+}
+
 .rail-chat-actions {
+  position: absolute;
+  inset-inline-end: 7px;
+  top: 50%;
+  transform: translateY(-50%);
   opacity: 0;
   transition: opacity 120ms ease;
 }
@@ -58,7 +164,15 @@ body,
   opacity: 1;
 }
 
+.rail-chat:is(:hover, :focus-within) .shell-nav-item {
+  padding-inline-end: 36px;
+}
+
 @media (hover: none) {
+  .rail-chat .shell-nav-item {
+    padding-inline-end: 36px;
+  }
+
   .rail-chat-actions {
     opacity: 1;
   }

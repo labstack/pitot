@@ -1,4 +1,4 @@
-import { Button, Group, Menu, SegmentedControl, Switch, Text, TextInput, Tooltip } from "@mantine/core";
+import { Button, Group, Menu, Switch, Text, TextInput, Tooltip } from "@mantine/core";
 import { ArrowClockwise, CaretDown, Clock, ClockCounterClockwise, MagnifyingGlassMinus, PencilSimple } from "@phosphor-icons/react";
 import { iconSize } from "../icons";
 import { useMediaQuery } from "@mantine/hooks";
@@ -28,10 +28,10 @@ export function RangeMenu({ time, onRange, onAbsolute, inHeader = false }: { tim
   const portal = inHeader && !phone;
   useEffect(() => { setHost(portal ? document.getElementById("shell-time-range") : null); }, [portal]);
   const trigger = (text: string, description?: TimestampDescription) => <Menu.Target>
-    <Button variant="default" size="sm" leftSection={<Clock />} rightSection={<CaretDown />} {...description}>{text}</Button>
+    <Button variant="default" size="sm" maw={240} leftSection={<Clock />} rightSection={<CaretDown />} {...description}><Text span inherit fw={400} truncate>{text}</Text></Button>
   </Menu.Target>;
   const menu = <Menu position="bottom-end" withinPortal opened={opened} onChange={setOpened}>
-    {time.from && time.to ? <Timestamp value={time.from} end={time.to} renderTarget={trigger} /> : trigger(timeLabel(time))}
+    {time.from && time.to ? <Timestamp value={time.from} end={time.to} precision="minute" renderTarget={trigger} /> : trigger(timeLabel(time))}
     <Menu.Dropdown miw={260}>
       <Menu.Label>Relative</Menu.Label>
       {ranges.map((range) => <Menu.Item key={range} onClick={() => onRange(range)} fw={time.range === range ? 600 : undefined}>{rangeLabel[range]}</Menu.Item>)}
@@ -60,7 +60,15 @@ export function Toolbar({ time, refresh, compare, editing, fetching, updatedAt, 
     <Tooltip label="Zoom out"><Button variant="default" size="sm" px={10} aria-label="Zoom out" onClick={onZoomOut}><MagnifyingGlassMinus size={iconSize.action} /></Button></Tooltip>
     <Group data-refresh-controls gap={4} wrap="nowrap">
       {updatedAt ? <Timestamp value={updatedAt} renderTarget={(_, exact) => cloneElement(refreshButton, exact)} /> : <Tooltip label="Refresh now">{refreshButton}</Tooltip>}
-      <SegmentedControl size="sm" aria-label="Auto refresh" value={refresh} onChange={onRefresh} data={refreshes.map((r) => ({ value: r, label: r === "off" ? "Off" : r }))} />
+      <Menu position="bottom-end" withinPortal>
+        <Menu.Target>
+          <Button variant="default" size="sm" px={8} rightSection={<CaretDown />} aria-label={`Auto refresh: ${refresh}`}>{refresh === "off" ? "Off" : refresh}</Button>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Menu.Label>Auto refresh</Menu.Label>
+          {refreshes.map(value => <Menu.Item key={value} fw={value === refresh ? 600 : undefined} onClick={() => onRefresh(value)}>{value === "off" ? "Off" : `Every ${value}`}</Menu.Item>)}
+        </Menu.Dropdown>
+      </Menu>
     </Group>
     <Switch size="sm" label="Compare with previous period" checked={compare} onChange={(e) => onCompare(e.currentTarget.checked)} />
     <Button variant={editing ? "filled" : "default"} size="sm" leftSection={<PencilSimple />} onClick={onEdit}>{editing ? "Done" : "Edit layout"}</Button>

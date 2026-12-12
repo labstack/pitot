@@ -1,4 +1,5 @@
 import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { within } from "@testing-library/dom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -6,9 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn(), useParams: () => ({}), useRouterState: () => "/dashboards" }));
 vi.mock("./app-context", () => ({ createDashboardPrompt: "", usePitotApp: () => ({ agentAvailable: false, threadID: "", threadMissing: false, newThread: vi.fn(), selectThread: vi.fn(), openChat: vi.fn() }) }));
-vi.mock("./auth", () => ({ logout: vi.fn(), useViewer: () => ({ id: "u", email: "u@example.test", display_name: "U", status: "active", role: "admin" }) }));
-vi.mock("./rail", () => ({ default: ({ onNewDashboard }: { onNewDashboard(): void }) => <button onClick={onNewDashboard}>New dashboard</button> }));
-vi.mock("./dashboards/new-dashboard", () => ({ NewDashboard: ({ onClose }: { onClose(): void }) => <div role="dialog" aria-label="New dashboard"><button onClick={onClose}>Cancel</button></div> }));
+vi.mock("./auth", () => ({ logout: vi.fn(), authorizedFetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init), useViewer: () => ({ id: "u", email: "u@example.test", display_name: "U", status: "active", role: "admin" }) }));
 import Shell from "./shell";
 
 const cleanups: (() => void)[] = [];
@@ -16,21 +15,33 @@ const burgerButton = () => document.querySelector<HTMLButtonElement>(".mantine-B
 let mobile = false;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("matchMedia", (query: string) => ({ matches: mobile && query.includes("max-width"), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false }));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ dashboards: [], signals: {} })));
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: mobile && query.includes("width < 62em"), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false }));
 });
 afterEach(async () => { await act(async () => cleanups.splice(0).forEach(cleanup => cleanup())); vi.unstubAllGlobals(); document.body.innerHTML = ""; mobile = false; });
 
 async function render() {
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
-  await act(async () => root.render(<MantineProvider><Shell><p>Page</p></Shell></MantineProvider>));
-  cleanups.push(() => root.unmount());
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () => root.render(<QueryClientProvider client={client}><MantineProvider><Shell><p>Page</p></Shell></MantineProvider></QueryClientProvider>));
+  cleanups.push(() => { root.unmount(); client.clear(); });
   const ui = within(document.body);
   const wait = async (assertion: () => void) => vi.waitFor(async () => { await act(async () => {}); assertion(); }, { timeout: 3000, interval: 10 });
   return { ui, wait };
 }
 
 describe("Shell navigation", () => {
+  it("opens one named command palette from the header", async () => {
+    const { ui, wait } = await render();
+    const search = ui.getAllByRole("button", { name: /^Search/ })[0]!;
+    search.focus();
+    await act(async () => search.click());
+    await wait(() => expect(ui.getByRole("dialog", { name: "Search or jump to" })).toBeTruthy());
+    await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true })));
+    await wait(() => expect(ui.queryByRole("dialog", { name: "Search or jump to" })).toBeNull());
+  });
+
   it("collapses and expands the desktop navigation", async () => {
     const { ui } = await render();
     const collapse = ui.getByRole("button", { name: "Collapse navigation" });
@@ -52,18 +63,15 @@ describe("Shell navigation", () => {
     expect(burgerButton().getAttribute("aria-label")).toBe("Close navigation");
   });
 
-  it("closes the mobile navigation before New dashboard opens, and returns focus when it closes", async () => {
+  it("returns focus to the mobile navigation toggle when the drawer closes", async () => {
     mobile = true;
     const { ui, wait } = await render();
     const burger = burgerButton();
+    burger.focus();
     await act(async () => burger.click());
-    await wait(() => expect(ui.getAllByRole("button", { name: "New dashboard", hidden: true })).toHaveLength(2));
-    const inDrawer = ui.getAllByRole("button", { name: "New dashboard", hidden: true })[1]!;
-    inDrawer.focus();
-    await act(async () => inDrawer.click());
-    await wait(() => expect(ui.getByRole("dialog", { name: "New dashboard" })).toBeTruthy());
+    await wait(() => expect(ui.getByRole("dialog")).toBeTruthy());
+    await act(async () => ui.getByRole("dialog").querySelector<HTMLButtonElement>(".mantine-Drawer-close")!.click());
+    await wait(() => expect(document.activeElement).toBe(burger));
     expect(burger.getAttribute("aria-expanded")).toBe("false");
-    await act(async () => ui.getByRole("button", { name: "Cancel" }).click());
-    await wait(() => expect(document.activeElement).toBe(burgerButton()));
   });
 });

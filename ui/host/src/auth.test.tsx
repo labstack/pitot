@@ -147,7 +147,7 @@ describe("AuthGate OAuth return", () => {
     ));
 
     await vi.waitFor(() => expect(document.body.textContent).toContain("Pitot is unavailable"));
-    expect(document.body.textContent).toContain("status unavailable");
+    expect(document.body.textContent).toContain("Authentication status could not be loaded.");
     await act(async () => root.unmount());
   });
 
@@ -374,7 +374,7 @@ describe("AuthGate OAuth return", () => {
       });
     }
 
-    await vi.waitFor(() => expect(document.body.textContent).toContain("invalid or expired code"));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("That code is wrong or has expired."));
     const cleared = Array.from(document.querySelectorAll<HTMLInputElement>('input[inputmode="numeric"]'));
     expect(cleared.map((cell) => cell.value)).toEqual(["", "", "", "", "", ""]);
     await vi.waitFor(() => expect(document.activeElement).toBe(cleared[0]));
@@ -536,7 +536,7 @@ describe("AuthGate OAuth return", () => {
     document.body.append(routerContainer);
     const routerRoot = createRoot(routerContainer);
     await act(async () => routerRoot.render(<MantineProvider><RouterProvider router={testRouter} /></MantineProvider>));
-    await vi.waitFor(() => expect(document.body.textContent).toContain("invalid or expired login link"));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("That sign-in link has expired or is invalid."));
     expect(document.querySelectorAll('input[inputmode="numeric"]')).toHaveLength(0);
     expect(sessionStorage.getItem("pitot:pending-email-code")).toBeNull();
     await act(async () => routerRoot.unmount());

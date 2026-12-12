@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DashboardSearch } from "./search";
 import type { AnnotationsResponse } from "../../../panels/annotations";
 import { DashboardPage } from "./page";
+import { DashboardsIndexPage } from "./index-page";
 import { demoFrame } from "../../tests/service-map-demo";
 import { assertServiceMapDOM } from "../../tests/service-map-collector";
 
@@ -132,7 +133,7 @@ async function render(search: DashboardSearch = {}, dashboardId = "d1", waitForI
   cleanups.push(() => { root.unmount(); client.clear(); });
   const rerender = async (next: DashboardSearch, waitForIdle = true) => {
     await act(async () => {
-      root.render(<MantineProvider><QueryClientProvider client={client}><DashboardPage dashboardId={dashboardId || undefined} search={next} onSearch={onSearch} onOpen={onOpen} /></QueryClientProvider></MantineProvider>);
+      root.render(<MantineProvider><QueryClientProvider client={client}>{dashboardId ? <DashboardPage dashboardId={dashboardId} search={next} onSearch={onSearch} onOpen={onOpen} /> : <DashboardsIndexPage onOpen={onOpen} />}</QueryClientProvider></MantineProvider>);
     });
     if (waitForIdle) await settle(client);
   };
@@ -410,14 +411,16 @@ describe("DashboardPage", () => {
     await vi.waitFor(() => expect(within(host).getByRole("heading", {name: "This dashboard isn't here", level: 2})).toBeTruthy(), { interval: 5, timeout: 3000 });
   });
 
-  it("shows an empty dashboard list and opens chat with a starter prompt", async () => {
-    listResponse = async () => json({ dashboards: [] });
+  it("lists dashboards without opening the default", async () => {
+    listResponse = async () => json({ dashboards: [
+      { id: "primary", name: "System overview", description: "Service health", is_default: true, updated_at: "2026-12-12T12:00:00Z" },
+    ] });
     const { host, onOpen } = await render({}, "");
-    await vi.waitFor(() => expect(within(host).getByRole("heading", {name: "No dashboards yet", level: 2})).toBeTruthy(), { interval: 5, timeout: 3000 });
-    await vi.waitFor(() => expect(host.textContent).not.toContain("Loading dashboard"), { interval: 5, timeout: 3000 });
-    const byText = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent === label);
-    await act(async () => { byText("Create with AI")!.click(); });
-    expect(app.openChat).toHaveBeenCalledWith(expect.stringMatching(/^Build me a dashboard for /));
+    const ui = within(host);
+    expect(await ui.findByRole("link", { name: "System overview" })).toBeTruthy();
+    expect(ui.getByText("Service health")).toBeTruthy();
+    expect(ui.getByRole("columnheader", { name: "Last updated" })).toBeTruthy();
+    expect(ui.getAllByRole("button", { name: "New dashboard" })).toHaveLength(1);
     expect(onOpen).not.toHaveBeenCalled();
   });
 
@@ -435,7 +438,7 @@ describe("DashboardPage", () => {
     listResponse = async () => json({ message: "List failed" }, 500);
     const { host } = await render({}, "");
     await vi.waitFor(() => expect(host.textContent).toContain("Dashboards could not be loaded"), { interval: 5, timeout: 3000 });
-    await vi.waitFor(() => expect(host.textContent).toContain("List failed"), { interval: 5, timeout: 3000 });
+    expect(host.textContent).not.toContain("List failed");
     await vi.waitFor(() => expect(host.textContent).not.toContain("Loading dashboard"), { interval: 5, timeout: 3000 });
   });
 
@@ -444,11 +447,6 @@ describe("DashboardPage", () => {
     const { host } = await render({}, "d1", false);
     await vi.waitFor(() => expect(host.textContent).toContain("Checkout"), { interval: 5, timeout: 3000 });
     await vi.waitFor(() => expect(queryBodies).toHaveLength(1), { interval: 5, timeout: 3000 });
-  });
-
-  it("redirects a populated index to the default dashboard with replace", async () => {
-    const { onOpen } = await render({}, "");
-    expect(onOpen).toHaveBeenCalledWith("d1", true);
   });
 
   it("waits for defaultless variable options and sends exactly one panel request with opts[0]", async () => {

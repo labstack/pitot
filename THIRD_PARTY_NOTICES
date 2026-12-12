@@ -102,6 +102,8 @@ COMPONENT INVENTORY
 - npm: @lezer/lr 1.4.11 (declared license: MIT)
 - npm: @mantine/core 9.9.1 (declared license: MIT)
 - npm: @mantine/hooks 9.9.1 (declared license: MIT)
+- npm: @mantine/spotlight 9.9.1 (declared license: MIT)
+- npm: @mantine/store 9.9.1 (declared license: MIT)
 - npm: @marijn/find-cluster-break 1.0.4 (declared license: MIT)
 - npm: @modelcontextprotocol/client 2.5.0 (declared license: Apache-2.0)
 - npm: @modelcontextprotocol/core 2.5.0 (declared license: Apache-2.0)
@@ -7687,6 +7689,8 @@ THE SOFTWARE.
 --- Applies to -------------------------------------------------------------
 - npm: @mantine/core 9.9.1 / LICENSE
 - npm: @mantine/hooks 9.9.1 / LICENSE
+- npm: @mantine/spotlight 9.9.1 / LICENSE
+- npm: @mantine/store 9.9.1 / LICENSE
 ----------------------------------------------------------------------------
 
 MIT License

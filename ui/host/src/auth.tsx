@@ -1,5 +1,5 @@
 import { AuthFrame, CopyCode, DataState, EmailCodeSignIn, Notice, PageHeader, type SignInPending } from "@labstack/ui";
-import { Anchor, Button, Stack, Text, TextInput } from "@mantine/core";
+import { Anchor, Button, Stack, Text, TextInput, Title } from "@mantine/core";
 import { ArrowRight, UserPlus } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { createContext, FormEvent, ReactNode, useContext, useEffect, useRef, useState } from "react";
@@ -64,10 +64,23 @@ async function jsonRequest(path: string, body?: unknown) {
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "same-origin",
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.message ?? `Request failed (${response.status})`);
-  return payload;
+  }).catch(() => undefined);
+  if (!response?.ok) {
+    const status = response?.status;
+    if (path === "/api/auth/setup" && status === 410) {
+      const payload = await response?.json().catch(() => ({})) as { message?: string } | undefined;
+      if (payload?.message?.includes("SCIM")) throw new Error("Browser setup is disabled. Ask your identity administrator to provision an account.");
+    }
+    const messages: Record<string, string> = {
+      "/api/auth/status": "Authentication status could not be loaded. Reload the page to try again.",
+      "/api/auth/link/verify": status === 401 ? "That sign-in link has expired or is invalid. Request a new link or sign in by email." : "The sign-in link could not be verified. Try signing in by email.",
+      "/api/auth/code/send": status === 429 ? "Too many codes were requested. Wait a moment before trying again." : "We couldn’t send a sign-in code. Check the email address and try again.",
+      "/api/auth/code/verify": status === 401 ? "That code is wrong or has expired. Try again or request a new code." : "The code could not be verified. Try again.",
+      "/api/auth/setup": status === 410 ? "The setup window has closed. Restart Pitot to get a new setup token." : status === 403 ? "Check that the setup token is current and setup is still required." : "The admin account could not be created. Check the setup details and try again.",
+    };
+    throw new Error(messages[path] ?? "Try again in a moment.");
+  }
+  return response.json().catch(() => ({}));
 }
 
 // The setup credential is delivered in the URL printed at first boot. Reading
@@ -269,8 +282,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   if (status && !status.setup_required && status.auth_mode === "oidc") {
     const oidcReturn = oidcReturnTo();
     const target = oidcReturn ? `/api/auth/oidc/start?return_to=${encodeURIComponent(oidcReturn)}` : "/api/auth/oidc/start";
-    return <AuthFrame surface="plain" brand={<BrandMark />} footer={<Anchor href={docs.home} size="xs" target="_blank" rel="noopener noreferrer">Docs</Anchor>}><Stack gap={28}>
-      <PageHeader title="Sign in to Pitot" description="Use your organization’s identity provider to continue." />
+    return <AuthFrame surface="plain" brand={<BrandMark />} footer={<Anchor href={docs.home} size="xs" target="_blank" rel="noopener noreferrer">Docs</Anchor>}><Stack gap="xl">
+      <Stack gap={8}><Title order={1} size="h2">Sign in to Pitot</Title><Text size="sm" c="dimmed">Use your organization’s identity provider to continue.</Text></Stack>
       {error && <Notice tone="danger">{error}</Notice>}
       <Button component="a" href={target} size="md" radius="md" rightSection={<ArrowRight />}>Continue with SSO</Button>
     </Stack></AuthFrame>;
@@ -355,20 +368,20 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         onChangeEmail={changeEmail} onResend={() => void sendCode()} resendIn={resendWait}
         pending={signInPending} error={error || undefined}
         stepLabels={false} expiresInMinutes={5}
-        codeNote={<Text size="xs" c="dimmed">Codes expire in 5 minutes. Check your spam folder if the email hasn’t arrived.</Text>}
+        codeNote="Codes expire in 5 minutes. Check your spam folder if the email hasn’t arrived."
         labels={{ continue: "Continue with email", verify: "Verify code", resend: "Resend code", changeEmail: "Change email", codeSent: () => <>Enter the code sent to <Text span inherit fw={700}>{email}</Text>.</>, resendIn: countdown => `Resend in ${countdown}` }}
       />
     </fieldset>
   </AuthFrame>;
 
-  return <AuthFrame surface="plain" brand={<BrandMark />} footer={<Anchor href={docs.home} size="xs" target="_blank" rel="noopener noreferrer">Docs</Anchor>}><Stack gap={28}>
-    <PageHeader eyebrow="One-time setup" title="Create the first admin" description="Use the one-time token printed by the Pitot process." />
+  return <AuthFrame surface="plain" brand={<BrandMark />} footer={<Anchor href={docs.home} size="xs" target="_blank" rel="noopener noreferrer">Docs</Anchor>}><Stack gap="xl">
+    <Stack gap={8}><Title order={1} size="h2">Create the first admin</Title><Text size="sm" c="dimmed">Use the one-time token printed by the Pitot process.</Text></Stack>
     <form onSubmit={submit}><Stack gap="md">
-      <TextInput label="Email" placeholder="you@company.com" type="email" required value={email} onChange={event => setEmail(event.currentTarget.value)} autoFocus />
-      <TextInput label="Display name" placeholder="Your display name" value={displayName} onChange={event => setDisplayName(event.currentTarget.value)} />
-      <TextInput label="Setup token" placeholder="from the setup URL printed at startup" required value={setupToken} onChange={event => setSetupToken(event.currentTarget.value)} autoComplete="one-time-code" />
+      <TextInput size="md" label="Email" placeholder="you@company.com" type="email" required value={email} onChange={event => setEmail(event.currentTarget.value)} autoFocus />
+      <TextInput size="md" label="Display name" placeholder="Your display name" value={displayName} onChange={event => setDisplayName(event.currentTarget.value)} />
+      <TextInput size="md" label="Setup token" placeholder="Paste the token from the startup log" required value={setupToken} onChange={event => setSetupToken(event.currentTarget.value)} autoComplete="one-time-code" />
       {error && <Notice tone="danger">{error}</Notice>}
-      <Button type="submit" loading={busy} leftSection={<UserPlus />}>Create admin</Button>
+      <Button type="submit" size="md" loading={busy} leftSection={<UserPlus />}>Create admin</Button>
     </Stack></form>
   </Stack></AuthFrame>;
 }

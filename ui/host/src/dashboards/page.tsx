@@ -1,14 +1,15 @@
 import { DashboardSkeleton } from "./dashboard-skeleton";
 import { LiveDataMeta } from "../live-data-meta";
 import { DataState, Notice, PageHeader } from "@labstack/ui";
-import { ActionIcon, Box, Button, Center, Group, Stack, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, Anchor, Box, Button, Center, Group, Stack, Title, Tooltip } from "@mantine/core";
 import { Copy } from "@phosphor-icons/react";
 import { iconSize } from "../icons";
 import { Timestamp } from "../timestamp";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { followLink } from "../navigation";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ALL, type DashboardSpec, type VarValue } from "../../../panels/types";
-import { createDashboardPrompt, usePitotApp, type TurnOptions } from "../app-context";
+import { usePitotApp, type TurnOptions } from "../app-context";
 import { ApiError, dashboardKey, dashboardsKey, getDashboard, listDashboards, queryExemplars, getTrace, resolveVariables } from "./api";
 import { PanelGrid } from "./grid";
 import { DrillDrawer } from "./drill";
@@ -34,31 +35,16 @@ import { drillSelection } from "./panel-handlers";
 import { retryQuery } from "./query-policy";
 import type { DrillClient } from "./drill-client";
 import { spanExtras } from "./trace/span-extras";
-const NewDashboard = lazy(() => import("./new-dashboard").then(module => ({ default: module.NewDashboard })));
 const drillClient: DrillClient = { exemplars: queryExemplars, trace: getTrace, span: spanExtras };
 
 const zoomOut: Record<string, string> = { "5m": "15m", "15m": "1h", "1h": "3h", "3h": "6h", "6h": "12h", "12h": "24h", "24h": "2d", "2d": "7d", "7d": "30d", "30d": "30d" };
 
-export function DashboardPage({ dashboardId, search, onSearch, onOpen }: { dashboardId?: string; search: DashboardSearch; onSearch(next: DashboardSearch, replace?: boolean): void; onOpen(id: string, replace?: boolean): void }) {
-  const { agentAvailable, openChat } = usePitotApp();
-  const [creating, setCreating] = useState(false);
+export function DashboardPage({ dashboardId, search, onSearch, onOpen }: { dashboardId: string; search: DashboardSearch; onSearch(next: DashboardSearch, replace?: boolean): void; onOpen(id: string, replace?: boolean): void }) {
+  const { agentAvailable, openChat, selectThread } = usePitotApp();
   const list = useQuery({ queryKey: dashboardsKey, queryFn: listDashboards, staleTime: 15_000 });
-  useEffect(() => {
-    if (dashboardId || !list.data?.length) return;
-    onOpen((list.data.find((d) => d.is_default) ?? list.data[0]).id, true);
-  }, [dashboardId, list.data]);
-  const record = useQuery({ queryKey: dashboardKey(dashboardId), queryFn: ({ signal }) => getDashboard(dashboardId!, signal), enabled: Boolean(dashboardId), retry: (count, error) => !(error instanceof ApiError && error.code === "not_found") && count < 2 });
+  const record = useQuery({ queryKey: dashboardKey(dashboardId), queryFn: ({ signal }) => getDashboard(dashboardId, signal), retry: (count, error) => !(error instanceof ApiError && error.code === "not_found") && count < 2 });
 
-  if (!dashboardId && list.error) return <Stack p="lg"><PageHeader title="Dashboards" description="Monitor your services and investigate changes." /><DataState state="error" error={{title: "Dashboards could not be loaded", message: list.error.message, onRetry: () => void list.refetch()}} /></Stack>;
-  if (!dashboardId && list.data?.length === 0) return <Center mih="50vh"><Stack align="center" gap="xs">
-    <PageHeader title="Dashboards" description="Create a dashboard to explore your services." /><DataState state="empty" empty={{title: <Title order={2} fz="lg">No dashboards yet</Title>, description: "Create a dashboard to see your telemetry.", action: <Button size="sm" onClick={() => setCreating(true)}>New dashboard</Button>}} />
-
-    <Group mt="sm" gap="xs">
-      {agentAvailable && <Button size="sm" variant="default" onClick={() => openChat(createDashboardPrompt)}>Create with AI</Button>}
-    </Group>
-    {creating && <Suspense fallback={null}><NewDashboard onClose={() => setCreating(false)} onCreated={id => { setCreating(false); onOpen(id); }} /></Suspense>}
-  </Stack></Center>;
-  if (!dashboardId || record.isLoading) return <Box component="section" aria-label="Dashboard" maw={1600} mx="auto" px={{ base: "md", sm: "xl" }} pt="lg" pb="xl"><DataState state="loading" loadingLabel="Loading dashboard" skeleton={<DashboardSkeleton />} /></Box>;
+  if (record.isLoading) return <Box component="section" aria-label="Dashboard" maw={1600} mx="auto" px={{ base: "md", sm: "xl" }} pt="lg" pb="xl"><DataState state="loading" loadingLabel="Loading dashboard" skeleton={<DashboardSkeleton />} /></Box>;
   if (record.error instanceof ApiError && record.error.code === "not_found") {
     return <Center mih="50vh"><Stack align="center" gap="xs">
       <PageHeader title="Dashboard" description="Monitor your services and investigate changes." />
@@ -70,10 +56,13 @@ export function DashboardPage({ dashboardId, search, onSearch, onOpen }: { dashb
     </Stack></Center>;
   }
   if (record.error || !record.data) return <Stack p="lg"><PageHeader title="Dashboard" description="Monitor your services and investigate changes." /><DataState state="error" error={{message: "Your dashboard is unavailable.", onRetry: () => void record.refetch()}} /></Stack>;
-  return <Loaded key={record.data.id} id={record.data.id} version={record.data.version} spec={record.data.spec} search={search} onSearch={onSearch} onOpen={onOpen} agentAvailable={agentAvailable} openChat={openChat} />;
+  const sourceThreadId = agentAvailable ? list.data?.find(board => board.id === dashboardId)?.origin?.thread_id : undefined;
+  const sourceChat = sourceThreadId && <Anchor size="xs" href={`/chat/${encodeURIComponent(sourceThreadId)}`}
+    onClick={followLink(() => selectThread(sourceThreadId))}>Open source chat</Anchor>;
+  return <Loaded sourceChat={sourceChat} key={record.data.id} id={record.data.id} version={record.data.version} spec={record.data.spec} search={search} onSearch={onSearch} onOpen={onOpen} agentAvailable={agentAvailable} openChat={openChat} />;
 }
 
-function Loaded({ id, version, spec, search, onSearch, onOpen, agentAvailable, openChat }: { id: string; version: number; spec: DashboardSpec; search: DashboardSearch; onSearch(next: DashboardSearch, replace?: boolean): void; onOpen(id: string): void; agentAvailable: boolean; openChat(prompt?: string, options?: TurnOptions): void }) {
+function Loaded({ id, version, spec, sourceChat, search, onSearch, onOpen, agentAvailable, openChat }: { id: string; version: number; spec: DashboardSpec; sourceChat?: ReactNode; search: DashboardSearch; onSearch(next: DashboardSearch, replace?: boolean): void; onOpen(id: string): void; agentAvailable: boolean; openChat(prompt?: string, options?: TurnOptions): void }) {
   // Loading this owner-scoped record proves manage-own capability on the server.
   const canManage = true;
   const [duplicating, setDuplicating] = useState(false);
@@ -151,7 +140,10 @@ function Loaded({ id, version, spec, search, onSearch, onOpen, agentAvailable, o
   }, {modalOpen: historyOpen || helpOpen || Boolean(search.drill), fullscreenScope: search.view ? scope : undefined, enabled: preference.enabled});
   return <Box component="section" ref={region} aria-label="Dashboard" maw={1600} mx="auto" px={{ base: "md", sm: "xl" }} pt="lg" pb="xl">
     <Stack gap="sm" mb="md">
-        <PageHeader title={spec.name} description={spec.description || "Monitor your services and investigate changes."} meta={<LiveDataMeta time={time} updatedAt={data.updatedAt} />} actions={<Group gap="xs">{canManage && <Tooltip label="Duplicate dashboard"><ActionIcon variant="subtle" color="gray" aria-label="Duplicate dashboard" onClick={() => setDuplicating(true)}><Copy size={iconSize.action} /></ActionIcon></Tooltip>}</Group>} />
+        <PageHeader title={spec.name} description={spec.description || "Monitor your services and investigate changes."} meta={<Group gap="xs">
+          <LiveDataMeta freshnessOnly updatedAt={data.updatedAt} />
+          {sourceChat}
+        </Group>} actions={<Group gap="xs">{canManage && <Tooltip label="Duplicate dashboard"><ActionIcon variant="subtle" color="gray" aria-label="Duplicate dashboard" onClick={() => setDuplicating(true)}><Copy size={iconSize.action} /></ActionIcon></Tooltip>}</Group>} />
       <Toolbar selecting={ranges.size > 0} time={time} refresh={refresh} compare={compare} editing={search.edit === "1"} fetching={data.fetching} updatedAt={data.updatedAt}
           onRange={(range) => { resetBrush(); onSearch({ ...search, range, from: undefined, to: undefined }); }}
           onAbsolute={(from, to) => { resetBrush(); onSearch({ ...search, range: undefined, from, to }); }}
