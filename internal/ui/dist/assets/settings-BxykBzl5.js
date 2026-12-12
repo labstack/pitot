@@ -1,0 +1,1 @@
+import{n as e}from"./settings-OPXhWsaQ.js";var t=e;export{t as component};

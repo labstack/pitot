@@ -163,10 +163,10 @@ func TestTopologyUsesSharedNodesAndTypedEdges(t *testing.T) {
 			AddRow("prod", "postgres", int64(10), int64(10), 0.0, 10.0, 20.0, int64(0), int64(0), int64(0)))
 	mock.ExpectQuery(regexp.QuoteMeta(topologyEdgesQuery)).
 		WithArgs(start, end, "prod", "prod", "", "", "", 50).
-		WillReturnRows(sqlmock.NewRows([]string{"caller", "callee", "edge_type", "calls", "average_ms", "error_rate"}).
-			AddRow("checkout", "postgres", "call", int64(10), 12.5, 0.0))
+		WillReturnRows(sqlmock.NewRows([]string{"namespace", "caller", "callee", "edge_type", "calls", "average_ms", "error_rate"}).
+			AddRow("prod", "checkout", "postgres", "call", int64(10), 12.5, 0.0))
 
-	mock.ExpectQuery(regexp.QuoteMeta(topologyPeersQuery)).WithArgs(start, end, "prod", "prod", "", "", "", start, end, 50).WillReturnRows(sqlmock.NewRows([]string{"caller", "callee", "calls", "average_ms", "error_rate", "spans", "peer_error_rate", "p50", "p95"}))
+	mock.ExpectQuery(regexp.QuoteMeta(topologyPeersQuery)).WithArgs(start, end, "prod", "prod", "", "", "", start, end, 50).WillReturnRows(sqlmock.NewRows([]string{"namespace", "caller", "callee", "calls", "average_ms", "error_rate"}))
 	result, err := svc.Topology(context.Background(), Scope{Namespace: "prod", Start: start, End: end}, 50)
 	if err != nil {
 		t.Fatalf("Topology: %v", err)

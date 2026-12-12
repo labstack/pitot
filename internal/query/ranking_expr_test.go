@@ -83,7 +83,8 @@ func TestRankingFixtures(t *testing.T) {
 	if r.Ranking == nil || r.Ranking.Rule != "wilson" || r.Ranking.Better != "lower" || r.Ranking.Floor != 20 || r.Ranking.BelowFloor != 2 || !strings.Contains(r.Frame.Note, "2 series had fewer than 20 samples and were ranked last") || !reflect.DeepEqual(r.Ranking.TieBreakers, []string{"n desc", "dimension asc"}) {
 		t.Fatalf("%+v %+v", r.Ranking, r.Frame)
 	}
-	if !reflect.DeepEqual(names(run("100 - count_if(status = 'STATUS_CODE_ERROR') / count() * 100 as ok", "higher", 3)), baseline) {
+	allSpanRatio := names(run("count_if(status = 'STATUS_CODE_ERROR') / count() as r", "lower", 3))
+	if !reflect.DeepEqual(names(run("100 - count_if(status = 'STATUS_CODE_ERROR') / count() * 100 as ok", "higher", 3)), allSpanRatio) {
 		t.Fatal("success ratio changed ranking")
 	}
 	standalone := run("count_if(status = 'STATUS_CODE_ERROR') as errors", "", 2)

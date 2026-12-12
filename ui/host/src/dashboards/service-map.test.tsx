@@ -111,7 +111,7 @@ it("measures usable client bounds and refits on resize without changing the LR l
 });
 
 it("drops optional metrics before names and bounds labels without changing the full tooltip", () => {
-  const node = {...model().nodes[0],id:"recommendation",request_rate:1.2,error_rate:3.4};
+  const node = {...model().nodes[0],id:"recommendation",name:"recommendation",request_rate:1.2,error_rate:3.4};
   expect(serviceCardLabels(node,{width:140,scale:.85,compact:true}).metric).toBe("");
   expect(serviceCardLabels({...node,id:"cart"},{width:300,scale:1}).metric).toContain("3.40% err");
 });
@@ -137,7 +137,7 @@ describe("shared map interactions", () => {
     for (const edge of host.querySelectorAll('svg > g > path')) {
       expect(Number(edge.getAttribute("stroke-width"))).toBeGreaterThanOrEqual(1);
       expect(Number(edge.getAttribute("stroke-width"))).toBeLessThanOrEqual(4);
-      expect(edge.querySelector("title")?.textContent).toContain("requests");
+      expect(edge.querySelector("title")?.textContent).toContain("calls");
       expect(edge.querySelector("text")).toBeNull();
     }
     await act(async () => button("frontend").focus()); expect(document.activeElement).toBe(button("frontend"));
@@ -165,7 +165,7 @@ describe("shared map interactions", () => {
     const host = document.createElement("div"); document.body.append(host); const root = createRoot(host); cleanups.push(() => root.unmount()); const point = vi.fn(); const attack = '<img src=x onerror=alert(1)>';
     const frame = { ...demoFrame, values: demoFrame.values.map(values => values.map(v => v === "frontend" ? attack : v)) };
     await act(async () => root.render(<MantineProvider><ServiceMapViz panel={{ id: "m", title: "Map", viz: "service_map" }} result={{ id: "m", status: "ok", elapsed_ms: 1, frame }} dark={false} height={200} onPoint={point} /></MantineProvider>));
-    const button = [...host.querySelectorAll<HTMLButtonElement>('[data-service-node]')].find(n => n.dataset.serviceNode === attack)!;
+    const button = [...host.querySelectorAll<HTMLButtonElement>('[data-service-node]')].find(n => n.dataset.serviceNode === encodeURIComponent(attack))!;
     expect(host.querySelector("img")).toBeNull(); expect(button.title).toContain(attack);
     const visibleName = button.querySelector('[data-service-name]')!.textContent!;
     expect(visibleName).toBe(`${attack.slice(0,24)}…`);
@@ -184,7 +184,7 @@ vi.mock("@dagrejs/dagre", async importOriginal => {
 describe("service map worker and refresh lifecycle",()=>{
  beforeEach(()=>calls.layout.mockClear());
 function frame(n: number, metric = 100): Frame {
-  const names = ["kind", "service", "caller", "callee", "edge_type", "calls", "average_ms", "error_rate", "health", "p95_ms", "spans"];
+  const names = ["kind", "service", "caller", "callee", "edge_type", "calls", "average_ms", "error_rate", "health", "p95_ms", "requests"];
   const rows = [...Array.from({ length: n }, (_, i) => ["node", `svc-${i}`, "", "", "", null, null, 0, "healthy", 30, metric]),
     ...Array.from({ length: n - 1 }, (_, i) => ["edge", "", `svc-${i}`, `svc-${i+1}`, "call", metric, 20, 0, "", null, null])];
   return { rows: rows.length, columns: names.map(name => ({ name, type: "string", role: "dimension" })), values: names.map((_, i) => rows.map(r => r[i] as string | number | null)) };

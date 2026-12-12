@@ -3,13 +3,13 @@ package alert
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/labstack/pitot/internal/intelligence"
 	appstore "github.com/labstack/pitot/internal/store"
 )
 
@@ -514,55 +514,23 @@ func TestEngineDisableDuringTickLeavesNoAlert(t *testing.T) {
 	}
 }
 
-func TestExplicitSilentServiceFiresWithItsNamespaceAndName(t *testing.T) {
+func TestExplicitSilentServiceSkipsEvaluation(t *testing.T) {
 	eng, store := newTestEngine(t)
 	rule, err := store.CreateRule(Rule{Name: "Silent", Enabled: true, Namespace: " acme ", Service: "api", Expression: `namespace == "acme" && service == "api" && throughput == 0`})
 	if err != nil {
 		t.Fatal(err)
 	}
 	results, err := eng.Test(t.Context(), rule)
-	if err != nil || len(results) != 1 || !results[0].NoData || !results[0].Triggered || results[0].Namespace != "acme" || results[0].Env.Service != "api" {
+	if err != nil || len(results) != 1 || !results[0].NoData || results[0].Triggered || results[0].Namespace != "acme" || results[0].Service != "api" || results[0].Env != nil {
 		t.Fatalf("dry run=%+v err=%v", results, err)
 	}
 	eng.evaluateOnce(t.Context())
-	a, err := store.GetAlert(rule.ID, "acme", "api")
-	if err != nil || a.State != "firing" {
-		t.Fatalf("silent episode=%+v err=%v", a, err)
+	if _, err := store.GetAlert(rule.ID, "acme", "api"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("silent episode error=%v, want not found", err)
 	}
 }
 
-func TestSilentTargetsUseInstanceHealthDuringEvaluationAndDryRuns(t *testing.T) {
-	eng, store := newTestEngine(t)
-	rule, err := store.CreateRule(Rule{Name: "Instance health", Enabled: true, Namespace: "acme", Service: "api", Expression: "health_score < 50"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Without a snapshot the score defaults to zero, even before the first sample.
-	eng.evaluateOnce(t.Context())
-	a, err := store.GetAlert(rule.ID, "acme", "api")
-	if err != nil || a.State != "firing" {
-		t.Fatalf("initial episode=%+v err=%v", a, err)
-	}
-
-	eng.getSnapshot = func() *intelligence.Snapshot { return &intelligence.Snapshot{HealthScore: 90} }
-	// A wildcard must revisit this open episode even though its service is silent.
-	rule.Service = "*"
-	rule, err = eng.ReplaceRule(rule)
-	if err != nil {
-		t.Fatal(err)
-	}
-	results, err := eng.Test(t.Context(), rule)
-	if err != nil || len(results) != 1 || !results[0].NoData || results[0].Triggered || results[0].Env.HealthScore != 90 {
-		t.Fatalf("silent target dry run=%+v err=%v", results, err)
-	}
-	eng.evaluateOnce(t.Context())
-	a, err = store.GetAlert(rule.ID, "acme", "api")
-	if err != nil || a.State != "resolved" {
-		t.Fatalf("recovered episode=%+v err=%v", a, err)
-	}
-}
-
-func TestWildcardEpisodesHoldAndResolveIndependentlyWhenServicesGoSilent(t *testing.T) {
+func TestWildcardEpisodesWaitForServedDataBeforeResolving(t *testing.T) {
 	for _, scope := range []struct {
 		namespace, service string
 		want               int
@@ -600,6 +568,10 @@ func TestWildcardEpisodesHoldAndResolveIndependentlyWhenServicesGoSilent(t *test
 			check("firing", scope.want)
 			delete(envs, serviceTarget{"acme", "api"})
 			tick(2 * time.Minute)
+			check("resolved", 0)
+			check("firing", scope.want)
+			envs[serviceTarget{"acme", "api"}] = Env{}
+			tick(3 * time.Minute)
 			check("resolved", 1)
 			check("firing", scope.want-1)
 			a, err := store.GetAlert(rule.ID, "acme", "api")

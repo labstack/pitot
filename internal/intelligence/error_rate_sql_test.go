@@ -8,7 +8,43 @@ import (
 
 	"github.com/labstack/pitot/internal/engine"
 	"github.com/labstack/pitot/internal/engine/querytest"
+	"github.com/labstack/pitot/internal/observability"
+	"github.com/labstack/pitot/internal/queryrows"
+	telemetrystore "github.com/labstack/pitot/internal/telemetry/store"
 )
+
+func TestDetectorErrorRateMatchesOverview(t *testing.T) {
+	db, err := sql.Open("duckdb", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := engine.CreateCacheTables(db); err != nil {
+		t.Fatal(err)
+	}
+	querytest.CreateSummaryFixtures(t, db)
+	start := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
+	end := start.Add(time.Minute)
+	querytest.SeedSpanRollup(t, db, start, "monk", "server", "SPAN_KIND_SERVER", 100, 10, 20)
+	querytest.SeedSpanRollup(t, db, start, "monk", "server", "SPAN_KIND_CLIENT", 100, 100, 200)
+	repo, err := telemetrystore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repo.Close() })
+	reader := observability.New(queryrows.SQLAdapter{DB: db}, repo.Parquet, 30)
+	out, err := reader.Overview(t.Context(), observability.Scope{Start: start, End: end}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var current float64
+	if err := db.QueryRow("SELECT current_error_rate FROM (" + errorRateAnomalySQL(start.UnixNano(), end.UnixNano(), "") + ")").Scan(&current); err != nil {
+		t.Fatal(err)
+	}
+	if current != .10 || current != out.ErrorRate {
+		t.Fatalf("detector=%g overview=%g; want both 0.10", current, out.ErrorRate)
+	}
+}
 
 // errorRateFixture writes six 5-minute buckets: the first three are the
 // baseline window, the last three the current one. Each entry is a bucket's

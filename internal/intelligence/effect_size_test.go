@@ -270,18 +270,14 @@ func TestLatencyScatterUsesWholeBaselinePopulation(t *testing.T) {
 	}
 	d := newEffectSizeDetector(db, start, end)
 	rows, err := d.readWindowAnomalies(t.Context(), start, end, latencyAnomalySQL)
-	if err != nil || len(rows) != 2 {
+	if err != nil || len(rows) != 1 || rows[0].service != "api" {
 		t.Fatalf("rows=%+v err=%v", rows, err)
 	}
-	for _, row := range rows {
-		if row.baseline < 19 || row.baseline > 22 || row.current < 55 || row.current > 65 {
-			t.Fatalf("unexpected latency: %+v", row)
-		}
-		if row.service == "api" && math.Abs(row.zScore-(row.current-row.baseline)/minLatencyStddev) > 1e-9 {
-			t.Fatalf("client-only minute contributed to serving baseline scatter: %+v", row)
-		}
-		if row.service == "outbound" && !(row.zScore > 0 && row.zScore < .001) {
-			t.Fatalf("outbound-only baseline lost its slow sample: %+v", row)
-		}
+	row := rows[0]
+	if row.baseline < 19 || row.baseline > 22 || row.current < 55 || row.current > 65 {
+		t.Fatalf("unexpected latency: %+v", row)
+	}
+	if math.Abs(row.zScore-(row.current-row.baseline)/minLatencyStddev) > 1e-9 {
+		t.Fatalf("client-only minute contributed to serving baseline scatter: %+v", row)
 	}
 }

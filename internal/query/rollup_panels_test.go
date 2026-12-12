@@ -15,6 +15,31 @@ import (
 	"github.com/labstack/pitot/internal/telemetry"
 )
 
+func TestHealthPanelSeparatesNamespaces(t *testing.T) {
+	engine, repo := newTestEngine(t)
+	at := fixtureStart
+	querytest.CommitSpans(t, repo, at, "monk", "server", "SPAN_KIND_SERVER", 100, 1, 20)
+	querytest.CommitSpans(t, repo, at, "orbit", "server", "SPAN_KIND_SERVER", 100, 0, 20)
+	e := NewExecutor(engine, 30)
+	e.SetRollupReader(observability.New(engine, engine, 30))
+	e.now = func() time.Time { return at.Add(time.Hour) }
+	d := Dashboard{Name: "Health", Time: Time{Range: "1h"}, Panels: []Panel{
+		{ID: "health", Title: "Health", Viz: "health", Query: &Spec{From: "spans"}},
+	}}
+	got, err := e.Run(t.Context(), RunRequest{Dashboard: d})
+	if err != nil || len(got) != 1 || got[0].Frame == nil {
+		t.Fatalf("health panel: %+v, %v", got, err)
+	}
+	f := got[0].Frame
+	for i, c := range f.Columns {
+		if c.Name == "namespace" && reflect.DeepEqual(f.Values[i], []any{"monk", "orbit"}) &&
+			reflect.DeepEqual(f.Values[0], []any{"server", "server"}) {
+			return
+		}
+	}
+	t.Fatalf("health panel did not list monk/server and orbit/server: %+v", f)
+}
+
 func TestRollupPanelsReuseServices(t *testing.T) {
 	engine, repo := newTestEngine(t)
 	at := fixtureStart
@@ -77,7 +102,7 @@ func TestRollupPanelsAggregateContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := &HealthFrame{Health: string(o.Health), Counts: o.Counts, TotalSpans: o.TotalSpans, ErrorRate: o.ErrorRate * 100, ServiceCount: o.ServiceCount, ErrorTrend: []float64{10, 0}, ErrorTrendTimes: []int64{at.UnixMilli(), at.Add(10 * time.Minute).UnixMilli()}}
+	want := &HealthFrame{Health: string(o.Health), Counts: o.Counts, TotalSpans: o.TotalSpans, Requests: o.Requests, RequestErrors: o.RequestErrors, ErrorRate: o.ErrorRate * 100, ServiceCount: o.ServiceCount, ErrorTrend: []float64{10, 0}, ErrorTrendTimes: []int64{at.UnixMilli(), at.Add(10 * time.Minute).UnixMilli()}}
 	if got[0].Frame == nil || !reflect.DeepEqual(got[0].Frame.Health, want) {
 		t.Fatalf("health aggregate got %+v want %+v", got, want)
 	}

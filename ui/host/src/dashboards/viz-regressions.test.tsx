@@ -206,7 +206,7 @@ describe("visualization regressions", () => {
     expect(instance.setOption).toHaveBeenCalledTimes(viz === "service_map" ? 0 : 1);
   });
   it("memoizes the health trend across unrelated result metadata changes", async () => {
-    const healthFrame: Frame = { ...frame, health: { health: "healthy", counts: { healthy: 1, degraded: 0, unhealthy: 0 }, total_spans: 10, error_rate: 0, service_count: 1, error_trend: [0, 1] } };
+    const healthFrame: Frame = { ...frame, health: { health: "healthy", counts: { healthy: 1, degraded: 0, unhealthy: 0, unknown: 0 }, total_spans: 10, requests: 10, request_errors: 0, error_rate: 0, service_count: 1, error_trend: [0, 1] } };
     const p: Panel = { ...panel, viz: "health" };
     const r = { ...result, frame: healthFrame };
     const { rerender } = await render(<Viz panel={p} result={r} dark={false} height={200} group="d" />);

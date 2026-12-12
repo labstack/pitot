@@ -66,7 +66,7 @@ export type Cell = string | number | null;
 
 export type Column = { name: string; type: "time" | "number" | "string" | "json"; role: "time" | "dimension" | "measure"; unit?: string };
 
-export type HealthFrame = { health: string; counts: { healthy: number; degraded: number; unhealthy: number }; total_spans: number; error_rate: number; service_count: number; error_trend: number[] };
+export type HealthFrame = { health: string; counts: { healthy: number; degraded: number; unhealthy: number; unknown: number }; total_spans: number; requests: number; request_errors: number; error_rate: number; service_count: number; error_trend: number[] };
 export type AnnotationService = { namespace: string; service: string };
 export type AnnotationMatch = { services: AnnotationService[]; namespace_scoped?: boolean; limited?: boolean };
 export type Frame = { periods?: Record<string, { from: string; to: string }>; trends?: Record<string, (number | null)[][]>; note?: string; columns: Column[]; values: Cell[][]; rows: number; totals?: Cell[]; truncated?: boolean; health?: HealthFrame; trend?: { start_ms: number; step_ms: number } };

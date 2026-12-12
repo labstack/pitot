@@ -128,8 +128,8 @@ describe("AlertsPage", () => {
     await act(async () => ui.getByRole("button", { name: "New rule" }).click());
     await input("Name", "Errors");
     await act(async () => ui.getByRole("button", { name: "Start from a template" }).click());
-    await wait(() => expect(ui.getByRole("menuitem", { name: /Error rate/, hidden: true })).toBeTruthy());
-    await act(async () => ui.getByRole("menuitem", { name: /Error rate/, hidden: true }).click());
+    await wait(() => expect(ui.getByRole("menuitem", { name: /Request errors/, hidden: true })).toBeTruthy());
+    await act(async () => ui.getByRole("menuitem", { name: /Request errors/, hidden: true }).click());
     await act(async () => ui.getByRole("button", { name: "Create rule" }).click());
     await wait(() => expect(ui.getByText(/undeclared reference to 'errors'/)).toBeTruthy());
     expect(calls("POST", "/api/alerting/rules")[0]).toMatchObject({ name: "Errors", expression: "error_rate > 0.05 && throughput > 10", enabled: true, for_seconds: 60 });

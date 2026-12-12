@@ -15,9 +15,46 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/labstack/pitot/internal/engine/querytest"
 	"github.com/labstack/pitot/internal/query"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+func TestOverviewAndPerformanceFragmentsKeepNamespaces(t *testing.T) {
+	server, _, repo, from, to := serviceInputFixture(t)
+	for i, namespace := range []string{"monk", "orbit"} {
+		querytest.CommitSpans(t, repo, from.Add(time.Minute), namespace, "server", "SPAN_KIND_SERVER", 100, i+1, 20)
+	}
+	_, overview, err := server.overview(t.Context(), nil, QueryInput{From: &from, To: &to})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, perf, err := server.performance(t.Context(), nil, PerformanceInput{From: &from, To: &to, Service: "server"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []struct {
+		fragment PanelFragment
+		panel    string
+	}{{overview, "health"}, {perf, "errors"}} {
+		namespaces := map[string]bool{}
+		for _, result := range item.fragment.Results {
+			if result.ID != item.panel || result.Frame == nil {
+				continue
+			}
+			for i, col := range result.Frame.Columns {
+				if col.Name == "namespace" {
+					for _, value := range result.Frame.Values[i] {
+						namespaces[fmt.Sprint(value)] = true
+					}
+				}
+			}
+		}
+		if !namespaces["monk"] || !namespaces["orbit"] {
+			t.Errorf("%s namespaces=%v; want both monk and orbit", item.panel, namespaces)
+		}
+	}
+}
 
 func TestOmittedArgumentsRawJSONRPC(t *testing.T) {
 	s := newPanelServer(t)

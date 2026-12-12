@@ -54,11 +54,11 @@ type Alert struct {
 // field here adds a row to the reference; describe it in a sentence a rule
 // author would find useful, not in terms of how it is computed.
 type Env struct {
-	// Fraction of all spans in the current window with error status, from 0 to 1.
+	// Fraction of served spans with error status in the current window, from 0 to 1. Rules skip services with no served spans.
 	ErrorRate float64 `expr:"error_rate" json:"error_rate"`
-	// Approximate whole-window median latency in milliseconds for served spans, or all spans if none were served.
+	// Approximate whole-window median latency in milliseconds for served spans.
 	P50 float64 `expr:"p50" json:"p50"`
-	// Approximate whole-window 95th percentile latency in milliseconds, using the same span population as p50.
+	// Approximate whole-window 95th percentile latency in milliseconds for served spans.
 	P95 float64 `expr:"p95" json:"p95"`
 	// Total span count over the current rollup window, not requests per second.
 	// Pair it with an error threshold to avoid firing on very little traffic.
@@ -72,10 +72,10 @@ type Env struct {
 	// The detector's instance-wide composite 0-100 health score. Every service
 	// receives the same score; it is not a per-service value.
 	HealthScore float64 `expr:"health_score" json:"health_score"`
-	// Relative change in error rate against the preceding rollup window, as a
+	// Relative change in request error rate against the preceding rollup window, as a
 	// percentage; zero when the baseline is missing or zero.
 	ErrorRateDelta float64 `expr:"error_rate_delta" json:"error_rate_delta"`
-	// Relative change in p95 latency against the preceding rollup window, as a
+	// Relative change in served p95 latency against the preceding rollup window, as a
 	// percentage; zero when the baseline is missing or zero.
 	P95Delta float64 `expr:"p95_delta" json:"p95_delta"`
 	// Relative change in span count against the preceding rollup window, as a

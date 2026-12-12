@@ -38,7 +38,7 @@ func (s *Service) Overview(ctx context.Context, scope Scope, limit int) (Overvie
 		return Overview{}, err
 	}
 
-	data := Overview{Services: services, ServiceCount: len(services)}
+	data := Overview{Services: services, ServiceCount: len(services), RequestErrors: errors}
 	for _, service := range services {
 		data.TotalSpans += service.Spans
 		data.Requests += service.Requests
@@ -72,7 +72,6 @@ func (s *Service) serviceHealth(ctx context.Context, scope Scope, limit int) ([]
 	services := make([]ServiceHealth, 0)
 	for rows.Next() {
 		var service ServiceHealth
-		var errorSpans int64
 		if err := rows.Scan(
 			&service.Namespace,
 			&service.Service,
@@ -83,11 +82,11 @@ func (s *Service) serviceHealth(ctx context.Context, scope Scope, limit int) ([]
 			&service.P95MS,
 			&service.LogCount,
 			&service.MetricCount,
-			&errorSpans,
+			&service.RequestErrors,
 		); err != nil {
 			return nil, 0, fmt.Errorf("scan service health: %w", err)
 		}
-		totalErrors += errorSpans
+		totalErrors += service.RequestErrors
 		service.Health = classify(service.ErrorRate, service.P95MS)
 		services = append(services, service)
 	}

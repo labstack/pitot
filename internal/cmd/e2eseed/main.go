@@ -31,14 +31,15 @@ func main() {
 	endpoint := flag.String("endpoint", "", "Disposable Pitot base URL")
 	tokenFile := flag.String("token-file", "", "Temporary ingest credential file")
 	landing := flag.Bool("landing", false, "Seed the dense one-hour landing capture workload")
+	namespacePair := flag.Bool("namespace-pair", false, "Seed monk/server and orbit/server for overview captures")
 	flag.Parse()
-	if err := run(*endpoint, *tokenFile, *landing); err != nil {
+	if err := run(*endpoint, *tokenFile, *landing, *namespacePair); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(endpoint, tokenFile string, landing bool) error {
+func run(endpoint, tokenFile string, landing, namespacePair bool) error {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || tokenFile == "" {
 		return errors.New("endpoint and token-file are required")
@@ -53,11 +54,24 @@ func run(endpoint, tokenFile string, landing bool) error {
 	base := time.Now().UTC()
 	window := 24 * time.Hour
 	var batches []map[string][]byte
-	if landing {
+	switch {
+	case landing && namespacePair:
+		return errors.New("choose either -landing or -namespace-pair")
+	case namespacePair:
+		base = base.Truncate(time.Minute)
+		window = time.Hour
+		var data []byte
+		data, err = namespacePairTraces(base)
+		if err == nil {
+			var hosts []byte
+			hosts, err = proto.Marshal(systemMetrics(base))
+			batches = []map[string][]byte{{"traces": data, "metrics": hosts}}
+		}
+	case landing:
 		base = base.Truncate(time.Minute)
 		window = time.Hour
 		batches, err = landingPayloads(13, base)
-	} else {
+	default:
 		var data map[string][]byte
 		data, err = payloads(13, base)
 		batches = []map[string][]byte{data}
@@ -95,6 +109,43 @@ func run(endpoint, tokenFile string, landing bool) error {
 	}
 	fmt.Printf("seed_window=%s,%s\n", base.Add(-window).Format(time.RFC3339Nano), base.Format(time.RFC3339Nano))
 	return nil
+}
+
+func namespacePairTraces(base time.Time) ([]byte, error) {
+	traces := &collectortrace.ExportTraceServiceRequest{}
+	var sequence uint64
+	for _, ns := range []string{"monk", "orbit"} {
+		server := &trace.ScopeSpans{}
+		worker := &trace.ScopeSpans{}
+		for minute := 55; minute > 0; minute -= 5 {
+			for i := range 20 {
+				at := base.Add(-time.Duration(minute) * time.Minute).Add(time.Duration(i) * time.Second)
+				sequence++
+				traceID, rootID := identifier(sequence, 16), identifier(1, 8)
+				status := trace.Status_STATUS_CODE_OK
+				if ns == "monk" && i < (minute/5)%5 {
+					status = trace.Status_STATUS_CODE_ERROR
+				}
+				server.Spans = append(server.Spans, &trace.Span{
+					TraceId: traceID, SpanId: rootID, Name: "GET /work", Kind: trace.Span_SPAN_KIND_SERVER,
+					StartTimeUnixNano: uint64(at.UnixNano()), EndTimeUnixNano: uint64(at.Add(80 * time.Millisecond).UnixNano()),
+					Status: &trace.Status{Code: status},
+				})
+				worker.Spans = append(worker.Spans, &trace.Span{
+					TraceId: traceID, SpanId: identifier(2, 8), ParentSpanId: rootID, Name: "Process work", Kind: trace.Span_SPAN_KIND_SERVER,
+					StartTimeUnixNano: uint64(at.Add(time.Millisecond).UnixNano()), EndTimeUnixNano: uint64(at.Add(40 * time.Millisecond).UnixNano()),
+				})
+			}
+		}
+		for _, item := range []struct {
+			service string
+			spans   *trace.ScopeSpans
+		}{{"server", server}, {"worker", worker}} {
+			res := &resource.Resource{Attributes: []*common.KeyValue{attribute("service.namespace", ns), attribute("service.name", item.service)}}
+			traces.ResourceSpans = append(traces.ResourceSpans, &trace.ResourceSpans{Resource: res, ScopeSpans: []*trace.ScopeSpans{item.spans}})
+		}
+	}
+	return proto.Marshal(traces)
 }
 
 func attribute(key, value string) *common.KeyValue {

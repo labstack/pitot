@@ -164,7 +164,10 @@ func (e *Engine) evaluateRule(rule Rule, prog Program, envs *evaluationEnvs, now
 		return
 	}
 	for _, target := range targets {
-		env, _ := envs.environment(target)
+		env, seen := envs.environment(target)
+		if !seen {
+			continue
+		}
 		triggered, evalErr := SafeEval(prog, env)
 		if evalErr != nil {
 			slog.Warn("alert: eval error", "rule", rule.ID, "service", target.service, "namespace", target.namespace, "err", evalErr)
@@ -443,10 +446,9 @@ type TestResult struct {
 	Service   string `json:"service"`
 	Triggered bool   `json:"triggered"`
 	Error     string `json:"error,omitempty"`
-	// NoData is set when the service has no recent telemetry, which usually
-	// means its name is misspelled.
+	// NoData marks a target without served spans in the evaluation window.
 	NoData bool `json:"no_data,omitempty"`
-	Env    Env  `json:"env"`
+	Env    *Env `json:"env"`
 }
 
 var errCurrentData = errors.New("current data could not be read")
@@ -468,10 +470,13 @@ func (e *Engine) Test(ctx context.Context, rule Rule) ([]TestResult, error) {
 	}
 	for _, target := range targets {
 		env, seen := envs.environment(target)
-		result := TestResult{Namespace: target.namespace, Service: target.service, NoData: !seen, Env: env}
-		result.Triggered, err = SafeEval(prog, env)
-		if err != nil {
-			result.Error = err.Error()
+		result := TestResult{Namespace: target.namespace, Service: target.service, NoData: !seen}
+		if seen {
+			result.Env = &env
+			result.Triggered, err = SafeEval(prog, env)
+			if err != nil {
+				result.Error = err.Error()
+			}
 		}
 		results = append(results, result)
 	}
@@ -530,13 +535,13 @@ var envSQL = `WITH latest AS (
   ), current_spans AS (` + rollupsql.NamespaceServiceWindow(currentAlertWindow, "") + `),
   current_services AS (SELECT namespace,service,coalesce(sum(log_count),0)::DOUBLE AS log_count FROM service_rollup
    WHERE service<>'' AND ` + currentAlertWindow + ` GROUP BY namespace,service),
-  current AS (SELECT namespace,service,coalesce(error_rate,0) AS error_rate,coalesce(p50,0) AS p50,
-   coalesce(p95,0) AS p95,coalesce(spans,0)::DOUBLE AS throughput,log_count
-   FROM current_services LEFT JOIN current_spans USING(namespace,service)),
+  current AS (SELECT namespace,service,error_rate,p50,p95,spans::DOUBLE AS throughput,
+   coalesce(log_count,0) AS log_count
+   FROM current_spans LEFT JOIN current_services USING(namespace,service) WHERE served_spans>0),
   previous AS (` + rollupsql.NamespaceServiceWindow(previousAlertWindow, "") + `)
   SELECT c.namespace,c.service,c.error_rate,c.p50,c.p95,c.throughput,c.log_count,
    coalesce((c.error_rate-p.error_rate)/nullif(p.error_rate,0)*100,0),
-   coalesce((c.p95-p.p95)/nullif(p.p95,0)*100,0),
+   CASE WHEN p.served_spans>0 THEN coalesce((c.p95-p.p95)/nullif(p.p95,0)*100,0) ELSE 0 END,
    coalesce((c.throughput-p.spans)/nullif(p.spans,0)*100,0)
   FROM current c LEFT JOIN previous p USING(namespace,service)`
 

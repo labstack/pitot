@@ -5,12 +5,14 @@ package rollupsql
 import "fmt"
 
 const (
-	Served           = "coalesce(kind,'') NOT IN ('SPAN_KIND_CLIENT','SPAN_KIND_PRODUCER')"
-	ServedSpans      = "coalesce(sum(spans) FILTER (WHERE " + Served + "),0)"
-	ServedErrorSpans = "coalesce(sum(spans) FILTER (WHERE " + Served + " AND status='STATUS_CODE_ERROR'),0)"
-	RequestErrorRate = "(" + ServedErrorSpans + "::DOUBLE / nullif(" + ServedSpans + ",0))"
-	ErrorSpans       = "coalesce(sum(spans) FILTER (WHERE status='STATUS_CODE_ERROR'),0)"
-	ErrorRate        = "(" + ErrorSpans + "::DOUBLE / nullif(sum(spans),0))"
+	Served              = "(kind IS NULL OR kind NOT IN ('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER'))"
+	servedError         = Served + " AND status='STATUS_CODE_ERROR'"
+	ServedSpans         = "coalesce(sum(spans) FILTER (WHERE " + Served + "),0)"
+	ServedErrorSpans    = "coalesce(sum(spans) FILTER (WHERE " + servedError + "),0)"
+	RequestErrorRate    = "(" + ServedErrorSpans + "::DOUBLE / nullif(" + ServedSpans + ",0))"
+	RawServedSpans      = "count(*) FILTER (WHERE " + Served + ")"
+	RawServedErrorSpans = "count(*) FILTER (WHERE " + servedError + ")"
+	RawRequestErrorRate = "(" + RawServedErrorSpans + "::DOUBLE / nullif(" + RawServedSpans + ",0))"
 )
 
 // Bin maps a duration in milliseconds to a scale-3 exponential histogram key.

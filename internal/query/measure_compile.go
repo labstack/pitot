@@ -1,8 +1,11 @@
 package query
 
 import (
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/labstack/pitot/internal/rollupsql"
 )
 
 // measureExprSQL renders only the bounded tree. SQL filter source never enters
@@ -117,35 +120,30 @@ func rankRule(m Measure, sig *signal, better string) RankRule {
 			if m.IsExpression() {
 				rule.Rule = "inherit"
 			}
-			rule.SupportColumn = builtinSupport(call)
+			rule.SupportColumn = builtinSupport(call, sig)
 		} else if _, yes := binomial(base); yes {
 			rule.Rule = "wilson"
 		}
 	}
 	if rule.Rule == "value_floor" {
-		rule.SupportColumn = expressionSupport(m.Expr)
+		rule.SupportColumn = expressionSupport(m.Expr, sig)
 	}
 	return rule
 }
 
 // Builtin and inherited calls retain their original support and tie semantics.
-func builtinSupport(call MeasureCall) string {
+func builtinSupport(call MeasureCall, sig *signal) string {
 	switch call.Func {
+	case "error_rate":
+		if sig.name == "spans" {
+			return rollupsql.RawServedSpans
+		}
 	case "p50", "p75", "p90", "p95", "p99", "quantile", "avg", "max", "min":
 		return "count(" + call.Field.numberSQL() + ")"
 	}
 	return "count(*)"
 }
-func leafSupport(e MeasureExpr) string {
-	switch e := e.(type) {
-	case MeasureCall:
-		if e.Field != nil && measureFuncs[e.Func].numeric {
-			return "count(" + e.Field.numberSQL() + ")"
-		}
-	}
-	return "count(*)"
-}
-func expressionSupport(e MeasureExpr) string {
+func expressionSupport(e MeasureExpr, sig *signal) string {
 	// Ratios with a conditional-count denominator use that population directly.
 	base, _, _, ok := affineBase(e)
 	if ratio, yes := base.(MeasureBinary); ok && yes && ratio.Op == '/' {
@@ -157,14 +155,18 @@ func expressionSupport(e MeasureExpr) string {
 	var walk func(MeasureExpr)
 	walk = func(e MeasureExpr) {
 		switch e := e.(type) {
-		case MeasureCall, MeasureCountIf:
-			s := leafSupport(e)
-			for _, v := range supports {
-				if v == s {
-					return
-				}
+		case MeasureCall:
+			support := builtinSupport(e, sig)
+			if e.Field != nil && measureFuncs[e.Func].numeric {
+				support = "count(" + e.Field.numberSQL() + ")"
 			}
-			supports = append(supports, s)
+			if !slices.Contains(supports, support) {
+				supports = append(supports, support)
+			}
+		case MeasureCountIf:
+			if !slices.Contains(supports, "count(*)") {
+				supports = append(supports, "count(*)")
+			}
 		case MeasureBinary:
 			walk(e.L)
 			walk(e.R)
@@ -206,7 +208,11 @@ func rankingOrder(first Measure, sig *signal, better string) (value, samples, ex
 		order = "value " + direction + " NULLS LAST, n DESC, d"
 		switch m.Func {
 		case "error_rate":
-			extra = ", sum(" + errorCase(sig) + ") AS errors, " + wilsonLowerSQL() + " AS confidence"
+			errors := "sum(" + logErrorCase + ")"
+			if sig.name == "spans" {
+				errors = rollupsql.RawServedErrorSpans
+			}
+			extra = requestErrorRankingSQL(errors)
 			order = floorOrder("confidence", "DESC")
 		case "p50", "p75", "p90", "p95", "p99", "quantile", "avg", "max", "min":
 			order = floorOrder("value", direction)
@@ -226,6 +232,10 @@ func rankingOrder(first Measure, sig *signal, better string) (value, samples, ex
 		order = floorOrder("value", direction)
 	}
 	return
+}
+
+func requestErrorRankingSQL(errors string) string {
+	return ", " + errors + " AS errors, " + wilsonLowerSQL() + " AS confidence"
 }
 func floorOrder(score, direction string) string {
 	return "(n >= 20) DESC, CASE WHEN n >= 20 THEN " + score + " END " + direction + " NULLS LAST, n DESC, d"

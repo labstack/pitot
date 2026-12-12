@@ -8,7 +8,7 @@ import { percentMistake } from "./values";
 
 /** Starters for the documented variables (site docs: reference/alert-expressions). */
 const templates = [
-  { label: "Error rate", expression: "error_rate > 0.05 && throughput > 10" },
+  { label: "Request errors", expression: "error_rate > 0.05 && throughput > 10" },
   { label: "p95 latency", expression: "p95 > 500 && throughput > 10" },
   { label: "Traffic drop", expression: "throughput_delta < -50" },
   { label: "Log volume", expression: "log_count > 1000" },
@@ -100,7 +100,7 @@ export function RuleForm({ rule, onClose, onSave }: { rule?: Rule; onClose(): vo
           </Menu>
         </Group>
         <Textarea aria-label="Expression" required autosize minRows={2} ff="monospace" value={draft.expression} onChange={event => set({ expression: event.currentTarget.value })}
-          description="A CEL condition over one service's rollup, for example error_rate > 0.05 && throughput > 10. error_rate is 0 to 1; p95 is in milliseconds." />
+          description="Use a CEL condition such as error_rate > 0.05 && throughput > 10. Request errors (error_rate) range from 0 to 1 and p95 is in milliseconds. Both use served spans. Rules skip services with no served spans." />
         {mistake && <Text size="xs" c="warn" role="status">{mistake}</Text>}
       </Stack>
       <Group grow align="flex-start">

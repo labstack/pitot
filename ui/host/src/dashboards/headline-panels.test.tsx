@@ -69,7 +69,7 @@ describe("headline panel views", () => {
 describe("headline panel values", () => {
   it("honours comparison off and health/threshold badge labels", async () => {
     const host = document.createElement("div"); document.body.append(host); const root = createRoot(host); cleanup.push(() => root.unmount());
-    const health = { health: "unhealthy", counts: { healthy: 0, degraded: 0, unhealthy: 1 }, total_spans: 1, error_rate: 10, service_count: 1, error_trend: [] };
+    const health = { health: "unhealthy", counts: { healthy: 0, degraded: 0, unhealthy: 1, unknown: 0 }, total_spans: 1, requests: 1, request_errors: 0, error_rate: 10, service_count: 1, error_trend: [] };
     await act(async () => root.render(<MantineProvider><StatViz compare={false} panel={{ ...panel, viz: "stat", reduce: "last" }} result={{ ...result, previous: result.frame, frame: { ...result.frame!, health } }} /></MantineProvider>));
     expect(host.querySelector('[data-stat-delta]')).toBeNull(); expect(host.querySelector('[data-stat-status]')?.textContent).toBe("Unhealthy");
     await act(async () => root.render(<MantineProvider><StatViz panel={{ ...panel, viz: "stat", reduce: "last", thresholds: [{ value: 100, status: "warn", label: "Budget breached" }] }} result={result} /></MantineProvider>));

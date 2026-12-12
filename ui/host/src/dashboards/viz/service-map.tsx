@@ -103,7 +103,11 @@ export function ServiceMapViz({ panel, title = panel.title, result, dark, height
     element.addEventListener("wheel", wheel, { passive: false });
     return () => element.removeEventListener("wheel", wheel);
   }, [maxZoom, Boolean(cached), layoutError,fittedX,fittedY]);
-  const select = (service: string) => { if (suppressClick.current) { suppressClick.current = false; return; } if (panel.click && onSelect) onSelect(service); else onPoint?.({ dimensions: { service } }); };
+  const select = ({ namespace, service }: typeof model.nodes[number]) => {
+    if (suppressClick.current) { suppressClick.current = false; return; }
+    if (panel.click && onSelect) onSelect(panel.click.set_variable === "namespace" ? namespace : service);
+    else onPoint?.(namespace ? { namespace, dimensions: { namespace, service } } : { dimensions: { service } });
+  };
   return <div role="region" aria-label={`${title}: service dependency graph; ${analysisSummary({ ...panel, title }, result)}`} style={{ display: "flex", flexDirection: "column", flex: "1 1 auto", minHeight: 0, minWidth: 0, width: "100%" }}>
     <div ref={viewport} {...(import.meta.env.DEV ? { "data-service-viewport": true, "data-map-overflow": overflow, "data-map-fade": overflow, "data-layout-scale": graph.scale, "data-card-mode":graph.compact?"compact":"full" } : {})} style={{ position: "relative", flex: "1 1 auto", minHeight: 0, overflow: "hidden", touchAction: "none", cursor: dragging.current ? "grabbing" : "grab" }} onMouseLeave={() => setHover(undefined)}
       onPointerDown={e => { if (e.button !== 0) return; suppressClick.current = false; dragging.current = { x: e.clientX, y: e.clientY, initial: view, moved: false }; }}
@@ -112,24 +116,33 @@ export function ServiceMapViz({ panel, title = panel.title, result, dark, height
       {(layoutError || !cached) && <DataState state={layoutError ? "error" : "loading"} loadingLabel="Laying out services…" rows={0} error={{ message: layoutError }} />}
       <div {...(import.meta.env.DEV ? { "data-service-content": true } : {})} style={{ position: "relative", width: graph.contentWidth, height: graph.contentHeight, transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`, transformOrigin: "0 0" }}>
       <svg aria-hidden="true" width={graph.contentWidth} height={graph.contentHeight} viewBox={`0 0 ${graph.contentWidth} ${graph.contentHeight}`} style={{ position: "absolute", inset: 0 }}>
-        <defs>{[theme.muted, theme.status.warn, theme.status.bad].map((color, i) => <marker key={color} id={`${id}-arrow-${i}`} viewBox="0 0 6 6" refX={5} refY={3} markerWidth={5} markerHeight={5} orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0,0 L6,3 L0,6 Z" fill={color} /></marker>)}</defs>
+        <defs>{[theme.muted, theme.status.warn, theme.status.bad].map((color, i) => <marker key={color} id={`${id}-arrow-${i}`} viewBox="0 0 6 6" refX={6} refY={3} markerWidth={8} markerHeight={8} orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0,0 L6,3 L0,6 Z" fill={color} /></marker>)}</defs>
         <g>
-          {graph.edges.map(e => <path key={e.id} {...(import.meta.env.DEV ? { "data-service-edge": true, "data-caller": e.caller, "data-callee": e.callee } : {})} d={e.path} fill="none" stroke={e.status ? theme.status[e.status] : theme.muted} strokeLinejoin="round" strokeWidth={1 + 3 * Math.log1p(e.request_rate ?? e.calls) / Math.log1p(maxRate)} opacity={active && e.caller !== active && e.callee !== active ? .25 : 1} markerEnd={`url(#${id}-arrow-${e.status === "bad" ? 2 : e.status === "warn" ? 1 : 0})`} style={{ pointerEvents: "stroke" }}><title>{`${e.caller} → ${e.callee}\n${e.edge_type} · ${formatValue("per_second", e.request_rate)} · ${formatValue("count", e.calls)} requests\n${formatValue("percent", e.error_rate)} errors · ${formatValue("ms", e.average_ms)} average`}</title></path>)}
+          {graph.edges.map(e => <path key={e.id} {...(import.meta.env.DEV ? { "data-service-edge": true, "data-caller": e.caller, "data-callee": e.callee } : {})} d={e.path} fill="none" stroke={e.status ? theme.status[e.status] : theme.muted} strokeLinejoin="round" strokeWidth={1 + 3 * Math.log1p(e.request_rate ?? e.calls) / Math.log1p(maxRate)} opacity={active && e.caller !== active && e.callee !== active ? .25 : 1} markerEnd={`url(#${id}-arrow-${e.status === "bad" ? 2 : e.status === "warn" ? 1 : 0})`} style={{ pointerEvents: "stroke" }}><title>{`${e.caller} → ${e.callee}\n${e.edge_type} · ${formatValue("per_second", e.request_rate)} · ${formatValue("count", e.calls)} calls\n${formatValue("percent", e.error_rate)} call errors · ${formatValue("ms", e.average_ms)} average`}</title></path>)}
         </g>
+        {!graph.compact && graph.edges.length <= 6 && graph.edges.map(edge => {
+          const start = edge.points[0], end = edge.points.at(-1)!;
+          if (start.y !== end.y || Math.abs(start.x - end.x) < 100) return null;
+          const x = (start.x + end.x) / 2;
+          return <text key={edge.id} x={x} y={start.y - 22} textAnchor="middle" fontSize={typeScale.small} fontFamily={fonts.body} fill={theme.text} pointerEvents="none">
+            <tspan x={x}>{formatValue("count", edge.calls)} calls</tspan>
+            <tspan x={x} dy={14}>{formatValue("percent", edge.error_rate)} call errors</tspan>
+          </text>;
+        })}
       </svg>
       <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
         {graph.uncalledLabel && <span {...(import.meta.env.DEV ? { "data-service-uncalled-label": true } : {})} style={{ position: "absolute", left: "50%", top: graph.uncalledLabel.y, transform: "translateX(-50%)", color: theme.muted, background: theme.surface, fontSize: typeScale.small / textZoom, lineHeight: serviceMapLineHeight, padding: `${1 / textZoom}px 0`, whiteSpace: "nowrap" }}>No traced calls in this window</span>}
         {graph.nodes.map(n => {
           const color = n.health === "unhealthy" ? theme.status.bad : n.health === "degraded" ? theme.status.warn : n.health === "healthy" ? theme.status.ok : theme.muted;
           const label = serviceCardLabels(n, { width: n.width / graph.scale, scale: graph.scale * textZoom, compact:graph.compact, measureText });
-          return <button type="button" key={n.id} {...(import.meta.env.DEV ? { "data-service-node": n.id, "data-service-entry": n.entry } : {})} title={`${n.id} · ${n.health}\n${nodeMetrics(n)}`} onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(undefined)} onFocus={() => setFocused(n.id)} onBlur={() => setFocused(undefined)} onClick={() => select(n.id)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); suppressClick.current = false; select(n.id); } }}
-            style={{ position: "absolute", left: n.x, top: n.y, width: n.width, height: n.height, display: "flex", flexDirection:"column", justifyContent:"center", gap: 3 / textZoom, boxSizing: "border-box", border: `${1 / textZoom}px solid ${n.health === "unhealthy" || n.health === "degraded" ? color : theme.border}`, borderRadius: 6, padding: `0 ${5 / textZoom}px`, background: theme.surface, color: theme.text, textAlign: "left", opacity: 1, outline: focused === n.id ? `2px solid ${ring}` : undefined, outlineOffset: -2, pointerEvents: "auto", cursor: "pointer", fontFamily: fonts.display }}>
+          return <button type="button" key={n.id} {...(import.meta.env.DEV ? { "data-service-node": n.id, "data-service-entry": n.entry } : {})} title={`${n.name} · ${n.health}\n${nodeMetrics(n)}`} onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(undefined)} onFocus={() => setFocused(n.id)} onBlur={() => setFocused(undefined)} onClick={() => select(n)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); suppressClick.current = false; select(n); } }}
+            style={{ position: "absolute", left: n.x, top: n.y, width: n.width, height: n.height, display: "flex", flexDirection:"column", justifyContent:"center", gap: 3 / textZoom, boxSizing: "border-box", border: `${1 / textZoom}px solid ${n.health === "unhealthy" || n.health === "degraded" ? color : theme.border}`, borderRadius: 6, padding: `0 ${5 / textZoom}px`, background: theme.surface, color: theme.text, textAlign: "left", opacity: 1, outline: focused === n.id ? `2px solid ${ring}` : undefined, outlineOffset: -2, pointerEvents: "auto", cursor: "pointer", fontFamily: fonts.body }}>
             <span {...(import.meta.env.DEV ? { "data-service-text": true } : {})} style={{ display: "flex", alignItems: "center", gap: 4 / textZoom, width: "100%", minWidth: 0, fontSize: Math.max(typeScale.small / textZoom, 12 * graph.scale), lineHeight: serviceMapLineHeight, whiteSpace: "nowrap" }}>
               <span aria-hidden="true" style={{ color, flex: "none" }}>{healthGlyph[n.health] ?? "○"}</span>
               <span {...(import.meta.env.DEV ? { "data-service-name": true } : {})} style={{ flex: "none", fontWeight: 600, whiteSpace: "nowrap" }}>{label.name}</span>
               <VisuallyHidden component="span">, {n.health}</VisuallyHidden>
             </span>
-            {!graph.compact && <span {...(import.meta.env.DEV ? { "data-service-text": true, "data-service-metric": true } : {})} style={{ width:"100%", fontSize:label.metricSize*graph.scale, lineHeight:serviceMapLineHeight, color: theme.muted, whiteSpace:"nowrap" }}>{label.metric}</span>}
+            {!graph.compact && <span {...(import.meta.env.DEV ? { "data-service-text": true, "data-service-metric": true } : {})} style={{ width:"100%", fontFamily:fonts.display, fontSize:label.metricSize*graph.scale, lineHeight:serviceMapLineHeight, color: n.health === "unhealthy" ? color : theme.text, whiteSpace:"nowrap" }}>{label.metric}</span>}
           </button>;
         })}
       </div>
@@ -146,6 +159,9 @@ export function ServiceMapViz({ panel, title = panel.title, result, dark, height
       <StatusBadge tone="danger" icon={<span aria-hidden>◆</span>}>Unhealthy</StatusBadge>
       <StatusBadge tone="neutral" icon={<span aria-hidden>○</span>}>Unknown</StatusBadge>
     </Group>
-    <Text c="dimmed" fz="xs" mt={4} style={{ flexShrink: 0 }}>{model.nodes.length} services · {plural(model.edges.length, "route")}</Text>
+    <Group justify="space-between" gap="xs" mt={4} style={{ flexShrink: 0 }}>
+      <Text c="dimmed" fz="xs">{model.nodes.length} services · {plural(model.edges.length, "route")}</Text>
+      {model.nodes.some(node => node.namespace) && <Text fz="xs">Labels show namespace/service</Text>}
+    </Group>
   </div>;
 }

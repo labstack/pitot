@@ -152,7 +152,7 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
               : r.no_data && !r.triggered ? <StatusBadge tone="warning">No recent data</StatusBadge>
               : <StatusBadge tone={r.triggered ? "danger" : "success"}>{r.triggered ? "Would fire" : "Quiet"}</StatusBadge>}
           </Group>
-          {r.no_data ? <Text size="xs" c="dimmed">This target has no recent telemetry. The rule evaluated its metrics as zero.</Text>
+          {r.no_data ? <Text size="xs" c="dimmed">This target has no served spans in the evaluation window.</Text>
             : <Text size="xs" c="dimmed" ff="monospace">{variables(tested.rule.expression).filter(name => typeof r.env?.[name] === "number").map(name => `${name} ${formatValue(name, r.env![name] as number)}`).join(" · ")}</Text>}
         </Stack>)}</Stack>}
     </Modal>}

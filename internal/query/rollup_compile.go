@@ -2,7 +2,6 @@ package query
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/labstack/pitot/internal/rollupsql"
@@ -88,7 +87,7 @@ func rollupMeasureSQL(m Measure, seconds, partition string) string {
 	case "rate":
 		return "coalesce(sum(spans),0) / nullif(" + seconds + ",0)"
 	case "error_rate":
-		return "100.0 * " + rollupsql.ErrorRate
+		return "100.0 * " + rollupsql.RequestErrorRate
 	case "share":
 		return "100.0 * sum(spans) / sum(sum(spans)) OVER (" + partition + ")"
 	case "avg":
@@ -107,7 +106,10 @@ func rollupMeasureSQL(m Measure, seconds, partition string) string {
 func rollupRankingSQL(extra string, m Measure, seconds float64) (string, string, string) {
 	value := rollupMeasureSQL(m, sqlFloat(seconds), "")
 	samples := "sum(spans)"
-	extra = strings.ReplaceAll(extra, "sum(CASE WHEN status = 'STATUS_CODE_ERROR' THEN 1.0 ELSE 0.0 END)", rollupsql.ErrorSpans)
+	if m.Func == "error_rate" {
+		samples = rollupsql.ServedSpans
+		extra = requestErrorRankingSQL(rollupsql.ServedErrorSpans)
+	}
 	return value, samples, extra
 }
 

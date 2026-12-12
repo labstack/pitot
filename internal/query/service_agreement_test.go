@@ -9,6 +9,7 @@ import (
 	"github.com/labstack/pitot/internal/alert"
 	"github.com/labstack/pitot/internal/intelligence"
 	"github.com/labstack/pitot/internal/observability"
+	"github.com/labstack/pitot/internal/rollupsql"
 	"github.com/labstack/pitot/internal/telemetry"
 	telemetrystore "github.com/labstack/pitot/internal/telemetry/store"
 )
@@ -36,11 +37,10 @@ func TestServiceWindowAgreesAcrossOverviewAlertsDetectorAndDashboards(t *testing
 			kind = "SPAN_KIND_CLIENT"
 		}
 		add(svc, kind, -3, 100, 10, 8)
-		add(svc, kind, 0, 90, 0, 100)
+		add(svc, kind, 0, 90, 20, 100)
 		add(svc, kind, 5, 10, 0, 300)
 	}
-	// A client-only minute increases volume and errors, while served minutes
-	// determine the api latency. The load generator falls back across both minutes.
+	// Client and producer spans add to raw span volume only.
 	add("api", "SPAN_KIND_CLIENT", 2, 100, 50, 600000)
 	add("load", "SPAN_KIND_PRODUCER", 3, 100, 50, 320)
 	if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: "agreement", Spans: spans}); err != nil {
@@ -57,7 +57,7 @@ func TestServiceWindowAgreesAcrossOverviewAlertsDetectorAndDashboards(t *testing
 		t.Fatalf("overview: %+v %v", overview, err)
 	}
 	envs, err := alert.NewEngine(nil, d, nil, time.Minute, 7).Test(t.Context(), alert.Rule{Expression: "true"})
-	if err != nil || len(envs) != 2 {
+	if err != nil || len(envs) != 1 || envs[0].Service != "api" || envs[0].Env == nil {
 		t.Fatalf("alert results: %+v %v", envs, err)
 	}
 	cfg := intelligence.DefaultDetectorConfig()
@@ -68,16 +68,22 @@ func TestServiceWindowAgreesAcrossOverviewAlertsDetectorAndDashboards(t *testing
 	}
 	for _, svc := range overview.Services {
 		t.Run(svc.Service, func(t *testing.T) {
-			if svc.Spans != 200 || svc.ErrorRate != .25 {
-				t.Fatalf("all-span counts: %+v", svc)
-			}
-			var env alert.Env
-			for _, result := range envs {
-				if result.Service == svc.Service {
-					env = result.Env
+			if svc.Service == "load" {
+				if svc.Spans != 200 || svc.Requests != 0 || svc.ErrorRate != nil || svc.P95MS != nil || svc.Health != observability.HealthUnknown {
+					t.Fatalf("outbound-only load generator: %+v", svc)
 				}
+				for _, finding := range snap.Anomalies {
+					if finding.ServiceName == svc.Service && (finding.Type == intelligence.AnomalyErrorRateChange || finding.Type == intelligence.AnomalyLatencyDegradation) {
+						t.Fatalf("outbound-only request finding: %+v", finding)
+					}
+				}
+				return
 			}
-			if env.P50 != svc.P50MS || env.P95 != svc.P95MS || env.ErrorRate != svc.ErrorRate || env.Throughput != 200 {
+			if svc.Spans != 200 || svc.Requests != 100 || svc.ErrorRate == nil || *svc.ErrorRate != .2 || svc.P95MS == nil {
+				t.Fatalf("request metrics: %+v", svc)
+			}
+			env := envs[0].Env
+			if env.P50 != svc.P50MS || env.P95 != *svc.P95MS || env.ErrorRate != *svc.ErrorRate || env.Throughput != 200 {
 				t.Fatalf("alert %+v differs from overview %+v", env, svc)
 			}
 			// The preceding window contains one 8ms population, with 10 errors in 100 spans.
@@ -85,7 +91,7 @@ func TestServiceWindowAgreesAcrossOverviewAlertsDetectorAndDashboards(t *testing
 			if err := d.QueryRowScan(t.Context(), []any{&previous}, "SELECT "+rollupQuantileSQL(.95)+" FROM span_rollup WHERE service=? AND bucket<?", svc.Service, start); err != nil {
 				t.Fatal(err)
 			}
-			if math.Abs(env.P95Delta-(svc.P95MS-previous)/previous*100) > 1e-10 || math.Abs(env.ErrorRateDelta-150) > 1e-10 || env.ThroughputDelta != 100 {
+			if math.Abs(env.P95Delta-(*svc.P95MS-previous)/previous*100) > 1e-10 || math.Abs(env.ErrorRateDelta-100) > 1e-10 || env.ThroughputDelta != 100 {
 				t.Fatalf("previous window: %+v", env)
 			}
 			findings := map[intelligence.AnomalyType]float64{}
@@ -94,22 +100,15 @@ func TestServiceWindowAgreesAcrossOverviewAlertsDetectorAndDashboards(t *testing
 					findings[a.Type] = a.Current
 				}
 			}
-			if findings[intelligence.AnomalyLatencyDegradation] != svc.P95MS || findings[intelligence.AnomalyErrorRateChange] != svc.ErrorRate*100 {
+			if findings[intelligence.AnomalyLatencyDegradation] != *svc.P95MS || findings[intelligence.AnomalyErrorRateChange] != *svc.ErrorRate*100 {
 				t.Fatalf("detector: %v, overview: %+v", findings, svc)
 			}
 
 			panel := Panel{Viz: "table", Query: &Spec{From: "spans", By: []string{"service"}}}
 			scope := Scope{Start: start, End: end}
-			var filters []Filter
-			selectKinds := ""
-			if svc.Service == "api" {
-				const served = "kind NOT IN ('SPAN_KIND_CLIENT', 'SPAN_KIND_PRODUCER')"
-				f, err := checkFilter(t.Context(), d, signals["spans"], nil, served)
-				if err != nil {
-					t.Fatal(err)
-				}
-				filters = []Filter{f}
-				selectKinds = " AND " + served
+			filter, err := checkFilter(t.Context(), d, signals["spans"], nil, rollupsql.Served)
+			if err != nil {
+				t.Fatal(err)
 			}
 			dashboard := func(filters []Filter, measures []string, values ...any) {
 				t.Helper()
@@ -123,15 +122,15 @@ func TestServiceWindowAgreesAcrossOverviewAlertsDetectorAndDashboards(t *testing
 				}
 			}
 			var p50, p95, rate float64
-			dashboard(filters, []string{"p50(duration_ms)", "p95(duration_ms)"}, &p50, &p95)
+			dashboard([]Filter{filter}, []string{"p50(duration_ms)", "p95(duration_ms)"}, &p50, &p95)
 			dashboard(nil, []string{"error_rate()"}, &rate)
-			if p50 != svc.P50MS || p95 != svc.P95MS || rate != svc.ErrorRate*100 {
+			if p50 != svc.P50MS || p95 != *svc.P95MS || rate != *svc.ErrorRate*100 {
 				t.Fatalf("dashboard %g/%g/%g, overview %+v", p50, p95, rate, svc)
 			}
-			if err := d.QueryRowScan(t.Context(), []any{&p50, &p95}, "SELECT "+rollupQuantileSQL(.5)+","+rollupQuantileSQL(.95)+" FROM span_rollup WHERE service=? AND bucket>=? AND bucket<?"+selectKinds, svc.Service, start, end); err != nil {
+			if err := d.QueryRowScan(t.Context(), []any{&p50, &p95}, "SELECT "+rollupQuantileSQL(.5)+","+rollupQuantileSQL(.95)+" FROM span_rollup WHERE service=? AND bucket>=? AND bucket<?"+" AND "+rollupsql.Served, svc.Service, start, end); err != nil {
 				t.Fatal(err)
 			}
-			if p50 != svc.P50MS || p95 != svc.P95MS {
+			if p50 != svc.P50MS || p95 != *svc.P95MS {
 				t.Fatalf("scalar quantiles %g/%g, overview %+v", p50, p95, svc)
 			}
 			// Compare the same raw population to both exact ranks and the retired t-digest.
@@ -139,11 +138,11 @@ func TestServiceWindowAgreesAcrossOverviewAlertsDetectorAndDashboards(t *testing
 			if err := d.DB.QueryRow(`SELECT quantile_disc(duration_ms,.5),quantile_disc(duration_ms,.95),
     approx_quantile(duration_ms,.5),approx_quantile(duration_ms,.95) FROM spans
     WHERE service=$1 AND start_time >= $2::TIMESTAMP_NS::TIMESTAMPTZ_NS AND start_time < $3::TIMESTAMP_NS::TIMESTAMPTZ_NS
-    AND ($1='load' OR kind='SPAN_KIND_SERVER')`, svc.Service, start, end).Scan(&exact50, &exact95, &digest50, &digest95); err != nil {
+    AND kind='SPAN_KIND_SERVER'`, svc.Service, start, end).Scan(&exact50, &exact95, &digest50, &digest95); err != nil {
 				t.Fatal(err)
 			}
 			t.Logf("window p50/p95 (ms): merged %.3f/%.3f, exact %.3f/%.3f, t-digest %.3f/%.3f; error fraction %.3f",
-				p50, p95, exact50, exact95, digest50, digest95, svc.ErrorRate)
+				p50, p95, exact50, exact95, digest50, digest95, *svc.ErrorRate)
 			for _, p := range [][2]float64{{p50, exact50}, {p95, exact95}, {p50, digest50}, {p95, digest95}} {
 				if math.Abs(p[0]/p[1]-1) > math.Exp2(1.0/8)-1 {
 					t.Fatalf("estimate %g, raw reference %g", p[0], p[1])

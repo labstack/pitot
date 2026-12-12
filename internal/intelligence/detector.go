@@ -523,18 +523,13 @@ func anomalyWindowSQL(start, end int64, scope, metric string, floor float64) str
 	window := func(lo, hi int64, bucket string) string {
 		where := fmt.Sprintf("bucket >= make_timestamp_ns(%d) AND bucket < make_timestamp_ns(%d) AND spans>0 %s", lo, hi, scope)
 		if metric == "p95" {
-			if bucket != "" {
-				// Use the same population as the whole baseline. Quiet outbound-only
-				// minutes of a serving service contribute no latency sample.
-				where += " AND (" + rollupsql.Served + " OR (namespace,service) IN (SELECT namespace,service FROM baseline_period WHERE served_spans=0))"
-			}
-			return rollupsql.NamespaceServiceWindow(where, bucket)
+			return rollupsql.NamespaceServiceWindow(where+" AND "+rollupsql.Served, bucket)
 		}
 		group := "namespace,service"
 		if bucket != "" {
 			group += "," + bucket
 		}
-		return "SELECT namespace,service," + rollupsql.ErrorRate + " AS error_rate FROM span_rollup WHERE service<>'' AND " + where + " GROUP BY " + group
+		return "SELECT namespace,service," + rollupsql.RequestErrorRate + " AS error_rate FROM span_rollup WHERE service<>'' AND " + where + " GROUP BY " + group
 	}
 	baseline := start - (end - start)
 	return fmt.Sprintf(`WITH current_period AS (%s), baseline_period AS (%s),

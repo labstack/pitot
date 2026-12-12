@@ -42,15 +42,16 @@ const (
 )
 
 type ServiceHealth struct {
-	Namespace string   `json:"namespace"`
-	Service   string   `json:"service"`
-	Health    Health   `json:"health"`
-	Spans     int64    `json:"spans"`
-	Requests  int64    `json:"requests"`
-	ErrorRate *float64 `json:"error_rate"`
-	P50MS     float64  `json:"p50_ms"`
-	P95MS     *float64 `json:"p95_ms"`
-	LogCount  int64    `json:"log_count"`
+	Namespace     string   `json:"namespace"`
+	Service       string   `json:"service"`
+	Health        Health   `json:"health"`
+	Spans         int64    `json:"spans"`
+	Requests      int64    `json:"requests"`
+	RequestErrors int64    `json:"request_errors"`
+	ErrorRate     *float64 `json:"error_rate"`
+	P50MS         float64  `json:"p50_ms"`
+	P95MS         *float64 `json:"p95_ms"`
+	LogCount      int64    `json:"log_count"`
 	// MetricCount counts distinct reporting metric resource identities in the window.
 	MetricCount int64 `json:"metric_count"`
 }
@@ -63,16 +64,18 @@ type HealthCounts struct {
 }
 
 type Overview struct {
-	Health       Health          `json:"health"`
-	Counts       HealthCounts    `json:"counts"`
-	TotalSpans   int64           `json:"total_spans"`
-	Requests     int64           `json:"requests"`
-	ErrorRate    float64         `json:"error_rate"`
-	Services     []ServiceHealth `json:"services"`
-	ServiceCount int             `json:"service_count"`
+	Health        Health          `json:"health"`
+	Counts        HealthCounts    `json:"counts"`
+	TotalSpans    int64           `json:"total_spans"`
+	Requests      int64           `json:"requests"`
+	RequestErrors int64           `json:"request_errors"`
+	ErrorRate     float64         `json:"error_rate"`
+	Services      []ServiceHealth `json:"services"`
+	ServiceCount  int             `json:"service_count"`
 }
 
 type Edge struct {
+	Namespace string  `json:"namespace"`
 	Caller    string  `json:"caller"`
 	Callee    string  `json:"callee"`
 	Type      string  `json:"type"`

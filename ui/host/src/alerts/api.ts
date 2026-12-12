@@ -18,8 +18,8 @@ export type Alert = {
   id: string; rule_id: string; namespace: string; service: string; state: "pending" | "firing" | "resolved" | string; value?: number;
   fired_at?: string; resolved_at?: string; last_evaluated_at?: string; last_delivery_status?: string; last_delivery_at?: string; created_at: string;
 };
-/** One service's dry run; `env` holds the measured values by variable name, and `no_data` marks a service without recent telemetry. */
-export type RuleTest = { results: { namespace: string; service: string; triggered: boolean; error?: string; no_data?: boolean; env?: Record<string, number | string> }[] | null };
+/** One service's dry run. `no_data` marks a service without served spans in the window. */
+export type RuleTest = { results: { namespace: string; service: string; triggered: boolean; error?: string; no_data?: boolean; env?: Record<string, number | string> | null }[] | null };
 
 export const rulesKey = ["alerting", "rules"] as const;
 export const alertsKey = ["alerting", "alerts"] as const;

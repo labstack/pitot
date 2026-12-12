@@ -1,0 +1,1 @@
+import{Cn as e,zr as t}from"./index-Df_gNNKo.js";var n=t();function r(){return(0,n.jsx)(e,{to:`/dashboards`,replace:!0})}export{r as component};

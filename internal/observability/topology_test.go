@@ -3,7 +3,6 @@ package observability
 import (
 	"context"
 	"fmt"
-	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -61,26 +60,26 @@ func TestTopologyExternalPeerAggregatesAndScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	warmTopology(t, d)
-	node := func(name string, count int64, rate, p50, p95 float64) ServiceHealth {
-		return ServiceHealth{Service: name, Health: classify(&rate, &p95), Spans: count, ErrorRate: &rate, P50MS: p50, P95MS: &p95}
+	node := func(namespace, service string) ServiceHealth {
+		return ServiceHealth{Namespace: namespace, Service: service, Health: HealthUnknown}
 	}
-	edge := func(caller, callee string, count int64, average, rate float64) Edge {
-		return Edge{Caller: caller, Callee: callee, Type: "call", Calls: count, AverageMS: average, ErrorRate: rate}
+	edge := func(namespace, caller, callee string, count int64, average, rate float64) Edge {
+		return Edge{Namespace: namespace, Caller: caller, Callee: callee, Type: "call", Calls: count, AverageMS: average, ErrorRate: rate}
 	}
-	healthy := node("healthy", 1, 0, 100, 100)
-	shopNodes := []ServiceHealth{node("external", 4, .5, 40, 49), healthy}
-	shopEdges := []Edge{edge("api", "external", 2, 20, .5), edge("worker", "external", 2, 60, .5), edge("worker", "healthy", 1, 100, 0)}
+	shopNodes := []ServiceHealth{node("shop", "external"), node("shop", "healthy")}
+	shopEdges := []Edge{edge("shop", "api", "external", 2, 20, .5), edge("shop", "worker", "external", 2, 60, .5), edge("shop", "worker", "healthy", 1, 100, 0)}
+	other := Topology{Nodes: []ServiceHealth{node("other", "external")}, Edges: []Edge{edge("other", "api", "external", 1, 50, 1)}}
 	for _, tc := range []struct {
 		name, namespace, service string
 		limit                    int
 		want                     Topology
 	}{
 		{"namespace", "shop", "", 50, Topology{Nodes: shopNodes, Edges: shopEdges}},
-		{"caller", "shop", "api", 50, Topology{Nodes: []ServiceHealth{node("external", 2, .5, 20, 29)}, Edges: shopEdges[:1]}},
-		{"second_caller", "shop", "worker", 50, Topology{Nodes: []ServiceHealth{node("external", 2, .5, 60, 69), healthy}, Edges: shopEdges[1:]}},
+		{"caller", "shop", "api", 50, Topology{Nodes: shopNodes[:1], Edges: shopEdges[:1]}},
+		{"second_caller", "shop", "worker", 50, Topology{Nodes: shopNodes, Edges: shopEdges[1:]}},
 		{"callee", "shop", "external", 50, Topology{Nodes: shopNodes[:1], Edges: shopEdges[:2]}},
-		{"other_namespace", "other", "", 50, Topology{Nodes: []ServiceHealth{node("external", 1, 1, 50, 50)}, Edges: []Edge{edge("api", "external", 1, 50, 1)}}},
-		{"all_namespaces", "", "", 50, Topology{Nodes: []ServiceHealth{node("external", 5, .6, 42, 49.2), healthy}, Edges: []Edge{edge("api", "external", 3, 30, 2.0/3), shopEdges[1], shopEdges[2]}}},
+		{"other_namespace", "other", "", 50, other},
+		{"all_namespaces", "", "", 50, Topology{Nodes: append(slices.Clone(other.Nodes), shopNodes...), Edges: append(slices.Clone(other.Edges), shopEdges...)}},
 		{"empty", "missing", "", 50, Topology{Nodes: []ServiceHealth{}, Edges: []Edge{}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -91,16 +90,8 @@ func TestTopologyExternalPeerAggregatesAndScopes(t *testing.T) {
 			// Instrumented services and their call edges are covered separately.
 			got.Nodes = slices.DeleteFunc(got.Nodes, func(n ServiceHealth) bool { return n.Service != "external" && n.Service != "healthy" })
 			got.Edges = slices.DeleteFunc(got.Edges, func(e Edge) bool { return e.Callee != "external" && e.Callee != "healthy" })
-			if len(got.Nodes) != len(tc.want.Nodes) || !reflect.DeepEqual(got.Edges, tc.want.Edges) {
+			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("topology = %+v, want %+v", got, tc.want)
-			}
-			for i, node := range got.Nodes {
-				want := tc.want.Nodes[i]
-				if node.Service != want.Service || node.Health != want.Health || node.Spans != want.Spans ||
-					healthMetric(node.ErrorRate) != healthMetric(want.ErrorRate) || node.LogCount != want.LogCount || node.MetricCount != want.MetricCount ||
-					math.Abs(node.P50MS-want.P50MS) > 1e-12 || math.Abs(healthMetric(node.P95MS)-healthMetric(want.P95MS)) > 1e-12 {
-					t.Fatalf("node %d = %+v, want %+v", i, node, want)
-				}
 			}
 		})
 	}
@@ -149,7 +140,7 @@ func TestTopologyExternalPeersIgnoreOutOfWindowParquetSpans(t *testing.T) {
 					t.Fatalf("shared=%v: missing failing peers: %+v", shared, got)
 				}
 				for _, node := range got.Nodes {
-					if node.Health != HealthUnhealthy || node.Spans != 1 || healthMetric(node.ErrorRate) != 1 {
+					if node.Health != HealthUnknown || node.Requests != 0 || node.ErrorRate != nil || node.P95MS != nil {
 						t.Fatalf("shared=%v: peer=%+v", shared, node)
 					}
 				}

@@ -18,7 +18,11 @@ type CardLayout = { nodes: Box[]; routes: Point[][]; width: number; height: numb
 export type MapLayout = CardLayout & { full: CardLayout };
 export function serviceMapStructure(model: ServiceGraph, measureText?: ChartSize["measureText"]) {
   const widths: CardWidths = Object.create(null);
-  for (const node of model.nodes) widths[node.id] = {full:serviceCardWidth(node,false,measureText),compact:serviceCardWidth(node,true,measureText)};
+  const minimumFullWidth = model.nodes.length <= 6 ? 232 : 168;
+  for (const node of model.nodes) widths[node.id] = {
+    full: serviceCardWidth(node, false, minimumFullWidth, measureText),
+    compact: serviceCardWidth(node, true, 0, measureText),
+  };
   const ordered = Object.entries(widths).sort(([a], [b]) => order(a, b));
   const topology = JSON.stringify([ordered.map(([id]) => id), model.edges.map(e => [e.id, e.caller, e.callee]).sort((a,b) => order(a[0],b[0]))]);
   return { key: JSON.stringify([topology, ordered]), topology, widths };
@@ -36,7 +40,8 @@ function layoutCards(model:ServiceGraph,cardWidths:CardWidths,compact:boolean):C
   const graph = new graphlib.Graph({ directed: true, multigraph: true });
   graph.setDefaultEdgeLabel(() => ({}));
   const cardHeight=compact?compactHeight:fullHeight;
-  graph.setGraph({ rankdir: "LR", ranker: "network-simplex", acyclicer: "greedy", ranksep: compact?16:32, nodesep: compact?4:8, edgesep: compact?2:8, marginx: 0, marginy: 0 });
+  const rankGap = nodes.length <= 6 ? 100 : 32;
+  graph.setGraph({ rankdir: "LR", ranker: "network-simplex", acyclicer: "greedy", ranksep: compact ? 16 : rankGap, nodesep: compact ? 4 : 12, edgesep: compact ? 2 : 8, marginx: 0, marginy: 0 });
   const widths = new Map(nodes.map(n => [n.id, cardWidths[n.id][compact?"compact":"full"]]));
   for (const node of nodes) if (connected.has(node.id)) graph.setNode(node.id, { width: widths.get(node.id), height: cardHeight });
   for (const edge of edges) graph.setEdge(edge.caller, edge.callee, { weight: 1, minlen: 1 }, edge.id);
@@ -117,7 +122,8 @@ export function fitServiceMap(layout: MapLayout, model: ServiceGraph, size: Char
   const compact=bounds(full).scale<1;
   const raw=compact?wrapIsolated(layout, compactReadableScale):full;
   const {minX,minY,width,height,scale:containScale,graphBottom,rowY,gap,lane}=bounds(raw);
-  const scale=Math.max(compact ? compactReadableScale : 1, Math.min(containScale,1));
+  const maxScale = !compact && raw.nodes.length <= 6 ? 1.5 : 1;
+  const scale=Math.max(compact ? compactReadableScale : 1, Math.min(containScale,maxScale));
   const fittedHeight=(height-gap)*scale+lane;
   const contentWidth=Math.max(size.width,width*scale+24),contentHeight=Math.max(size.height,fittedHeight+24);
   const offsetX = (contentWidth - width * scale) / 2, offsetY = (contentHeight - fittedHeight) / 2;
@@ -139,7 +145,7 @@ export function fitServiceMap(layout: MapLayout, model: ServiceGraph, size: Char
   return { nodes, edges, scale, compact, initialView, contentWidth, contentHeight, uncalledLabel: raw.label ? {x:(contentWidth-raw.labelWidth)/2,y:offsetY+(graphBottom-minY)*scale+8} : undefined };
 }
 
-export const nodeMetrics = (n: ServiceNode) => `${formatValue("per_second", n.request_rate)} · ${formatValue("percent", n.error_rate)} err · ${formatValue("ms", n.p95_ms)} p95`;
+export const nodeMetrics = (n: ServiceNode) => `${formatValue("count", n.requests)} requests · ${formatValue("per_second", n.request_rate)} · Request errors ${formatValue("percent", n.error_rate)} · ${formatValue("ms", n.p95_ms)} p95`;
 const shortNumber = (value: number | null): string => {
   if (value === null || !Number.isFinite(value)) return "—";
   const bounded = clamp(value, 0, 999000);
@@ -158,23 +164,25 @@ export function serviceCardLabels(n: ServiceNode, { width, scale, compact=false,
   const nameSize = Math.max(12, typeScale.small / scale), metricSize = typeScale.small / scale;
   const measure = measureText ?? textMeasure;
   const available = Math.max(0, width - 12 / scale), glyph = measure(healthGlyph[n.health] ?? "○", `${nameSize}px ${fonts.display}`);
-  const name = protectedName(n.id);
+  const name = protectedName(n.name);
   const candidate = n.error_rate !== null && n.error_rate > 0 ? shortError(n.error_rate) : `${shortNumber(n.request_rate)}/s`;
   const pair = `${shortNumber(n.request_rate)}/s · ${shortError(n.error_rate)}`;
-  const metric = compact ? "" : [`${pair} · p95 ${shortDuration(n.p95_ms)}`, pair, candidate].find(text => measure(text, `${metricSize}px ${fonts.display}`) <= available) ?? "";
+  const detailed = `${formatValue("count", n.requests)} requests · ${formatValue("percent", n.error_rate)} request errors`;
+  const labels = scale > 1 ? [`${detailed} · ${formatValue("ms", n.p95_ms)} p95`, detailed, pair, candidate] : [`${pair} · p95 ${shortDuration(n.p95_ms)}`, pair, candidate];
+  const metric = compact ? "" : labels.find(text => measure(text, `${metricSize}px ${fonts.display}`) <= available) ?? "";
   return { name, metric, nameSize, metricSize, nameWidth: Math.max(0, available - glyph - 4 / scale) };
 }
 // Widths depend on names and fonts, never on live health/rate values.
 const slotWidths = new WeakMap<NonNullable<ChartSize["measureText"]>, Map<string,number>>();
-function serviceCardWidth(n: ServiceNode, compact:boolean, measureText?: ChartSize["measureText"]) {
+function serviceCardWidth(n: ServiceNode, compact:boolean, minimum: number, measureText?: ChartSize["measureText"]) {
   const measure = measureText ?? textMeasure;
   let slots = slotWidths.get(measure);
   if (!slots) {slots=new Map();slotWidths.set(measure,slots);}
   // Reserve each name at the smallest scale that can contain micro text.
   // Full cards put metrics on a second line, so they never compete with names.
-  const nameSize=compact?typeScale.small/compactReadableScale:12,font=`600 ${nameSize}px ${fonts.display}`;
+  const nameSize=compact?typeScale.small/compactReadableScale:12,font=`600 ${nameSize}px ${fonts.body}`;
   let glyph=slots.get(font);
   if(glyph===undefined){glyph=Math.max(...Object.values(healthGlyph).map(g=>measure(g,font)));slots.set(font,glyph);}
   const padding=compact?Math.ceil(16/compactReadableScale)+1:20;
-  return Math.ceil(Math.max(compact?0:168,measure(protectedName(n.id),font)+glyph+padding));
+  return Math.ceil(Math.max(minimum,measure(protectedName(n.name),font)+glyph+padding));
 }

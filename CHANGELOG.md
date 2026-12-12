@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Alert rules now evaluate error_rate over served spans; services with no served spans are not evaluated.
+
 ## Unreleased — Pitot rename (2026-11-11)
 
 The product is now **Pitot** (pronounced **PEE-toh**) at
