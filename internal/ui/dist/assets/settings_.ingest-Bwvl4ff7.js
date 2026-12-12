@@ -1,1 +1,0 @@
-import{t as e}from"./settings-CE8W9Rtb.js";var t=e;export{t as component};

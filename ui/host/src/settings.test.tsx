@@ -150,7 +150,7 @@ describe("connect telemetry", () => {
     expect(displayed.readOnly).toBe(true);
     const endpoint = await screen.findByRole<HTMLInputElement>("textbox", { name: "Endpoint override" });
     await act(async () => setValue(endpoint, "https://pitot.internal.example.com"));
-    expect(displayed.value).toBe("https://pitot.internal.example.com");
+    expect((await screen.findByRole<HTMLInputElement>("textbox", { name: "Endpoint" })).value).toBe("https://pitot.internal.example.com");
     expect(document.body.textContent).toContain('endpoint: "https://pitot.internal.example.com:443"');
     expect(document.body.textContent).not.toContain('endpoint: "https://pitot.example.com:443"');
     await act(async () => root.unmount());

@@ -256,7 +256,7 @@ export function ConnectTelemetry() {
     <Paper withBorder radius="md" p="lg">
       <Stack gap="lg">
         <Stack gap="xs">
-          <CopyCode value={endpoint} field={{ label: "Endpoint" }} label="Copy endpoint" />
+          <CopyCode key={endpoint} value={endpoint} field={{ label: "Endpoint" }} label="Copy endpoint" />
           <Text c="dimmed" size="xs">{overTLS(endpoint, tlsConfigured) ? "OTLP over gRPC, secured with TLS." : "OTLP over gRPC. Pitot serves this endpoint in plaintext, so an exporter needs tls.insecure unless a proxy in front of it terminates TLS."}</Text>
           <TextInput label="Endpoint override" description="Set this when collectors reach Pitot through another hostname." value={endpointOverride} onChange={event => setEndpointOverride(event.currentTarget.value)}
             styles={{ input: { fontFamily: "var(--mantine-font-family-monospace)" } }} />
