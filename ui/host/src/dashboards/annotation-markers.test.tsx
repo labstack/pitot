@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exactTimestamp } from "../../../format";
+import { exactTimestamp, formatTimestampRange } from "../../../format";
 import { withAnnotations, type AnnotationsResponse } from "../../../panels/annotations";
 import { chartThemeFor } from "../../../panels/compile";
 import type { Panel, PanelResult } from "../../../panels/types";
@@ -65,11 +65,11 @@ describe("annotation scope and windows", () => {
     const got = markers();
     expect(got.series[0].markLine.data.map(mark => mark.xAxis)).toEqual([1000, 4000]);
     expect(got.series[0].markLine.data[0].lineStyle.type).toBe("dashed");
-    expect(got.series[0].markLine.data[0].tooltip.formatter()).toBe(`checkout · v2 · ${at(1000)}`);
+    expect(got.series[0].markLine.data[0].tooltip.formatter()).toBe(`checkout · v2 · ${exactTimestamp(1000)}`);
     const band = got.series[0].markArea.data[0];
     expect(band[0].xAxis).toBe(0); expect(band[1].xAxis).toBe(10000);
     expect(band[0].itemStyle).toEqual({ color: theme.status.warn, opacity: .09 });
-    expect(band[0].tooltip.formatter()).toBe(`shop/checkout · Slow · bad · latency · ${at(-1000)} – ${at(11000)}`);
+    expect(band[0].tooltip.formatter()).toBe(`shop/checkout · Slow · bad · latency · ${exactTimestamp(-1000)} – ${exactTimestamp(11000)}`);
     expect(got.tooltip.renderMode).toBe("html");
     expect(got.series[0].markLine.silent).toBe(false); expect(got.series[0].markArea.silent).toBe(false);
   });
@@ -119,8 +119,10 @@ it.each([false, true])("merges three overlapping kinds into one band with every 
   expect(areas[0].map(bound => bound.xAxis)).toEqual([1000, 9000]);
   expect(areas[0][0].itemStyle.opacity).toBe(dark ? .12 : .09);
   for (const episode of mixedKinds.anomalies) {
-    for (const value of [episode.kind, episode.from, episode.to]) {
+    for (const value of [episode.kind, formatTimestampRange(episode.from, episode.to)]) {
       expect(areas[0][0].name).toContain(value);
+    }
+    for (const value of [episode.kind, exactTimestamp(episode.from), exactTimestamp(episode.to)]) {
       expect(areas[0][0].tooltip.formatter()).toContain(value);
     }
   }
@@ -138,7 +140,7 @@ it("unions adjacent kinds and services without stacking fills, preserving gaps a
   expect(areas.map(area => area.map(bound => bound.xAxis))).toEqual([[3000, 11000], [12000, 14000]]);
   const merged = areas.find(area => area[0].xAxis === 3000)!;
   expect(merged[0].tooltip.formatter()).toContain("adjacent");
-  expect(merged[0].tooltip.formatter()).toContain(at(1000));
+  expect(merged[0].tooltip.formatter()).toContain(exactTimestamp(1000));
   for (const identity of ["shop/cart", "ops/cart", "shop/checkout"]) expect(merged[0].tooltip.formatter()).toContain(identity);
 });
 

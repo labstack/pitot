@@ -1,4 +1,5 @@
 import { displayLabel } from "../../../panels/labels";
+import { exactTimestamp } from "../../../format";
 import { describe, expect, it } from "vitest";
 import { timeseriesOption, chartThemeFor } from "../../../panels/compile";
 import { withAnnotations } from "../../../panels/annotations";
@@ -38,7 +39,9 @@ describe("timeseries end labels", () => {
     expect((got.graphic as {annotation?:boolean;style:{text:string}}[]).filter(g=>g.annotation).map(g=>g.style.text)).toEqual(["anomaly","payments v2.14.0"]);
     for (const deploy of deploys) expect(deploy.label).toEqual({show:false});
     const area = first.markArea.data[0][0]; expect(area.label).toEqual({show:false});
-    expect(area.tooltip.formatter()).toContain("Slow · bad"); expect(area.tooltip.formatter()).toContain(new Date(800000).toISOString()); expect(area.tooltip.formatter()).toContain(new Date(2000000).toISOString());
+    expect(area.tooltip.formatter()).toContain("Slow · bad");
+    expect(area.tooltip.formatter()).toContain(exactTimestamp(800000));
+    expect(area.tooltip.formatter()).toContain(exactTimestamp(2000000));
     expect(area.itemStyle.opacity).toBeLessThanOrEqual(.12);
   });
 });
