@@ -135,11 +135,6 @@ body,
   margin-bottom: var(--mantine-spacing-sm);
 }
 
-/* Remove when Canon ships the shared code font rule. */
-code { font-family: var(--mantine-font-family-monospace); }
-.code-entry-input { font-family: var(--mantine-font-family-monospace); }
-.stat-unit { font-size: 0.6em; }
-
 .chat-code pre {
   margin: 0 0 var(--mantine-spacing-sm);
   padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
@@ -204,7 +199,7 @@ code { font-family: var(--mantine-font-family-monospace); }
 }
 
 .mantine-AppShell-main { background: var(--mantine-color-body); }
-.chat-table td[align="right"], .panel-markdown td[align="right"] { text-align: right; }
+.chat-table td[align="right"] { text-align: right; }
 
 /* The composer owns the focus indicator for its complete input/action group. */
 .chat-composer-field .mantine-Textarea-input,

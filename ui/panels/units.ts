@@ -48,6 +48,14 @@ export function formatValue(unit: string | undefined, value: number | null | und
   }
 }
 
+/** Alternating value and unit segments for headline typography. */
+export function formatHeadlineParts(unit: string | undefined, value: number | null): string[] {
+  const text = formatValue(unit, value);
+  if (unit === "ms" || unit === "s" || unit === "ns") return text.split(/(?<=\d)( (?:ms|ns|s|m|h))(?= |$)/);
+  if (unit === "bytes") return text.split(/( (?:B|[KMGT]iB))$/);
+  return text.split(/(%|×|\/s|\/min)$/);
+}
+
 const durationFactor: Record<string, number> = { ms: 1, s: 1000, ns: 1e-6 };
 const durationScales = [[3_600_000, "h"], [60_000, "m"], [1000, "s"], [1, "ms"]] as const;
 

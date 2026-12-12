@@ -4,14 +4,14 @@ import { previousStatValue as previousStat } from "./previous";
 import { statValue, sparkline } from "../../../../panels/frame";
 import { statusFor, thresholdDirection } from "../../../../panels/thresholds";
 import type { Panel, PanelResult } from "../../../../panels/types";
-import { formatValue } from "../../../../panels/units";
+import { formatHeadlineParts } from "../../../../panels/units";
 import { seriesSlot } from "../../../../chart";
 
 export function StatViz({ panel, result, dark = false, compare = true, range }: { panel: Panel; result: PanelResult; dark?: boolean; compare?: boolean; range?: string }) {
   const frame = result.frame!;
   const value = statValue(panel, frame);
   const unit = frame.columns.find((c) => c.role === "measure")?.unit ?? panel.unit;
-  const parts = statParts(unit, value);
+  const parts = formatHeadlineParts(unit, value);
   const better = panel.better ?? result.better ?? thresholdDirection(panel.thresholds);
   const status = statusFor(value, panel.thresholds, better) ?? (frame.health?.health === "healthy" ? "ok" : frame.health?.health === "degraded" ? "warn" : frame.health?.health === "unhealthy" ? "bad" : null);
   const previous = previousStat(panel, result);
@@ -27,13 +27,6 @@ export function StatViz({ panel, result, dark = false, compare = true, range }: 
     </Group>
     <Sparkline points={points} area dark={dark} height={40} />
   </Box>;
-}
-
-function statParts(unit: string | undefined, value: number | null): string[] {
-  const text = formatValue(unit, value);
-  if (unit === "ms" || unit === "s" || unit === "ns") return text.split(/(?<=\d)( (?:ms|ns|s|m|h))(?= |$)/);
-  if (unit === "bytes") return text.split(/( (?:B|[KMGT]iB))$/);
-  return text.split(/(%|×|\/s|\/min)$/);
 }
 
 function statDelta(value: number, previous: number, better?: "lower" | "higher", unit?: string): StatDelta {

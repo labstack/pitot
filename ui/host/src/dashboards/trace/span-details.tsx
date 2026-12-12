@@ -23,7 +23,10 @@ export function Attributes({ label, values }: { label: string; values: Record<st
   return <Box>
     <Text size="xs" fw={600} c="dimmed" mb={4}>{label}</Text>
     {keys.length === 0 ? <Text size="xs" c="dimmed">None</Text>
-      : <KeyValueList label={label} items={keys.map(key => ({ label: <code>{key}</code>, value: <Text span inherit ff={typeof values[key] === "string" ? undefined : "monospace"} style={{ whiteSpace: "pre-wrap" }}>{typeof values[key] === "string" ? String(values[key]) : JSON.stringify(values[key])}</Text> }))} />}
+      : <KeyValueList label={label} items={keys.map(key => ({
+        label: key,
+        value: <Text span inherit ff="monospace" style={{ whiteSpace: "pre-wrap" }}>{typeof values[key] === "string" ? String(values[key]) : JSON.stringify(values[key])}</Text>,
+      }))} />}
   </Box>;
 }
 

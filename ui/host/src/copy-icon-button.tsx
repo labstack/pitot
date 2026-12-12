@@ -14,7 +14,7 @@ export function CopyIconButton({ value, label, title, size = "sm" }: {
       <ActionIcon type="button" variant="subtle" color="gray" size={size} aria-label={label} title={title}
         data-state={state === "idle" ? undefined : state}
         onClick={event => { event.stopPropagation(); void copy(value); }}>
-        <Icon size={iconSize.action} aria-hidden="true" />
+        <Icon size={size === "xs" ? iconSize.inline : iconSize.action} aria-hidden="true" />
       </ActionIcon>
     </Tooltip>
     <VisuallyHidden aria-live="polite">{feedback}</VisuallyHidden>

@@ -1,0 +1,1 @@
+import{Fr as e,bn as t,d as n,o as r,u as i}from"./index-FJwbb_4s.js";import{n as a,t as o}from"./search-page-CsH-mUEC.js";var s=e();function c(){let e=i(r.useSearch()),c=t();return(0,s.jsx)(o,{preset:a,search:e,onSearch:(e,t)=>void c({to:`/logs`,search:n(e),replace:t}),onSaved:e=>void c({to:`/dashboards/$dashboardId`,params:{dashboardId:e}})},`logs`)}export{c as component};

@@ -37,8 +37,8 @@ describe("panel rendering", () => {
       const option = gaugeOption({ ...panel, viz: "gauge", unit: "percent", min: 0, max: 10, thresholds: [{ value: 1, status: "warn" }, { value: 5, status: "bad" }] }, 1.72, theme, "percent", size);
       expect(option.series).toEqual([]);
       const texts=(option.graphic as {type:string;style:{text:string;fontSize:number}}[]).filter(g=>g.type==="text");
-      expect(texts.map(g=>g.style.text)).toEqual(expect.arrayContaining(["1.72%","0.00%","10.0%","■ Degraded"]));
-      expect(texts.find(g=>g.style.text==="1.72%")!.style.fontSize).toBeGreaterThanOrEqual(28);
+      expect(texts.map(g=>g.style.text)).toEqual(expect.arrayContaining(["1.72{unit|%}","0.00%","10.0%","■ Degraded"]));
+      expect(texts.find(g=>g.style.text==="1.72{unit|%}")!.style.fontSize).toBeGreaterThanOrEqual(28);
     }
   });
   it("keeps toolbox out of time chart options", () => {
@@ -116,13 +116,15 @@ describe("panel rendering", () => {
     expect(got.visualMap).not.toHaveProperty("left");
   });
   it("formats compact locale timestamps with year only outside the current year", () => {
-    const stamp = new Date(2026, 9, 6, 15, 38, 13).getTime();
+    const stamp = new Date(2026, 9, 6, 15, 38, 13);
+    const day: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
+    const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(new Date(2026, 9, 7));
-      expect(formatTimestamp(stamp)).toBe("Oct 6 15:38:13");
+      expect(formatTimestamp(stamp)).toBe(`${new Intl.DateTimeFormat(undefined, day).format(stamp)} ${clock.format(stamp)}`);
       vi.setSystemTime(new Date(2027, 0, 1));
-      expect(formatTimestamp(stamp)).toBe("Oct 6 2026 15:38:13");
+      expect(formatTimestamp(stamp)).toBe(`${new Intl.DateTimeFormat(undefined, { ...day, year: "numeric" }).format(stamp)} ${clock.format(stamp)}`);
       expect(formatTimestamp(NaN)).toBe("—");
     } finally {
       vi.useRealTimers();
