@@ -66,7 +66,8 @@ code { font-family: var(--mantine-font-family-monospace); }
 }
 
 .panel-markdown td[align="right"] { text-align: right; }
-.panel-markdown td[data-numeric] {
+.panel-markdown td[data-numeric],
+.chat-table td[data-numeric] {
   font-family: var(--mantine-font-family-monospace);
 }
 

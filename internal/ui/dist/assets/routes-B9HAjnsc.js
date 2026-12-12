@@ -1,0 +1,1 @@
+import{Ir as e,bn as t}from"./index-BVGdxZuK.js";var n=e();function r(){return(0,n.jsx)(t,{to:`/dashboards`,replace:!0})}export{r as component};

@@ -24,7 +24,7 @@ export async function threadInRail({ canvas, step }: Context, question: string) 
     const prefix = question.slice(0, 24).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const thread = await rail.findByRole("button", { name: new RegExp(`^${prefix}`) });
     await expect(thread).toBeVisible();
-    await expect(within(thread).getByText(/\d{2}:\d{2}:\d{2}/)).toBeVisible();
+    await expect(within(thread).getByText(/(?:^|\s)\d{2}:\d{2}$/)).toBeVisible();
     await expect(thread).toHaveAccessibleDescription(/\d{2}:\d{2}:\d{2}.*UTC/);
     await expect(rail.queryByText("No chats yet")).not.toBeInTheDocument();
   });

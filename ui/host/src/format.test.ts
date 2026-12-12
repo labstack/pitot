@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { duration, exactTimestamp, formatTimestampRange, percent } from "../../format";
+import { duration, exactTimestamp, formatChartTimestamp, formatTimestamp, formatTimestampRange, percent } from "../../format";
 
 describe("duration", () => {
   it("keeps sub-millisecond values legible", () => {
@@ -73,6 +73,16 @@ describe("duration seams", () => {
 });
 
 describe("time zone", () => {
+  it("keeps the rail clock compact and gives chart announcements precise local times", () => {
+    const stamp = new Date(2026, 2, 5, 12, 34, 5);
+    const clock: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+    const visible = new Intl.DateTimeFormat(undefined, clock).format(stamp);
+    expect(formatTimestamp(stamp, "minute").endsWith(visible)).toBe(true);
+    const spokenClock = new Intl.DateTimeFormat(undefined, { ...clock, second: "2-digit", timeZoneName: "shortOffset" });
+    expect(formatChartTimestamp(stamp.getTime())).toContain(spokenClock.format(stamp));
+    expect(formatChartTimestamp(stamp.getTime() + 200)).not.toBe(formatChartTimestamp(stamp.getTime() + 300));
+  });
+
   it("describes the exact instant in UTC and preserves sub-millisecond precision", () => {
     const exact = exactTimestamp("2026-09-07T07:00:00.123456-07:00");
     const utcClock = new Intl.DateTimeFormat(undefined, {

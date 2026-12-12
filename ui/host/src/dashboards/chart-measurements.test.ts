@@ -79,6 +79,7 @@ it.each([false,true])("native gauge text never overlaps in meter layouts at 1100
    const option=gaugeOption({id:"g",title:"Gauge",viz:"gauge",min:0,max:10,thresholds:[{value:1,status:"warn"}]},1.76,chartThemeFor(dark),"percent",size);
    chart.setOption(option,{notMerge:true});const audit=nativeAudit(chart,option,size);
    expect(audit.gauge?.mode).toBe("linear");
+   expect(audit.gauge?.value).toBe("1.76%");
    const value=audit.texts.find(t=>t.text==="1.76")!;
    expect(value.size).toBeGreaterThanOrEqual(28);
    expect(audit.texts.find(t=>t.text==="%")?.size).toBeCloseTo(value.size*.6);

@@ -72,7 +72,12 @@ it.each([false,true])("every axis is muted mono 11–12, gauges respect the micr
  }
  const option=gaugeOption({id:"g",title:"Gauge",viz:"gauge",min:0,max:100,thresholds:[{value:50,status:"bad"}]},99,theme,"percent",{width:100,height:60}) as any;
  const headline=option.graphic.find((item:any)=>item.id==="gauge-value").style;
- expect(headline).toMatchObject({ fontFamily:theme.font, text:"99.0{unit|%}", rich:{ unit:{ fontSize:headline.fontSize * .6 } } });
+ expect(headline).toMatchObject({
+  fontFamily:theme.font, fontWeight:600, text:"99.0{unit|%}",
+  rich:{ unit:{ fontFamily:theme.font, fontWeight:600, fontSize:headline.fontSize * .6, verticalAlign:"middle" } },
+ });
+ // The two Geist sizes have alphabetic baselines about 3.05px apart.
+ expect(headline.rich.unit.padding[0] / 2).toBeCloseTo(3.05, 1);
  expect(headline.fontSize).toBeGreaterThanOrEqual(24);
  for(const tick of option.graphic.slice(-2)) expect(tick.style.fontFamily).toBe(theme.axisFont);
  expect(options[2].visualMap.textStyle.fontFamily).toBe(theme.axisFont);

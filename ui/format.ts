@@ -49,6 +49,7 @@ export function duration(value: number): string {
 }
 
 export type DateValue = string | number | Date;
+type TimestampPrecision = "minute" | "second";
 
 const day: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
 const clock: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
@@ -56,21 +57,28 @@ const dayFormat = new Intl.DateTimeFormat(undefined, day);
 const dayWithYear = new Intl.DateTimeFormat(undefined, { ...day, year: "numeric" });
 const clockFormat = new Intl.DateTimeFormat(undefined, clock);
 const clockWithSeconds = new Intl.DateTimeFormat(undefined, { ...clock, second: "2-digit" });
+const chartClock: Intl.DateTimeFormatOptions = { ...clock, second: "2-digit", timeZoneName: "shortOffset" };
+const chartClockWithSeconds = new Intl.DateTimeFormat(undefined, chartClock);
+const chartClockWithMilliseconds = new Intl.DateTimeFormat(undefined, { ...chartClock, fractionalSecondDigits: 3 });
 const utcDateTime = new Intl.DateTimeFormat(undefined, {
   ...day, ...clock, year: "numeric", second: "2-digit", fractionalSecondDigits: 3,
   timeZone: "UTC", timeZoneName: "short",
 });
 export const relativeTime = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 
-/** Compact timestamps in the viewer's locale and local time zone. */
-export function formatTimestamp(value: DateValue): string {
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return "—";
-  const dateFormat = date.getFullYear() === new Date().getFullYear() ? dayFormat : dayWithYear;
-  return `${dateFormat.format(date)} ${clockWithSeconds.format(date)}`;
+function localDate(date: Date): string {
+  return (date.getFullYear() === new Date().getFullYear() ? dayFormat : dayWithYear).format(date);
 }
 
-export function formatTimestampRange(from: DateValue, to: DateValue, precision: "minute" | "second" = "minute"): string {
+/** Compact timestamps in the viewer's locale and local time zone. */
+export function formatTimestamp(value: DateValue, precision: TimestampPrecision = "second"): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "—";
+  const time = precision === "second" ? clockWithSeconds : clockFormat;
+  return `${localDate(date)} ${time.format(date)}`;
+}
+
+export function formatTimestampRange(from: DateValue, to: DateValue, precision: TimestampPrecision = "minute"): string {
   const start = new Date(from), end = new Date(to);
   if (Number.isFinite(start.getTime()) && Number.isFinite(end.getTime()) && start.toDateString() === end.toDateString()) {
     const showSeconds = precision === "second" || clockFormat.format(start) === clockFormat.format(end);
@@ -78,10 +86,17 @@ export function formatTimestampRange(from: DateValue, to: DateValue, precision: 
     const today = new Date();
     const time = `${formatter.format(start)}–${formatter.format(end)}`;
     if (start.toDateString() === today.toDateString()) return time;
-    const date = start.getFullYear() === today.getFullYear() ? dayFormat : dayWithYear;
-    return `${date.format(start)} ${time}`;
+    return `${localDate(start)} ${time}`;
   }
   return `${formatTimestamp(start)} – ${formatTimestamp(end)}`;
+}
+
+/** Chart announcements name the local offset to distinguish repeated clock times. */
+export function formatChartTimestamp(value: number): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "—";
+  const time = date.getMilliseconds() ? chartClockWithMilliseconds : chartClockWithSeconds;
+  return `${localDate(date)} ${time.format(date)}`;
 }
 
 export function exactTimestamp(value: DateValue): string {

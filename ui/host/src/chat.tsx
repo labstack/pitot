@@ -17,7 +17,7 @@ import { fragmentTitle } from "../../panels/fragment";
 import { interruptedResult } from "./dashboard-receipt";
 import { jsonObject, mutationNames, object } from "./dashboard-tool-result";
 import { DashboardReceiptView } from "./dashboard-receipt-view";
-import { isNumericMarkdownCell } from "./markdown-cell";
+import { numericMarkdownColumns } from "./markdown-cell";
 
 const MCPAppFrame = lazy(() => import("./mcp-app-frame"));
 
@@ -270,7 +270,7 @@ function ChatMessage({ message, time, appView }: { message: Message; time?: numb
   return <Box className="chat-message" data-chat-anchor data-role={user ? "user" : "assistant"}>
     {user
       ? <Paper radius="md" px="md" py="sm" bg="var(--labstack-inset)" maw="70%" ml="auto" w="fit-content"><Text style={{ whiteSpace: "pre-wrap" }}>{content}</Text></Paper>
-      : <Typography className="chat-markdown"><Markdown remarkPlugins={[remarkGfm, answerStructure]} components={markdownComponents}>{content}</Markdown></Typography>}
+      : <Typography className="chat-markdown"><Markdown remarkPlugins={[remarkGfm, numericMarkdownColumns, answerStructure]} components={markdownComponents}>{content}</Markdown></Typography>}
     {(time !== undefined || !user) && <Group className="chat-message-meta" gap={6} justify={user ? "flex-end" : "flex-start"} mt={4} h={24}>
       {time !== undefined && <Timestamp c="dimmed" size="xs" value={time} />}
       {!user && <CopyIconButton value={content} label="Copy message" />}
@@ -278,19 +278,13 @@ function ChatMessage({ message, time, appView }: { message: Message; time?: numb
   </Box>;
 }
 
-type MarkdownNode = { type: string; depth?: number; value?: string; align?: ("left" | "right" | "center" | null)[]; children?: MarkdownNode[] };
+type MarkdownNode = { type: string; depth?: number; children?: MarkdownNode[] };
 
-/** Answers follow the page heading and give numeric table columns one alignment. */
+/** Answers follow the page heading. */
 function answerStructure() {
   return (tree: MarkdownNode) => {
     const parents: number[] = [];
     const visit = (node: MarkdownNode) => {
-      if (node.type === "table" && node.children) {
-        const text = (cell: MarkdownNode): string => cell.value ?? cell.children?.map(text).join("") ?? "";
-        const rows = node.children.slice(1);
-        node.align = (node.children[0]?.children ?? []).map((_, index) =>
-          rows.length && rows.every(row => isNumericMarkdownCell(text(row.children?.[index] ?? {type: "text"}))) ? "right" : node.align?.[index] ?? null);
-      }
       if (node.type === "heading" && node.depth !== undefined) {
         const depth = node.depth;
         while (parents.length && parents.at(-1)! >= depth) parents.pop();
@@ -312,10 +306,7 @@ const markdownComponents: Components = {
   tbody: ({ children }) => <Table.Tbody>{children}</Table.Tbody>,
   tr: ({ children }) => <Table.Tr>{children}</Table.Tr>,
   th: ({ children, style }) => <Table.Th style={style}>{children}</Table.Th>,
-  td: ({ children, style }) => {
-    const numeric = isNumericMarkdownCell(children);
-    return <Table.Td style={style} ta={numeric ? "right" : undefined} ff={numeric ? "monospace" : undefined}>{children}</Table.Td>;
-  },
+  td: ({ children, style, node }) => <Table.Td style={style} data-numeric={node?.properties.dataNumeric || undefined}>{children}</Table.Td>,
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
 };

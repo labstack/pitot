@@ -1,4 +1,4 @@
-import { exactTimestamp, formatTimestampRange } from "../../../format";
+import { formatChartTimestamp, formatTimestampRange } from "../../../format";
 import { LabelLayout } from "echarts/features";
 import { adaptValueAxis } from "../../../panels/units";
 import { BarChart, CustomChart, HeatmapChart, LineChart, ScatterChart } from "echarts/charts";
@@ -77,7 +77,7 @@ export function EChartCanvas({ option, optionForSize, height, label, onClick, on
     const numeric = custom ? value[2] : value.at(-1);
     const formatted = typeof numeric === "number" ? series?.tooltip?.valueFormatter?.(numeric) ?? formatValue(series?.keyboard_unit, numeric) : String(numeric ?? "No value");
     const scatter = series?.type === "scatter" ? `x: ${formatValue(series.keyboard_x_unit, Number(value[0]))} · y: ` : "";
-    const time = at && (at.to === at.from ? exactTimestamp(at.from) : `${exactTimestamp(at.from)} – ${exactTimestamp(at.to)}`);
+    const time = at && (at.to === at.from ? formatChartTimestamp(at.from) : `${formatChartTimestamp(at.from)} – ${formatChartTimestamp(at.to)}`);
     return [point.event.seriesName ?? "Series", category, time, scatter + formatted].filter(Boolean).join(" · ");
   };
   const selected = useRef<Record<string, boolean>>({});

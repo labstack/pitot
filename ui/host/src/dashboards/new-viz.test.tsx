@@ -34,6 +34,21 @@ const fixtures:Record<string,PanelResult["frame"]>={
 const resultFor=(viz:string):PanelResult=>({id:"p",status:"ok",elapsed_ms:1,interval:"1m",from_ms:0,to_ms:10000,frame:fixtures[viz]});
 const assertFinite=(value:unknown):void=>{if(typeof value==="number")expect(Number.isFinite(value)).toBe(true);else if(Array.isArray(value))value.forEach(assertFinite);else if(value&&typeof value==="object")Object.values(value).forEach(assertFinite);};
 
+it("gives numeric text-panel columns one alignment across values and missing cells", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const panel: Panel = { id: "p", title: "Markdown", viz: "text", content: "| Latency | Change | Missing |\n| --- | --- | --- |\n| **107 ms** | 123 | — |\n| — | Stable | |" };
+  try {
+    await act(async () => root.render(<MantineProvider><Viz panel={panel} result={resultFor("text")} dark={false} height={220} group="g" /></MantineProvider>));
+    const headers = [...host.querySelectorAll("th")];
+    expect(headers.map(header => header.style.textAlign)).toEqual(["right", "", ""]);
+    const numeric = [...host.querySelectorAll<HTMLTableCellElement>("td[data-numeric]")];
+    expect(numeric.map(cell => [cell.textContent, cell.style.textAlign])).toEqual([["107 ms", "right"], ["—", "right"]]);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 describe("visualizations",()=>{
   it("has exactly fifteen registry entries",()=>{
     expect(visualizations).toHaveLength(15);expect(new Set(visualizations).size).toBe(15);

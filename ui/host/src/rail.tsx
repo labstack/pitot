@@ -249,7 +249,7 @@ function SectionLabel({ children }: { children: string }) {
 function ThreadRow({ thread, active, onSelect, onRename, onDelete }: { thread: ThreadSummary; active: boolean; onSelect: () => void; onRename: () => void; onDelete: () => void }) {
   const updatedAt = parseSQLiteTime(thread.updated_at);
   return <Group gap={2} wrap="nowrap" className="rail-chat">
-    <Timestamp value={updatedAt} renderTarget={(text, description) =>
+    <Timestamp value={updatedAt} precision="minute" renderTarget={(text, description) =>
       <NavItem component="button" type="button" flex={1} miw={0} active={active} onClick={onSelect} {...description}
         leftSection={<ChatCircle size={iconSize.navigation} />}
         label={<Text span inherit display="block" truncate title={thread.title}>{thread.title}</Text>}

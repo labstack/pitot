@@ -10,17 +10,18 @@ type TimestampProps = Pick<TextProps, "c" | "fz" | "inherit" | "size" | "style" 
   cell?: boolean;
   empty?: string;
   label?: string;
+  precision?: "minute" | "second";
   renderTarget?: (text: string, description?: TimestampDescription) => ReactElement;
 };
 
-export function Timestamp({ value, end, cell, empty = "—", label, renderTarget, ...textProps }: TimestampProps) {
+export function Timestamp({ value, end, cell, empty = "—", label, precision, renderTarget, ...textProps }: TimestampProps) {
   const at = value == null ? undefined : new Date(value);
   const until = end === undefined ? undefined : new Date(end);
   if (value == null || !at || !Number.isFinite(at.getTime()) || (until && !Number.isFinite(until.getTime()))) {
     return renderTarget ? renderTarget(empty) : <Text component="span" {...textProps}>{empty}</Text>;
   }
 
-  const text = label ?? (until ? formatTimestampRange(at, until) : formatTimestamp(at));
+  const text = label ?? (until ? formatTimestampRange(at, until, precision) : formatTimestamp(at, precision));
   const exact = end === undefined ? exactTimestamp(value) : `${exactTimestamp(value)} – ${exactTimestamp(end)}`;
   const description = { title: exact, "aria-description": exact };
   return <Tooltip label={exact} events={focusEvents}>
