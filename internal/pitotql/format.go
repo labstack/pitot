@@ -53,22 +53,24 @@ func Format(ctx context.Context, p query.Parser, stored query.Spec, opts Options
 			vars[v.Name] = v
 		}
 	}
-	// Most stored queries are valid tables. Prove shape validity there first
-	// instead of reparsing every measure for every possible visualization.
-	problems, _ := query.Shape(&stored, "table", vars)
-	if len(problems) > 0 && len(query.CompatibleVizzes(&stored, vars)) == 0 {
-		viz := opts.Viz
-		if viz == "" {
-			viz = "table"
+	viz := opts.Viz
+	if viz == "" {
+		viz = "table"
+	}
+	// Reuse the requested shape check for its requirements. Other shapes
+	// matter only when the requested visualization rejects a stored query.
+	problems, requirements := query.Shape(&stored, viz, vars)
+	if len(problems) > 0 {
+		tableProblems := problems
+		if viz != "table" {
+			tableProblems, _ = query.Shape(&stored, "table", vars)
 		}
-		problems, _ = query.Shape(&stored, viz, vars)
-		if len(problems) > 0 {
+		if len(tableProblems) > 0 && len(query.CompatibleVizzes(&stored, vars)) == 0 {
 			return nil, presentProblems(problems), nil
 		}
 	}
 	q := &queryTree{Source: stored.From}
 	f := &Formatted{Exactness: Exact, Notices: []Notice{}, Requires: []Requirement{}, Where: []string{}, Measures: []string{}}
-	_, requirements := query.Shape(&stored, opts.Viz, vars)
 	for _, name := range requirements {
 		satisfied := false
 		if p := opts.Panel; p != nil {
