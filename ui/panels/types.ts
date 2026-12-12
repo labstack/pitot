@@ -89,6 +89,7 @@ export type PanelResult = {
   elapsed_ms: number;
   from_ms?: number;
   to_ms?: number;
+  fresh_to_ms?: number;
   better?: "lower" | "higher";
   shift_ms?: number;
 };

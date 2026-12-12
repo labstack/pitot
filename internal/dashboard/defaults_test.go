@@ -101,6 +101,53 @@ func TestDefaultSystemPanelsUseExistingEmptyState(t *testing.T) {
 	}
 }
 
+func TestDefaultRequestStatsAgreeWithHealth(t *testing.T) {
+	e, repo, d := defaultFixture(t)
+	base := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	var spans []telemetry.Span
+	// The first minute is all errors. Each later minute has one error in ten requests.
+	for minute := 0; minute <= 60; minute++ {
+		for i := range 10 {
+			at := base.Add(time.Duration(minute)*time.Minute + 10*time.Second)
+			status := "STATUS_CODE_OK"
+			if minute == 0 || i == 0 {
+				status = "STATUS_CODE_ERROR"
+			}
+			id := fmt.Sprint(len(spans))
+			spans = append(spans, telemetry.Span{
+				Namespace: "ns", ServiceName: "api", Kind: "SPAN_KIND_SERVER", TraceID: id, SpanID: id, StatusCode: status,
+				StartUnixNanos: at.UnixNano(), EndUnixNanos: at.Add(5 * time.Millisecond).UnixNano(), DurationMS: 5, IngestedAt: at.UnixNano(),
+			})
+		}
+	}
+	if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: "request-stats", Spans: spans}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		offset  time.Duration
+		seconds float64
+	}{
+		{0, 3600},
+		{30 * time.Second, 3570},
+	} {
+		t.Run(tc.offset.String(), func(t *testing.T) {
+			start := base.Add(tc.offset)
+			results := runDefault(t, e, d, start, start.Add(time.Hour))
+			health := results["service_health"].Frame.Health
+			if health.Requests != 600 {
+				t.Errorf("health counted %d requests, want 600", health.Requests)
+			}
+			if got := results["errors"].Frame.Totals[1]; got != health.ErrorRate {
+				t.Errorf("error rate stat = %v%%, health = %v%%", got, health.ErrorRate)
+			}
+			rate := results["requests"].Frame.Totals[1].(float64)
+			if got := rate * tc.seconds; math.Abs(got-float64(health.Requests)) > 1e-9 {
+				t.Errorf("requests stat implies %g requests, health counted %d", got, health.Requests)
+			}
+		})
+	}
+}
+
 func TestDefaultSystemPanelsShowCapacitySilenceVantageAndVersions(t *testing.T) {
 	e, repo, d := defaultFixture(t)
 	start := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)

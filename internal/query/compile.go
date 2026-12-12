@@ -128,13 +128,11 @@ func patternTooLong(name string) error {
 // always the first predicate: the snapshot binder prunes files by it.
 func buildWhere(sig *signal, filters []Filter, scope Scope) (string, []any, error) {
 	column := quoteIdent(sig.time)
-	start := scope.Start
 	if scope.Rollup {
 		column = quoteIdent("bucket")
-		start = start.Truncate(time.Minute)
 	}
 	clauses := []string{fmt.Sprintf("%s >= ?::TIMESTAMP_NS::TIMESTAMPTZ_NS AND %s < ?::TIMESTAMP_NS::TIMESTAMPTZ_NS", column, column)}
-	args := []any{start.UTC(), scope.End.UTC()}
+	args := []any{scope.Start.UTC(), scope.End.UTC()}
 	for _, f := range filters {
 		if scope.dropped(f) {
 			continue

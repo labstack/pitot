@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -232,6 +233,7 @@ func TestSeedCoversDistributedTelemetry(t *testing.T) {
 }
 
 func TestSeedPostsAuthenticatedProtobuf(t *testing.T) {
+	now := time.Date(2026, 10, 9, 12, 0, 30, 0, time.UTC)
 	seen := map[string]bool{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer smoke-test-token" || r.Header.Get("Content-Type") != "application/x-protobuf" {
@@ -243,6 +245,23 @@ func TestSeedPostsAuthenticatedProtobuf(t *testing.T) {
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)
 		}
+		if r.URL.Path == "/v1/traces" {
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			var traces collectortrace.ExportTraceServiceRequest
+			if err := proto.Unmarshal(body, &traces); err != nil {
+				t.Error(err)
+				return
+			}
+			first := traces.ResourceSpans[0].ScopeSpans[0].Spans[0].StartTimeUnixNano
+			want := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
+			if at := time.Unix(0, int64(first)).UTC(); !at.Equal(want) {
+				t.Errorf("first seeded span starts at %s, want first window bucket at %s", at, want)
+			}
+		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
@@ -250,7 +269,7 @@ func TestSeedPostsAuthenticatedProtobuf(t *testing.T) {
 	if err := os.WriteFile(file, []byte("smoke-test-token"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(server.URL, file, false, false); err != nil {
+	if err := run(server.URL, file, false, false, now); err != nil {
 		t.Fatal(err)
 	}
 	if len(seen) != 3 {

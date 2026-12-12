@@ -33,13 +33,13 @@ func main() {
 	landing := flag.Bool("landing", false, "Seed the dense one-hour landing capture workload")
 	namespacePair := flag.Bool("namespace-pair", false, "Seed monk/server and orbit/server for overview captures")
 	flag.Parse()
-	if err := run(*endpoint, *tokenFile, *landing, *namespacePair); err != nil {
+	if err := run(*endpoint, *tokenFile, *landing, *namespacePair, time.Now()); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(endpoint, tokenFile string, landing, namespacePair bool) error {
+func run(endpoint, tokenFile string, landing, namespacePair bool, now time.Time) error {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || tokenFile == "" {
 		return errors.New("endpoint and token-file are required")
@@ -51,14 +51,14 @@ func run(endpoint, tokenFile string, landing, namespacePair bool) error {
 	if strings.TrimSpace(string(token)) == "" {
 		return errors.New("empty token file")
 	}
-	base := time.Now().UTC()
+	// The advertised window must include the first minute bucket in full.
+	base := now.UTC().Truncate(time.Minute)
 	window := 24 * time.Hour
 	var batches []map[string][]byte
 	switch {
 	case landing && namespacePair:
 		return errors.New("choose either -landing or -namespace-pair")
 	case namespacePair:
-		base = base.Truncate(time.Minute)
 		window = time.Hour
 		var data []byte
 		data, err = namespacePairTraces(base)
@@ -68,7 +68,6 @@ func run(endpoint, tokenFile string, landing, namespacePair bool) error {
 			batches = []map[string][]byte{{"traces": data, "metrics": hosts}}
 		}
 	case landing:
-		base = base.Truncate(time.Minute)
 		window = time.Hour
 		batches, err = landingPayloads(13, base)
 	default:

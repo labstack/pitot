@@ -123,12 +123,17 @@ func rollupRankingSQL(extra string, m Measure, seconds float64) (string, string,
 // not vary the text. Every returned value corresponds to exactly one emitted
 // placeholder, so callers append them positionally and the arg count matches.
 func coveredSecondsSQL(scope Scope, bucket string, totals bool) (string, []any) {
+	// Coverage begins at the first minute bucket whose start is in the window.
+	start := scope.Start.Truncate(time.Minute)
+	if start.Before(scope.Start) {
+		start = start.Add(time.Minute)
+	}
 	end := scope.End
 	if !scope.FreshTo.IsZero() && scope.FreshTo.Before(end) {
 		end = scope.FreshTo
 	}
-	startNS, endNS := scope.Start.UnixNano(), end.UnixNano()
-	full := max(0, end.Sub(scope.Start).Seconds())
+	startNS, endNS := start.UnixNano(), end.UnixNano()
+	full := max(0, end.Sub(start).Seconds())
 	if bucket == "" {
 		return "?::DOUBLE", []any{full}
 	}
