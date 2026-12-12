@@ -1,3 +1,4 @@
+import { formatTimestamp } from "../../../format";
 import {visualizations} from "../../tests/visualizations";
 import { init, use } from "echarts/core";
 import { BarChart, CustomChart, GraphChart, ScatterChart } from "echarts/charts";
@@ -32,6 +33,21 @@ const fixtures:Record<string,PanelResult["frame"]>={
 };
 const resultFor=(viz:string):PanelResult=>({id:"p",status:"ok",elapsed_ms:1,interval:"1m",from_ms:0,to_ms:10000,frame:fixtures[viz]});
 const assertFinite=(value:unknown):void=>{if(typeof value==="number")expect(Number.isFinite(value)).toBe(true);else if(Array.isArray(value))value.forEach(assertFinite);else if(value&&typeof value==="object")Object.values(value).forEach(assertFinite);};
+
+it("gives numeric text-panel columns one alignment across values and missing cells", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const panel: Panel = { id: "p", title: "Markdown", viz: "text", content: "| Latency | Change | Missing |\n| --- | --- | --- |\n| **107 ms** | 123 | — |\n| — | Stable | |" };
+  try {
+    await act(async () => root.render(<MantineProvider><Viz panel={panel} result={resultFor("text")} dark={false} height={220} group="g" /></MantineProvider>));
+    const headers = [...host.querySelectorAll("th")];
+    expect(headers.map(header => header.style.textAlign)).toEqual(["right", "", ""]);
+    const numeric = [...host.querySelectorAll<HTMLTableCellElement>("td[data-numeric]")];
+    expect(numeric.map(cell => [cell.textContent, cell.style.textAlign])).toEqual([["107 ms", "right"], ["—", "right"]]);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
 
 describe("visualizations",()=>{
   it("has exactly fifteen registry entries",()=>{
@@ -243,7 +259,7 @@ it("labels pattern points with effective frame timing and retains indexes across
     const frame = { ...fixtures.log_patterns!, trend: { start_ms: -120000, step_ms: 120000 }, values: [["failed <*>"], [4], ["[1,null,1e309,3]"]] };
     await act(async () => root.render(<MantineProvider><Viz {...props} result={{ ...resultFor("log_patterns"), interval: "2m", frame }} /></MantineProvider>));
     const trend = container.querySelector('svg[aria-label="Pattern count trend"]')!;
-    expect([...trend.querySelectorAll("circle title")].map(title => title.textContent)).toEqual(["1969-12-31T23:58:00.000Z: 1", "1970-01-01T00:04:00.000Z: 3"]);
+    expect([...trend.querySelectorAll("circle title")].map(title => title.textContent)).toEqual([`${formatTimestamp(-120000)}: 1`, `${formatTimestamp(240000)}: 3`]);
     expect(trend.outerHTML).not.toMatch(/NaN|Infinity/);
     for (const value of ["invalid", "{}", "[]", "[null,1e309]"]) {
       await act(async () => root.render(<MantineProvider><Viz {...props} result={{ ...resultFor("log_patterns"), frame: { ...frame, values: [["failed <*>"], [0], [value]] } }} /></MantineProvider>));

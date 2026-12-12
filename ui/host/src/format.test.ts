@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { duration, exactTimestamp, percent } from "../../format";
+import { describe, expect, it, vi } from "vitest";
+import { duration, exactTimestamp, formatChartTimestamp, formatTimestamp, formatTimestampRange, percent } from "../../format";
 
 describe("duration", () => {
   it("keeps sub-millisecond values legible", () => {
@@ -73,21 +73,82 @@ describe("duration seams", () => {
 });
 
 describe("time zone", () => {
-  // Every timestamp is rendered in the browser's zone and none of them said
-  // so, which is ambiguous the moment two people read the same incident from
-  // different offices.
-  it("names the viewer's zone and spells an instant out in full", () => {
-    const exact = exactTimestamp("2026-09-07T14:00:00Z");
+  it("keeps the rail clock compact and gives chart announcements precise local times", () => {
+    const stamp = new Date(2026, 2, 5, 12, 34, 5);
+    const clock: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+    const visible = new Intl.DateTimeFormat(undefined, clock).format(stamp);
+    expect(formatTimestamp(stamp, "minute").endsWith(visible)).toBe(true);
+    const spokenClock = new Intl.DateTimeFormat(undefined, { ...clock, second: "2-digit", timeZoneName: "shortOffset" });
+    expect(formatChartTimestamp(stamp.getTime())).toContain(spokenClock.format(stamp));
+    expect(formatChartTimestamp(stamp.getTime() + 200)).not.toBe(formatChartTimestamp(stamp.getTime() + 300));
+  });
+
+  it("applies a story's UTC override even after local formatters are used", () => {
+    const stamp = new Date("2026-03-05T12:34:56Z");
+    const DateTimeFormat = Intl.DateTimeFormat;
+    const local = formatTimestamp(stamp);
+    const withTimeZone = (timeZone: string) => new Proxy(DateTimeFormat, {
+      construct: (target, [locales, options]) => new target(locales, { timeZone, ...options }),
+    });
+    const clock: Intl.DateTimeFormatOptions = {
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+    };
+    try {
+      Intl.DateTimeFormat = withTimeZone("America/Los_Angeles");
+      expect(formatTimestamp(stamp)).toContain(new Intl.DateTimeFormat(undefined, clock).format(stamp));
+      Intl.DateTimeFormat = withTimeZone("UTC");
+      expect(formatTimestamp(stamp)).toContain(new Intl.DateTimeFormat(undefined, clock).format(stamp));
+    } finally {
+      Intl.DateTimeFormat = DateTimeFormat;
+    }
+    expect(formatTimestamp(stamp)).toBe(local);
+  });
+
+  it.each([["en-US", "123006"], ["ar-EG", "١٢٣٠٠٦"]])("preserves all fractional digits in %s", (language, fraction) => {
+    const DateTimeFormat = Intl.DateTimeFormat;
+    const locale = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (_locales, options) {
+      return new DateTimeFormat(language, options);
+    });
+    try {
+      expect(exactTimestamp("2026-09-07T14:00:00.123006Z")).toContain(fraction);
+    } finally {
+      locale.mockRestore();
+    }
+  });
+
+  it("describes the exact instant in UTC and preserves sub-millisecond precision", () => {
+    const exact = exactTimestamp("2026-09-07T07:00:00.123456-07:00");
+    const utcClock = new Intl.DateTimeFormat(undefined, {
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+      timeZone: "UTC", fractionalSecondDigits: 3,
+    });
     expect(exact).toContain("2026");
-    expect(exact).toMatch(/\d{1,2}:\d{2}:\d{2}/);
-    expect(exact).toMatch(/(?:GMT|UTC|PDT|PST|[A-Z]{2,5})/);
-    expect(exactTimestamp(new Date("2026-09-07T14:00:00Z"))).toBe(exact);
-    // A value that is not a time is passed through rather than shown as
-    // "Invalid Date".
-    expect(exactTimestamp("not a time")).toBe("not a time");
-    // Callers hold epochs and Dates as often as strings, and a round-trip
-    // through toISOString throws where this returns the value unchanged.
-    expect(exactTimestamp(Date.parse("2026-09-07T14:00:00Z"))).toBe(exact);
-    expect(exactTimestamp(new Date("2026-09-07T14:00:00Z"))).toBe(exact);
+    expect(exact).toContain(utcClock.format(Date.UTC(2026, 8, 7, 14, 0, 0, 123)) + "456");
+    expect(exact).toMatch(/(?:GMT|UTC)/);
+    expect(exactTimestamp("2026-09-07T14:00:00.123456Z")).toBe(exact);
+    expect(exactTimestamp("not a time")).toBe("—");
+    expect(exactTimestamp(Date.parse("2026-09-07T14:00:00Z"))).toBe(exactTimestamp(new Date("2026-09-07T14:00:00Z")));
+  });
+
+  it("keeps Japanese month and day markers in local timestamps", () => {
+    const DateTimeFormat = Intl.DateTimeFormat;
+    const locale = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (_locales, options) {
+      return new DateTimeFormat("ja-JP", options);
+    });
+    try {
+      expect(formatTimestamp(new Date(new Date().getFullYear(), 2, 5, 12, 34, 56))).toBe("3月5日 12:34:56");
+    } finally {
+      locale.mockRestore();
+    }
+  });
+
+  it("keeps seconds in a bucket crossing a minute boundary", () => {
+    const from = new Date(2026, 2, 5, 12, 34, 50);
+    const to = new Date(2026, 2, 5, 12, 35);
+    const clock = new Intl.DateTimeFormat(undefined, {
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+    });
+    expect(formatTimestampRange(from, to, "second")).toContain(`${clock.format(from)}–${clock.format(to)}`);
+    expect(formatTimestampRange(from, to)).not.toContain(clock.format(from));
   });
 });

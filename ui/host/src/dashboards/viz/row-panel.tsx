@@ -2,7 +2,9 @@ import { TraceIdCopy } from "../../trace-id-copy";
 import { statusLabel } from "./status-label";
 import { StatusBadge } from "@labstack/ui";
 import { ActionIcon, Anchor, Group, Text } from "@mantine/core";
+import { formatTimestamp } from "../../../../format";
 import { MinusCircle } from "@phosphor-icons/react";
+import { iconSize } from "../../icons";
 import { useCallback, useMemo, type CSSProperties } from "react";
 import { makeDrill } from "../drill-state";
 import { drillHref } from "../search";
@@ -50,7 +52,7 @@ export function RowPanel(props: AnalysisProps) {
       const text = String(value);
       return <Group gap={2} wrap="nowrap" className="dashboard-dimension-nowrap">
         <Text fz="xs" style={{ ...serviceStyle, minWidth: 0 }} title={text}>{text}</Text>
-        <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Exclude ${name} ${text}`} title={`Exclude ${name} ${text}`} style={{ flex: "none" }} onClick={event => { event.stopPropagation(); exclude(name, text); }}><MinusCircle size={16} /></ActionIcon>
+        <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Exclude ${name} ${text}`} title={`Exclude ${name} ${text}`} style={{ flex: "none" }} onClick={event => { event.stopPropagation(); exclude(name, text); }}><MinusCircle size={iconSize.inline} /></ActionIcon>
       </Group>;
     }
     if (name === "service" && value) return props.onSelect
@@ -76,7 +78,7 @@ export function RowPanel(props: AnalysisProps) {
         if (n === null) return [];
         const time = timing ? timing.start_ms + index * timing.step_ms : NaN;
         const date = new Date(time);
-        return [{ x: index * 100 / Math.max(counts.length - 1, 1), y: 23 - n / max * 22, label: Number.isFinite(date.getTime()) ? `${date.toISOString()}: ${n}` : String(n) }];
+        return [{ x: index * 100 / Math.max(counts.length - 1, 1), y: 23 - n / max * 22, label: Number.isFinite(date.getTime()) ? `${formatTimestamp(date)}: ${n}` : String(n) }];
       });
       return <svg role="img" aria-label="Pattern count trend" width={100} height={24} viewBox="0 0 100 24">
         {points.length>1 && <path data-pattern-area d={`M${points[0].x},24 ${points.map(({x,y})=>`L${x},${y}`).join(" ")} L${points.at(-1)!.x},24 Z`} fill={seriesSlot(0,props.dark)} opacity={.18}/>}

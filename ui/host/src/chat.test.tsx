@@ -433,7 +433,7 @@ describe("ChatPage", () => {
   it("renders markdown tables and code blocks with product chrome", async () => {
     const messages: Message[] = [
       { id: "u1", role: "user", content: "Show the slowest endpoints" } as Message,
-      { id: "a1", role: "assistant", content: "| Endpoint | P95 |\n|---|---|\n| GET /orders | 650ms |\n\n```sql\nSELECT 1\n```" } as Message,
+      { id: "a1", role: "assistant", content: "| Endpoint | P95 | Change |\n|---|---|---|\n| GET /orders | 650ms | 123 |\n| GET /cart | — | Stable |\n\n```sql\nSELECT 1\n```" } as Message,
     ];
     const root = await mount(value({ messages, messageTimes: { u1: Date.UTC(2026, 8, 5, 18, 16) } }));
     const table = document.querySelector(".chat-markdown table");
@@ -441,6 +441,8 @@ describe("ChatPage", () => {
     expect(table?.closest(".chat-table")).not.toBeNull();
     expect(table?.querySelectorAll("th")[1].style.textAlign).toBe("right");
     expect(table?.querySelectorAll("td")[1].style.textAlign).toBe("right");
+    expect(table?.querySelectorAll("td")[4].style.textAlign).toBe("right");
+    expect([...table!.querySelectorAll("td[data-numeric]")].map(cell => cell.textContent)).toEqual(["650ms", "—"]);
     expect(document.querySelector(".chat-markdown pre code")?.textContent).toContain("SELECT 1");
     expect(document.querySelector('button[aria-label="Copy code"]')).not.toBeNull();
     expect(document.querySelector('button[aria-label="Copy message"]')).not.toBeNull();

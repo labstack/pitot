@@ -28,7 +28,7 @@ export function useDiscard(dirty: boolean, onClose: () => void, what: string) {
     if (confirming) resume(); else request();
   };
   const prompt = confirming && <ConfirmDialog opened={confirming} onClose={resume} title="Discard changes?" confirmLabel="Discard changes" cancelLabel="Keep editing" tone="danger" onConfirm={onClose}>
-    Your changes to <Text span ff="monospace">{what}</Text> have not been saved.
+    Your changes to {what} have not been saved.
   </ConfirmDialog>;
   return { request, onKeyDown, prompt };
 }

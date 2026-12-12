@@ -64,7 +64,7 @@ it.each(["light", "dark"] as const)("wraps a long unbroken empty diagnosis insid
 it.each([120,159,160,238,300])("gauge fills its measured body, readable untruncated value and separate status at %ipx",width=>{
   const height=76, o=gaugeOption({...p,viz:"gauge",min:0,max:10,unit:"percent",thresholds:[{value:1,status:"warn"}]},1.74,chartThemeFor(false),"percent",{width,height}) as any;
   expect(o.series).toEqual([]);const value=o.graphic.find((g:any)=>g.id==="gauge-value");
-  expect(value.style.fontSize).toBeGreaterThanOrEqual(24);expect(value.style.text).toBe("1.74%");
+  expect(value.style.fontSize).toBeGreaterThanOrEqual(24);expect(value.style.text).toBe("1.74{unit|%}");
   expect(o.graphic.filter((g:any)=>g.type==="text"&&g.style.text.includes("%"))).toHaveLength(3);
 });
 it("puts the interaction hint in the subtitle and recovers the footer row",async()=>{

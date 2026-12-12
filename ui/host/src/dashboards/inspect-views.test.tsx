@@ -62,7 +62,7 @@ it.each([false,true])('short narrow error cards expose Data through keyboard men
 it.each([{width:219,height:180},{width:300,height:139},{width:238,height:56}])("renders a meter in short and narrow bodies (%j)", size => {
   const option = gaugeOption({id:"g",title:"Gauge",viz:"gauge",min:0,max:10,thresholds:[{value:1,status:"warn"}]},1.76,chartThemeFor(false),"percent",size) as any;
   expect(option.series).toEqual([]);
-  expect(option.graphic.find((g:any)=>g.id==="gauge-value").style).toMatchObject({text:"1.76%",fontSize:28});
+  expect(option.graphic.find((g:any)=>g.id==="gauge-value").style).toMatchObject({text:"1.76{unit|%}",fontSize:28});
   expect(option.graphic.find((g:any)=>g.id==="gauge-track").shape.height).toBe(10);
   expect(option.graphic.filter((g:any)=>g.type==="text").map((g:any)=>g.style.text)).toEqual(expect.arrayContaining(["0.00%","10.0%","■ Degraded"]));
 });

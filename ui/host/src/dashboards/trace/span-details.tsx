@@ -1,5 +1,5 @@
 import { LoadingSkeleton } from "../../loading-skeleton";
-import { formatTimestamp } from "../../../../panels/units";
+import { Timestamp } from "../../timestamp";
 import { DataState, KeyValueList, Notice, StatusBadge, useToneColor } from "@labstack/ui";
 import { Box, CloseButton, Code, Group, Paper, Stack, Text } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
@@ -23,7 +23,10 @@ export function Attributes({ label, values }: { label: string; values: Record<st
   return <Box>
     <Text size="xs" fw={600} c="dimmed" mb={4}>{label}</Text>
     {keys.length === 0 ? <Text size="xs" c="dimmed">None</Text>
-      : <KeyValueList label={label} items={keys.map(key => ({ label: <Text span inherit ff="monospace">{key}</Text>, value: <Text span inherit ff="monospace" style={{ whiteSpace: "pre-wrap" }}>{typeof values[key] === "string" ? String(values[key]) : JSON.stringify(values[key])}</Text> }))} />}
+      : <KeyValueList label={label} items={keys.map(key => ({
+        label: key,
+        value: <Text span inherit ff="monospace" style={{ whiteSpace: "pre-wrap" }}>{typeof values[key] === "string" ? String(values[key]) : JSON.stringify(values[key])}</Text>,
+      }))} />}
   </Box>;
 }
 
@@ -41,7 +44,7 @@ export function SpanDetails({ traceId, span, load, onClose }: { traceId: string;
       <Group justify="space-between" wrap="nowrap" align="flex-start">
         <Box miw={0}>
           <Text fw={600} style={{ overflowWrap: "anywhere" }}>{span.operation}</Text>
-          <Text size="xs" c="dimmed">{span.service} · {span.kind.replace(/^SPAN_KIND_/, "").toLowerCase()} · {duration(span.duration_ms)} · <Text span ff="monospace" size="xs">{formatTimestamp(Date.parse(span.start))}</Text></Text>
+          <Text size="xs" c="dimmed">{span.service} · {span.kind.replace(/^SPAN_KIND_/, "").toLowerCase()} · {duration(span.duration_ms)} · <Timestamp inherit value={span.start} /></Text>
         </Box>
         <CloseButton aria-label="Close span details" onClick={onClose} />
       </Group>
@@ -65,7 +68,7 @@ export function SpanDetails({ traceId, span, load, onClose }: { traceId: string;
         {extras.data.events.length > 0 && <Box>
           <Text size="xs" fw={600} c="dimmed" mb={4}>Events</Text>
           <Stack gap={4}>{extras.data.events.map((event, index) => <Box key={index}>
-            <Text size="xs"><Text span ff="monospace" c="dimmed">+{duration(event.offset_ns / 1e6)}</Text> {event.name}</Text>
+            <Text size="xs"><Text span c="dimmed">+{duration(event.offset_ns / 1e6)}</Text> {event.name}</Text>
             {event.name !== "exception" && Object.keys(event.attributes).length > 0 && <Box pl="md"><Attributes label="Event attributes" values={event.attributes} /></Box>}
           </Box>)}</Stack>
         </Box>}

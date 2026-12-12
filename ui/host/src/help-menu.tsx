@@ -1,5 +1,6 @@
 import { ActionIcon, Kbd, Menu, Tooltip } from "@mantine/core";
 import { BookOpen, Keyboard, Question } from "@phosphor-icons/react";
+import { iconSize } from "./icons";
 import { useRef } from "react";
 import { docs } from "../../links";
 import { shortcutsEvent, useShortcutsAvailable } from "./shortcuts-event";
@@ -14,11 +15,11 @@ export function HelpMenu() {
   const openShortcuts = () => { trigger.current?.focus(); window.dispatchEvent(new Event(shortcutsEvent)); };
   return <Menu position="bottom-end" withinPortal shadow="md">
     <Menu.Target>
-      <Tooltip label="Help"><ActionIcon ref={trigger} variant="subtle" color="gray" aria-label="Help"><Question size={18} weight="bold" /></ActionIcon></Tooltip>
+      <Tooltip label="Help"><ActionIcon ref={trigger} variant="subtle" color="gray" aria-label="Help"><Question size={iconSize.action} /></ActionIcon></Tooltip>
     </Menu.Target>
     <Menu.Dropdown>
-      <Menu.Item component="a" href={docs.home} target="_blank" rel="noopener noreferrer" leftSection={<BookOpen size={16} />}>Documentation</Menu.Item>
-      {shortcuts && <Menu.Item leftSection={<Keyboard size={16} />} rightSection={<Kbd size="xs">?</Kbd>} onClick={openShortcuts}>Keyboard shortcuts</Menu.Item>}
+      <Menu.Item component="a" href={docs.home} target="_blank" rel="noopener noreferrer" leftSection={<BookOpen />}>Documentation</Menu.Item>
+      {shortcuts && <Menu.Item leftSection={<Keyboard />} rightSection={<Kbd size="xs">?</Kbd>} onClick={openShortcuts}>Keyboard shortcuts</Menu.Item>}
     </Menu.Dropdown>
   </Menu>;
 }

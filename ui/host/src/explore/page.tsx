@@ -385,7 +385,7 @@ export function ExplorePage({ search, onSearch, onSaved, context }: {
     {savingError && <Notice tone="danger" title="Not saved">{savingError}</Notice>}
     <Box ref={resultBox}>
       {run ? <Stack gap="xs">
-        <Text size="sm" fw={600} role="status">{running ? "Running the query…" : run.kind !== kind ? `Result of the last ${run.kind === "sql" ? "SQL" : "PitotQL"} run` : run.source !== source ? "Result of the last run · query has changed" : run.window !== windowKey ? "Result of the last run · time range has changed" : run.canonical ? <>Ran as <code>{run.canonical}</code></> : "Result"}</Text>
+        <Text size="sm" role="status">{running ? "Running the query…" : run.kind !== kind ? `Result of the last ${run.kind === "sql" ? "SQL" : "PitotQL"} run` : run.source !== source ? "Result of the last run · query has changed" : run.window !== windowKey ? "Result of the last run · time range has changed" : run.canonical ? <>Ran as <code>{run.canonical}</code></> : "Result"}</Text>
         <Box h={resultHeight}>
           <PanelCard panel={run.panel} title={run.panel.title} result={run.result} loading={running} height={resultHeight} group="explore" editing={false} agentAvailable={false}
             range={time.range} onRetry={() => void execute(run.kind, run.source, run.panel.viz, readOnlyText ? built : undefined)} traceLinks="button"

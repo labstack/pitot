@@ -1,5 +1,5 @@
 import { screen } from "@testing-library/dom";
-import { formatTimestamp } from "../../panels/units";
+import { formatTimestamp } from "../../format";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -396,7 +396,7 @@ describe("connected agents", () => {
     expect(document.body.textContent).toContain("Connected agents");
     expect(document.body.textContent).toContain("Codex");
     expect(document.body.textContent).toContain(`Connected${formatTimestamp(Date.parse(codex.connected_at))}`);
-    expect(document.querySelector("time")?.getAttribute("datetime")).toBe(codex.connected_at);
+    expect(document.querySelector("time")?.getAttribute("datetime")).toBe(new Date(codex.connected_at).toISOString());
     expect(document.querySelectorAll("time")).toHaveLength(2);
     await act(async () => root.unmount());
   });

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { serviceMapModel } from "../../../panels/rollups";
 import { chartThemeFor } from "../../../panels/compile";
 import { relativeLuminance } from "@labstack/ui";
-import { fonts, typeScale } from "../../../tokens";
+import { typeScale } from "../../../tokens";
 
 import { ServiceMapViz } from "./viz/service-map";
 import { fitServiceMap, layoutServiceMapRaw, serviceCardLabels, serviceMapStructure } from "./viz/service-map-layout";
@@ -207,7 +207,7 @@ async function mount(n = 4, initial = frame(n)) {
   const viewport = host.querySelector<HTMLElement>("[data-service-viewport]")!;
   return { host, viewport, render, resize: async (w = 1050, h = 280) => act(async () => { width = w; height = h; resize(); }) };
 }
-it("separates node request errors from outbound failures and uses mono only for node values", async () => {
+it("separates node request errors from outbound failures and uses tabular figures for node values", async () => {
   const { host, viewport } = await mount(2, frame(2, 220));
   const region = within(host).getByRole("region");
   expect(document.getElementById(region.getAttribute("aria-describedby")!)?.textContent)
@@ -218,8 +218,7 @@ it("separates node request errors from outbound failures and uses mono only for 
   const metric = viewport.querySelector<HTMLElement>('[data-service-node="svc-0"] [data-service-metric]')!;
   expect(metric.textContent).toContain("220 requests · 0.00% request errors");
   expect(metric.style.fontFamily).toBe("");
-  expect(Array.from(metric.querySelectorAll("span"), part => [part.textContent, part.style.fontFamily]))
-    .toEqual([["220", fonts.display], ["0.00%", fonts.display]]);
+  expect(metric.style.fontVariantNumeric).toBe("tabular-nums");
 });
 it("preserves parallel edge tooltips without overprinting their labels", async () => {
   const f = frame(2, 220);
