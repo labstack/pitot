@@ -37,21 +37,20 @@ const (
 	HealthHealthy   Health = "healthy"
 	HealthDegraded  Health = "degraded"
 	HealthUnhealthy Health = "unhealthy"
-	// HealthUnknown is what a window with no telemetry reports. Silence is not
-	// health: a namespace filter that matches nothing, an agent that stopped
-	// exporting and an interval before onboarding all land here, and calling
-	// any of them "healthy" states the opposite of what is known.
+	// HealthUnknown reports a window without request health evidence.
 	HealthUnknown Health = "unknown"
 )
 
 type ServiceHealth struct {
-	Service   string  `json:"service"`
-	Health    Health  `json:"health"`
-	Spans     int64   `json:"spans"`
-	ErrorRate float64 `json:"error_rate"`
-	P50MS     float64 `json:"p50_ms"`
-	P95MS     float64 `json:"p95_ms"`
-	LogCount  int64   `json:"log_count"`
+	Namespace string   `json:"namespace"`
+	Service   string   `json:"service"`
+	Health    Health   `json:"health"`
+	Spans     int64    `json:"spans"`
+	Requests  int64    `json:"requests"`
+	ErrorRate *float64 `json:"error_rate"`
+	P50MS     float64  `json:"p50_ms"`
+	P95MS     *float64 `json:"p95_ms"`
+	LogCount  int64    `json:"log_count"`
 	// MetricCount counts distinct reporting metric resource identities in the window.
 	MetricCount int64 `json:"metric_count"`
 }
@@ -60,12 +59,14 @@ type HealthCounts struct {
 	Healthy   int `json:"healthy"`
 	Degraded  int `json:"degraded"`
 	Unhealthy int `json:"unhealthy"`
+	Unknown   int `json:"unknown"`
 }
 
 type Overview struct {
 	Health       Health          `json:"health"`
 	Counts       HealthCounts    `json:"counts"`
 	TotalSpans   int64           `json:"total_spans"`
+	Requests     int64           `json:"requests"`
 	ErrorRate    float64         `json:"error_rate"`
 	Services     []ServiceHealth `json:"services"`
 	ServiceCount int             `json:"service_count"`

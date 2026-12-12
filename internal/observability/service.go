@@ -95,11 +95,13 @@ const (
 	errorRateUnhealthy          = 0.05
 )
 
-func classify(errorRate, p95MS float64) Health {
+func classify(errorRate, p95MS *float64) Health {
 	switch {
-	case errorRate >= errorRateUnhealthy || p95MS >= latencyUnhealthyThresholdMS:
+	case errorRate == nil && p95MS == nil:
+		return HealthUnknown
+	case errorRate != nil && *errorRate >= errorRateUnhealthy || p95MS != nil && *p95MS >= latencyUnhealthyThresholdMS:
 		return HealthUnhealthy
-	case errorRate >= errorRateDegraded || p95MS >= latencyDegradedThresholdMS:
+	case errorRate != nil && *errorRate >= errorRateDegraded || p95MS != nil && *p95MS >= latencyDegradedThresholdMS:
 		return HealthDegraded
 	default:
 		return HealthHealthy

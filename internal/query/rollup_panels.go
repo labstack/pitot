@@ -105,7 +105,7 @@ func (e *Executor) runRollupPanel(ctx context.Context, p *Panel, filters []Filte
 		}
 		f.Health = &HealthFrame{Health: string(result.Health), Counts: result.Counts, TotalSpans: result.TotalSpans, ErrorRate: result.ErrorRate * 100, ServiceCount: result.ServiceCount, ErrorTrend: trend.Values, ErrorTrendTimes: trend.Times}
 		for _, s := range result.Services {
-			appendPanelRow(f, s.Service, string(s.Health), float64(s.Spans), s.ErrorRate*100, s.P50MS, s.P95MS, float64(s.LogCount), float64(s.MetricCount))
+			appendPanelRow(f, s.Service, string(s.Health), float64(s.Spans), scaledCell(s.ErrorRate, 100), s.P50MS, scaledCell(s.P95MS, 1), float64(s.LogCount), float64(s.MetricCount))
 		}
 		return f, "observability.Service.Overview", nil
 	}
@@ -116,12 +116,19 @@ func (e *Executor) runRollupPanel(ctx context.Context, p *Panel, filters []Filte
 	f := newFrame(mapColumns())
 	f.Truncated = len(result.Nodes) == limit || len(result.Edges) == limit
 	for _, n := range result.Nodes {
-		appendPanelRow(f, "node", n.Service, "", "", "", nil, nil, n.ErrorRate*100, string(n.Health), n.P95MS, float64(n.Spans))
+		appendPanelRow(f, "node", n.Service, "", "", "", nil, nil, scaledCell(n.ErrorRate, 100), string(n.Health), scaledCell(n.P95MS, 1), float64(n.Spans))
 	}
 	for _, edge := range result.Edges {
 		appendPanelRow(f, "edge", "", edge.Caller, edge.Callee, edge.Type, float64(edge.Calls), edge.AverageMS, edge.ErrorRate*100, "", nil, nil)
 	}
 	return f, "observability.Service.Topology", nil
+}
+
+func scaledCell(value *float64, scale float64) any {
+	if value == nil {
+		return nil
+	}
+	return *value * scale
 }
 func mapColumns() []Column {
 	return []Column{{Name: "kind", Type: "string", Role: "dimension"}, {Name: "service", Type: "string", Role: "dimension"}, {Name: "caller", Type: "string", Role: "dimension"}, {Name: "callee", Type: "string", Role: "dimension"}, {Name: "edge_type", Type: "string", Role: "dimension"}, {Name: "calls", Type: "number", Role: "measure", Unit: "count"}, {Name: "average_ms", Type: "number", Role: "measure", Unit: "ms"}, {Name: "error_rate", Type: "number", Role: "measure", Unit: "percent"}, {Name: "health", Type: "string", Role: "dimension"}, {Name: "p95_ms", Type: "number", Role: "measure", Unit: "ms"}, {Name: "spans", Type: "number", Role: "measure", Unit: "count"}}

@@ -46,7 +46,7 @@ func TestRollupPanelsReuseServices(t *testing.T) {
 	if got[1].Status != "ok" || got[1].Frame.Rows != 3 || got[1].Frame.Values[7][2].(float64) != 10 {
 		t.Fatalf("edges: %+v", got[1])
 	}
-	if got[1].Frame.Columns[9].Name != "p95_ms" || got[1].Frame.Values[9][0] != overview.Services[0].P95MS || got[1].Frame.Values[6][0] != nil || got[1].Frame.Values[9][2] != nil || got[1].Frame.Values[6][2] != float64(20) {
+	if got[1].Frame.Columns[9].Name != "p95_ms" || got[1].Frame.Values[9][0] != *overview.Services[0].P95MS || got[1].Frame.Values[6][0] != nil || got[1].Frame.Values[9][2] != nil || got[1].Frame.Values[6][2] != float64(20) {
 		t.Fatalf("mixed node/edge latency semantics: %+v", got[1].Frame)
 	}
 	d.Panels[0].Query.Where = []string{"namespace = 'missing'"}
@@ -81,7 +81,7 @@ func TestRollupPanelsAggregateContract(t *testing.T) {
 	if got[0].Frame == nil || !reflect.DeepEqual(got[0].Frame.Health, want) {
 		t.Fatalf("health aggregate got %+v want %+v", got, want)
 	}
-	if got[0].Frame.Rows != 1 || got[0].Frame.Values[5][0] != o.Services[0].P95MS {
+	if got[0].Frame.Rows != 1 || got[0].Frame.Values[5][0] != *o.Services[0].P95MS {
 		t.Fatalf("service p95: %+v", got[0])
 	}
 }

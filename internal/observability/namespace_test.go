@@ -3,6 +3,7 @@ package observability
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -13,6 +14,68 @@ import (
 	"github.com/labstack/pitot/internal/telemetry"
 	telemetrystore "github.com/labstack/pitot/internal/telemetry/store"
 )
+
+func TestOverviewKeepsNamespacesApart(t *testing.T) {
+	_, repo, svc := newCompletedReadTest(t)
+	at := time.Now().UTC().Truncate(time.Minute).Add(-time.Hour)
+	querytest.CommitSpans(t, repo, at, "monk", "server", "SPAN_KIND_SERVER", 100, 1, 20)
+	querytest.CommitSpans(t, repo, at, "orbit", "server", "SPAN_KIND_SERVER", 100, 0, 20)
+	querytest.CommitSpans(t, repo, at, "orbit", "server", "SPAN_KIND_CLIENT", 100, 100, 200)
+
+	out, err := svc.Overview(t.Context(), Scope{Start: at, End: at.Add(time.Minute)}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := overviewRequestRows(t, out.Services)
+	if out.ServiceCount != 2 || out.TotalSpans != 300 || out.ErrorRate != .005 || len(rows) != 2 {
+		t.Fatalf("overview=%+v; want two services, 300 spans and 0.005 request error rate", out)
+	}
+	for i, want := range []struct {
+		namespace string
+		rate      float64
+	}{{"monk", .01}, {"orbit", 0}} {
+		row := rows[i]
+		if row.Namespace != want.namespace || row.Service != "server" || row.Requests != 100 || row.ErrorRate == nil || *row.ErrorRate != want.rate {
+			t.Fatalf("unexpected row: %+v; want %s/server, 100 requests, rate %g", row, want.namespace, want.rate)
+		}
+	}
+}
+
+func TestClientOnlyServiceIsUnknown(t *testing.T) {
+	_, repo, svc := newCompletedReadTest(t)
+	at := time.Now().UTC().Truncate(time.Minute).Add(-time.Hour)
+	querytest.CommitSpans(t, repo, at, "monk", "client", "SPAN_KIND_CLIENT", 10, 10, 200)
+	out, err := svc.Overview(t.Context(), Scope{Start: at, End: at.Add(time.Minute)}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := overviewRequestRows(t, out.Services)
+	if len(rows) != 1 || rows[0].Requests != 0 || rows[0].Health != HealthUnknown || rows[0].ErrorRate != nil || rows[0].P95MS != nil || out.Health != HealthUnknown {
+		t.Fatalf("client-only overview=%+v; want unknown health and null request error rate and p95", out)
+	}
+}
+
+type requestRow struct {
+	Namespace string   `json:"namespace"`
+	Service   string   `json:"service"`
+	Health    Health   `json:"health"`
+	Requests  int64    `json:"requests"`
+	ErrorRate *float64 `json:"error_rate"`
+	P95MS     *float64 `json:"p95_ms"`
+}
+
+func overviewRequestRows(t *testing.T, services []ServiceHealth) []requestRow {
+	t.Helper()
+	data, err := json.Marshal(services)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []requestRow
+	if err := json.Unmarshal(data, &rows); err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
 
 func TestOverviewEmptyNamespaceIncludesAllNamespaces(t *testing.T) {
 	db, err := sql.Open("duckdb", "")
@@ -59,7 +122,7 @@ func TestOverviewCountsDistinctMetricResourcesAcrossMinutes(t *testing.T) {
 		t.Fatalf("overview=%+v err=%v", o, err)
 	}
 	s := o.Services[0]
-	if s.Service != "agent" || s.MetricCount != 2 || s.Spans != 0 || s.P50MS != 0 || s.P95MS != 0 || s.ErrorRate != 0 {
+	if s.Service != "agent" || s.MetricCount != 2 || s.Spans != 0 || s.P50MS != 0 || s.P95MS != nil || s.ErrorRate != nil {
 		t.Fatalf("metric-only service: %+v", s)
 	}
 }
@@ -84,7 +147,7 @@ func TestOverviewIncludesLogOnlyService(t *testing.T) {
 		t.Fatalf("overview=%+v err=%v", o, err)
 	}
 	s := o.Services[0]
-	if s.Service != "collector" || s.LogCount != 6 || s.MetricCount != 0 || s.Spans != 0 || s.ErrorRate != 0 || s.P50MS != 0 || s.P95MS != 0 {
+	if s.Service != "collector" || s.LogCount != 6 || s.MetricCount != 0 || s.Spans != 0 || s.ErrorRate != nil || s.P50MS != 0 || s.P95MS != nil {
 		t.Fatalf("log-only service: %+v", s)
 	}
 }

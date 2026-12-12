@@ -1,10 +1,12 @@
 package observability
 
 import (
+	"cmp"
 	"context"
 	"fmt"
-	"github.com/labstack/pitot/internal/queryrows"
 	"sort"
+
+	"github.com/labstack/pitot/internal/queryrows"
 )
 
 const topologyEdgesQuery = `
@@ -99,16 +101,13 @@ func (s *Service) Topology(ctx context.Context, scope Scope, limit int) (Topolog
 	}
 	sort.SliceStable(nodes, func(i, j int) bool {
 		a, b := nodes[i], nodes[j]
-		if a.ErrorRate != b.ErrorRate {
-			return a.ErrorRate > b.ErrorRate
-		}
-		if a.P95MS != b.P95MS {
-			return a.P95MS > b.P95MS
-		}
-		if a.Spans != b.Spans {
-			return a.Spans > b.Spans
-		}
-		return a.Service < b.Service
+		return cmp.Or(
+			cmp.Compare(healthMetric(b.ErrorRate), healthMetric(a.ErrorRate)),
+			cmp.Compare(healthMetric(b.P95MS), healthMetric(a.P95MS)),
+			cmp.Compare(b.Spans, a.Spans),
+			cmp.Compare(a.Namespace, b.Namespace),
+			cmp.Compare(a.Service, b.Service),
+		) < 0
 	})
 	sort.SliceStable(edges, func(i, j int) bool {
 		a, b := edges[i], edges[j]
@@ -127,4 +126,11 @@ func (s *Service) Topology(ctx context.Context, scope Scope, limit int) (Topolog
 	edges = edges[:min(len(edges), limit)]
 
 	return Topology{Nodes: nodes, Edges: edges}, nil
+}
+
+func healthMetric(value *float64) float64 {
+	if value == nil {
+		return -1
+	}
+	return *value
 }

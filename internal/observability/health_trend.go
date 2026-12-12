@@ -21,10 +21,10 @@ func (s *Service) HealthErrorTrend(ctx context.Context, scope Scope) (HealthTren
 	}
 	ctx = queryrows.WithWindow(ctx, queryrows.Window{Start: scope.Start, End: scope.End, Namespace: scope.Namespace, Service: scope.Service})
 	sql := fmt.Sprintf(`SELECT time_bucket(INTERVAL '%s',bucket) AS point_time,
-      100.0*COALESCE(`+rollupsql.ErrorRate+`,0)
+      100.0*`+rollupsql.RequestErrorRate+`
       FROM span_rollup WHERE service<>'' AND bucket>=? AND bucket<?
       AND (?='' OR namespace=?) AND (?='' OR service=?)
-      GROUP BY point_time ORDER BY point_time`, timelineBucketWidth(scope.End.Sub(scope.Start)))
+      GROUP BY point_time HAVING `+rollupsql.ServedSpans+`>0 ORDER BY point_time`, timelineBucketWidth(scope.End.Sub(scope.Start)))
 	rows, err := s.db.QueryContext(ctx, sql, scope.Start, scope.End, scope.Namespace, scope.Namespace, scope.Service, scope.Service)
 	if err != nil {
 		return HealthTrend{}, fmt.Errorf("query health trend: %w", err)

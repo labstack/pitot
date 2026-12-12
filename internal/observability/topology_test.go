@@ -62,7 +62,7 @@ func TestTopologyExternalPeerAggregatesAndScopes(t *testing.T) {
 	}
 	warmTopology(t, d)
 	node := func(name string, count int64, rate, p50, p95 float64) ServiceHealth {
-		return ServiceHealth{Service: name, Health: classify(rate, p95), Spans: count, ErrorRate: rate, P50MS: p50, P95MS: p95}
+		return ServiceHealth{Service: name, Health: classify(&rate, &p95), Spans: count, ErrorRate: &rate, P50MS: p50, P95MS: &p95}
 	}
 	edge := func(caller, callee string, count int64, average, rate float64) Edge {
 		return Edge{Caller: caller, Callee: callee, Type: "call", Calls: count, AverageMS: average, ErrorRate: rate}
@@ -97,8 +97,8 @@ func TestTopologyExternalPeerAggregatesAndScopes(t *testing.T) {
 			for i, node := range got.Nodes {
 				want := tc.want.Nodes[i]
 				if node.Service != want.Service || node.Health != want.Health || node.Spans != want.Spans ||
-					node.ErrorRate != want.ErrorRate || node.LogCount != want.LogCount || node.MetricCount != want.MetricCount ||
-					math.Abs(node.P50MS-want.P50MS) > 1e-12 || math.Abs(node.P95MS-want.P95MS) > 1e-12 {
+					healthMetric(node.ErrorRate) != healthMetric(want.ErrorRate) || node.LogCount != want.LogCount || node.MetricCount != want.MetricCount ||
+					math.Abs(node.P50MS-want.P50MS) > 1e-12 || math.Abs(healthMetric(node.P95MS)-healthMetric(want.P95MS)) > 1e-12 {
 					t.Fatalf("node %d = %+v, want %+v", i, node, want)
 				}
 			}
@@ -149,7 +149,7 @@ func TestTopologyExternalPeersIgnoreOutOfWindowParquetSpans(t *testing.T) {
 					t.Fatalf("shared=%v: missing failing peers: %+v", shared, got)
 				}
 				for _, node := range got.Nodes {
-					if node.Health != HealthUnhealthy || node.Spans != 1 || node.ErrorRate != 1 {
+					if node.Health != HealthUnhealthy || node.Spans != 1 || healthMetric(node.ErrorRate) != 1 {
 						t.Fatalf("shared=%v: peer=%+v", shared, node)
 					}
 				}
