@@ -52,7 +52,7 @@ async function render(initial: Partial<ExploreSearch> = {}, strict = false, rout
   let search: ExploreSearch = { q: "", range: "1h", tab: "query", ...initial };
   const onSearch = vi.fn((next: ExploreSearch, _replace?: boolean) => { search = route ? parseExploreSearch(toExploreParams(next)) : next; void draw(); });
   const onSaved = vi.fn<(id: string) => void>();
-  const draw = async () => act(async () => { const page = <MantineProvider><QueryClientProvider client={client}><ExplorePage search={search} onSearch={onSearch} onSaved={onSaved} /></QueryClientProvider></MantineProvider>; root.render(strict ? <StrictMode>{page}</StrictMode> : page); });
+  const draw = async () => act(async () => { const page = <MantineProvider env="test"><QueryClientProvider client={client}><ExplorePage search={search} onSearch={onSearch} onSaved={onSaved} /></QueryClientProvider></MantineProvider>; root.render(strict ? <StrictMode>{page}</StrictMode> : page); });
   cleanups.push(() => { root.unmount(); client.clear(); });
   await draw();
   const ui = within(host);

@@ -39,7 +39,7 @@ async function render(time: { range?: string; from?: string; to?: string } = { r
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host), client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onSaved = vi.fn(), onClose = vi.fn();
-  await act(async () => root.render(<MantineProvider><QueryClientProvider client={client}><SaveDialog panel={panel} time={time} onClose={onClose} onSaved={onSaved} /></QueryClientProvider></MantineProvider>));
+  await act(async () => root.render(<MantineProvider env="test"><QueryClientProvider client={client}><SaveDialog panel={panel} time={time} onClose={onClose} onSaved={onSaved} /></QueryClientProvider></MantineProvider>));
   cleanups.push(() => { root.unmount(); client.clear(); });
   const ui = within(document.body);
   const wait = async (assertion: () => void) => vi.waitFor(async () => { await act(async () => {}); assertion(); }, { timeout: 3000, interval: 10 });

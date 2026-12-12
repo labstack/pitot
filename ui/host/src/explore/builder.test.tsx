@@ -25,7 +25,7 @@ async function render(query: Query, labels: Record<string, string> = {}) {
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
   // The page feeds each change back, as the Builder's owner does.
-  const draw = (current: Query) => root.render(<MantineProvider><Builder query={current} schema={schema} labels={labels} onChange={onChange} onInvalid={onInvalid} /></MantineProvider>);
+  const draw = (current: Query) => root.render(<MantineProvider env="test"><Builder query={current} schema={schema} labels={labels} onChange={onChange} onInvalid={onInvalid} /></MantineProvider>);
   const onChange = vi.fn<(next: Query) => void>(next => draw(next));
   const onInvalid = vi.fn<(invalid: boolean) => void>();
   await act(async () => draw(query));
