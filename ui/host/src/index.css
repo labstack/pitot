@@ -204,8 +204,7 @@ code { font-family: var(--mantine-font-family-monospace); }
 }
 
 .mantine-AppShell-main { background: var(--mantine-color-body); }
-.mantine-Table-td:is([data-field$="_id"]) { font-family: var(--mantine-font-family-monospace); font-size: inherit; }
-.chat-table td[align="right"], .panel-markdown td[align="right"] { font-family: var(--mantine-font-family-monospace); text-align: right; }
+.chat-table td[align="right"], .panel-markdown td[align="right"] { text-align: right; }
 
 /* The composer owns the focus indicator for its complete input/action group. */
 .chat-composer-field .mantine-Textarea-input,

@@ -1,0 +1,1 @@
+import{Fr as e,_ as t,bn as n,i as r,m as i}from"./index-zT8Synx3.js";import{t as a}from"./page-CQVP_Ygm.js";var o=e();function s(){let e=i(r.useSearch()),s=n();return(0,o.jsx)(a,{search:e,onSearch:()=>void 0,onOpen:(n,r)=>void s({to:`/dashboards/$dashboardId`,params:{dashboardId:n},search:t(e),replace:r})})}export{s as component};

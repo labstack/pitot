@@ -1,0 +1,1 @@
+import{t as e}from"./settings-D_5PE3UG.js";var t=e;export{t as component};
