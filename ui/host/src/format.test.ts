@@ -83,6 +83,39 @@ describe("time zone", () => {
     expect(formatChartTimestamp(stamp.getTime() + 200)).not.toBe(formatChartTimestamp(stamp.getTime() + 300));
   });
 
+  it("applies a story's UTC override even after local formatters are used", () => {
+    const stamp = new Date("2026-03-05T12:34:56Z");
+    const DateTimeFormat = Intl.DateTimeFormat;
+    const local = formatTimestamp(stamp);
+    const withTimeZone = (timeZone: string) => new Proxy(DateTimeFormat, {
+      construct: (target, [locales, options]) => new target(locales, { timeZone, ...options }),
+    });
+    const clock: Intl.DateTimeFormatOptions = {
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+    };
+    try {
+      Intl.DateTimeFormat = withTimeZone("America/Los_Angeles");
+      expect(formatTimestamp(stamp)).toContain(new Intl.DateTimeFormat(undefined, clock).format(stamp));
+      Intl.DateTimeFormat = withTimeZone("UTC");
+      expect(formatTimestamp(stamp)).toContain(new Intl.DateTimeFormat(undefined, clock).format(stamp));
+    } finally {
+      Intl.DateTimeFormat = DateTimeFormat;
+    }
+    expect(formatTimestamp(stamp)).toBe(local);
+  });
+
+  it.each([["en-US", "123006"], ["ar-EG", "١٢٣٠٠٦"]])("preserves all fractional digits in %s", (language, fraction) => {
+    const DateTimeFormat = Intl.DateTimeFormat;
+    const locale = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (_locales, options) {
+      return new DateTimeFormat(language, options);
+    });
+    try {
+      expect(exactTimestamp("2026-09-07T14:00:00.123006Z")).toContain(fraction);
+    } finally {
+      locale.mockRestore();
+    }
+  });
+
   it("describes the exact instant in UTC and preserves sub-millisecond precision", () => {
     const exact = exactTimestamp("2026-09-07T07:00:00.123456-07:00");
     const utcClock = new Intl.DateTimeFormat(undefined, {
@@ -97,14 +130,12 @@ describe("time zone", () => {
     expect(exactTimestamp(Date.parse("2026-09-07T14:00:00Z"))).toBe(exactTimestamp(new Date("2026-09-07T14:00:00Z")));
   });
 
-  it("keeps Japanese month and day markers in local timestamps", async () => {
+  it("keeps Japanese month and day markers in local timestamps", () => {
     const DateTimeFormat = Intl.DateTimeFormat;
     const locale = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (_locales, options) {
       return new DateTimeFormat("ja-JP", options);
     });
     try {
-      vi.resetModules();
-      const { formatTimestamp } = await import("../../format");
       expect(formatTimestamp(new Date(new Date().getFullYear(), 2, 5, 12, 34, 56))).toBe("3月5日 12:34:56");
     } finally {
       locale.mockRestore();

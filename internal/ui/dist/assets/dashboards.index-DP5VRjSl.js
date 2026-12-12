@@ -1,0 +1,1 @@
+import{Ir as e,_ as t,i as n,m as r,xn as i}from"./index-h1aEF2uN.js";import{t as a}from"./page-CX2_toM7.js";var o=e();function s(){let e=r(n.useSearch()),s=i();return(0,o.jsx)(a,{search:e,onSearch:()=>void 0,onOpen:(n,r)=>void s({to:`/dashboards/$dashboardId`,params:{dashboardId:n},search:t(e),replace:r})})}export{s as component};

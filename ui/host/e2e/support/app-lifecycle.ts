@@ -47,7 +47,8 @@ async function stopInstance(instance: Instance, timeout: number) {
     }
     const stopped = async () => {
       const current = await commandFor(instance.pid);
-      return !current || !owns(instance, current.command) ? undefined : "Seeded server is still stopping";
+      // An owned process can lose its command line as soon as it becomes a zombie.
+      return current && (current.zombie || owns(instance, current.command)) ? "Seeded server is still stopping" : undefined;
     };
     try { await waitUntilReady(Date.now() + timeout, stopped, 50); }
     catch {

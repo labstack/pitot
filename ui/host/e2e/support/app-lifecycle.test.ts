@@ -103,14 +103,14 @@ it("waits for a zombie manager to be reaped before removing ownership", async ()
   const calls = join(directory, "ps-calls");
   const reaped = join(directory, "ownership-at-reap");
   await mkdir(bin);
-  // Model the OS boundary: owned process, exited but unreaped, then absent.
+  // Linux ps drops the original command line as soon as the process exits.
   await writeFile(join(bin, "ps"), `#!${process.execPath}
     import { existsSync, readFileSync, writeFileSync } from "node:fs";
     const path = ${JSON.stringify(calls)};
     const count = existsSync(path) ? Number(readFileSync(path, "utf8")) : 0;
     writeFileSync(path, String(count + 1));
     if (count === 0) console.log(${JSON.stringify(`S ${instance.command} ${instance.id} ${instance.dir}`)});
-    else if (count === 1) console.log(${JSON.stringify(`Z ${instance.command} ${instance.id} ${instance.dir}`)});
+    else if (count === 1) console.log("Z [node] <defunct>");
     else {
       writeFileSync(${JSON.stringify(reaped)}, String(existsSync(${JSON.stringify(instance.dir)}) && existsSync(${JSON.stringify(join(`${state}.instances`, instance.id))})));
       process.exit(1);

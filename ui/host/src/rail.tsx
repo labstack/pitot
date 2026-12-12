@@ -253,7 +253,7 @@ function ThreadRow({ thread, active, onSelect, onRename, onDelete }: { thread: T
       <NavItem component="button" type="button" flex={1} miw={0} active={active} onClick={onSelect} {...description}
         leftSection={<ChatCircle size={iconSize.navigation} />}
         label={<Text span inherit display="block" truncate title={thread.title}>{thread.title}</Text>}
-        description={text} />} />
+        description={description ? <time dateTime={updatedAt.toISOString()}>{text}</time> : text} />} />
     {/* The action trigger is a sibling so both buttons get their own focus and activation. */}
     <Menu position="bottom-end" withinPortal>
       <Menu.Target>

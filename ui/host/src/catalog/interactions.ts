@@ -1,5 +1,6 @@
 import type { StoryObj } from "@storybook/react-vite";
 import { expect, waitFor, within } from "storybook/test";
+import { exactTimestamp, formatTimestamp } from "../../../format";
 import { Product } from "./product";
 
 type Context = Parameters<NonNullable<StoryObj<typeof Product>["play"]>>[0];
@@ -24,8 +25,10 @@ export async function threadInRail({ canvas, step }: Context, question: string) 
     const prefix = question.slice(0, 24).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const thread = await rail.findByRole("button", { name: new RegExp(`^${prefix}`) });
     await expect(thread).toBeVisible();
-    await expect(within(thread).getByText(/(?:^|\s)\d{2}:\d{2}$/)).toBeVisible();
-    await expect(thread).toHaveAccessibleDescription(/\d{2}:\d{2}:\d{2}.*UTC/);
+    const time = thread.querySelector("time");
+    await expect(time).toBeVisible();
+    await expect(time).toHaveTextContent(formatTimestamp(time!.dateTime, "minute"));
+    await expect(thread).toHaveAccessibleDescription(exactTimestamp(time!.dateTime));
     await expect(rail.queryByText("No chats yet")).not.toBeInTheDocument();
   });
 }
