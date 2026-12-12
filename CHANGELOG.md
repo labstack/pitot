@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Alert rules now evaluate error_rate over served spans; services with no served spans are not evaluated.
+  This applies to every rule, including log-count rules for logs-only services.
+  Missing data resets pending holds. Firing alerts stay open until served spans return.
 
 ## Unreleased — Pitot rename (2026-11-11)
 

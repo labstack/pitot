@@ -530,6 +530,33 @@ func TestExplicitSilentServiceSkipsEvaluation(t *testing.T) {
 	}
 }
 
+func TestMissingServedSpansResetPendingHold(t *testing.T) {
+	eng, store := newTestEngine(t)
+	rule := makeTestRule(t, store, "error_rate > 0.1", 60)
+	_, programs, err := eng.tickRules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := serviceTarget{"acme", "svc-a"}
+	at := time.Now()
+	tick := func(offset time.Duration, services map[serviceTarget]Env) {
+		eng.evaluateRule(rule, programs[rule.ID], &evaluationEnvs{services: services}, at.Add(offset))
+	}
+	failing := map[serviceTarget]Env{target: {ErrorRate: 0.5}}
+	tick(0, failing)
+	tick(30*time.Second, nil)
+	tick(2*time.Minute, failing)
+	a, err := store.GetAlert(rule.ID, target.namespace, target.service)
+	if err != nil || a.State != "pending" {
+		t.Fatalf("alert after traffic returns = %+v, %v; want a new pending hold", a, err)
+	}
+	tick(3*time.Minute, failing)
+	a, err = store.GetAlert(rule.ID, target.namespace, target.service)
+	if err != nil || a.State != "firing" {
+		t.Fatalf("alert after a full hold = %+v, %v; want firing", a, err)
+	}
+}
+
 func TestWildcardEpisodesWaitForServedDataBeforeResolving(t *testing.T) {
 	for _, scope := range []struct {
 		namespace, service string

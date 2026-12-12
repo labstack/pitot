@@ -6,10 +6,9 @@ Pull request: TBD
 
 ## Summary
 
-Give every OpenTelemetry service namespace a generated home page and every
-service a generated service page, list all namespaces on one index page that
-becomes the product home, and rebuild the left rail so navigation never
-scrolls away. Remove the paths these replace: service search that starts an AI
+Give OpenTelemetry namespaces and services generated pages. The namespace
+index becomes the product home and lists up to 500 namespaces. Rebuild the
+left rail so navigation stays visible. Remove service search that starts an AI
 chat, the seeded "System overview" default dashboard, the duplicate sidebar
 search, and hand-built per-namespace dashboards. Ship only when three
 independent agent reviewers each score the result 8/10 or higher.
@@ -37,7 +36,8 @@ Vercel pin primary navigation and scroll only lists.
 
 Goals
 
-1. One index listing every namespace with health and RED numbers.
+1. One index listing up to 500 namespaces with health and RED numbers. The
+   index indicates when the window contains more namespaces than it can show.
 2. One generated home page per namespace and one per service, identical in
    layout for every namespace, with no setup.
 3. One definition per metric, shared by index, pages, health and the MCP
@@ -73,9 +73,12 @@ UI routes:
 - `/namespaces/{namespace}`: namespace home.
 - `/namespaces/{namespace}/services/{service}`: service page.
 
-Telemetry without `service.namespace` is grouped under the reserved namespace
-segment `_` (displayed as "No namespace"). Path segments are URL-encoded;
-namespace and service names are opaque strings.
+Ingest assigns telemetry without `service.namespace` to
+`PITOT_DEFAULT_NAMESPACE` (normally `default`). The pages use the namespace
+stored in the rollups. Telemetry that inherited the default and telemetry that
+explicitly named it share a page, including in existing rollups. An explicitly
+named `_` is an ordinary namespace. Encode namespace and service names as URL
+path segments.
 
 API (follows AGENTS.md naming; read views use GET):
 
@@ -100,8 +103,14 @@ A single Go module defines, for a namespace/service scope and window:
   (the existing `rollupsql.Served` predicate).
 - Request errors: share of served spans with status Error. Label everywhere:
   "Request errors".
-- p95 latency: the existing served-preferred histogram quantile
-  (`rollupsql.NamespaceServiceWindow`).
+- p95 request latency: the served histogram quantile from
+  `rollupsql.NamespaceServiceWindow`. The helper retains its outbound latency
+  fallback for callers that read all-span latency. The observability overview
+  query emits a null request p95 for services with zero requests. The health
+  panel, service map nodes, and MCP `get_overview` and `get_service_topology`
+  use that value. The namespace index and generated pages follow the same
+  rule. The MCP `get_service_performance` latency series includes only
+  intervals with served spans.
 - Health: `classify(request error rate, p95)` with the existing thresholds
   (degraded at 1% or 750 ms, unhealthy at 5% or 2000 ms).
 - Identity: every summary is keyed by `(namespace, service)`; no read groups by
@@ -125,10 +134,11 @@ variables (`error_rate`, `p95`, `error_rate_delta`, `p95_delta` in
 dashboard rollups (`internal/engine/dashboard_rollup.go`) and the health and
 service_map rollup panels (`internal/query/rollup_panels.go`). The shared
 definition replaces `rollupsql.ErrorRate` at its source, so every caller moves
-together. Pitot is pre-release and keeps no compatibility path: existing alert
-rules evaluate against the new definition, a scope with no request spans
-reports requests 0 and null error rate and p95, and rules on null values do not
-fire. The alert form states this, and the release notes call out the change.
+together. Existing alert rules evaluate against the new definition. A scope
+with no served spans reports zero requests and null request error rate and p95.
+The alert engine skips that target before evaluating any rule, including
+`log_count > 0` on a logs-only service. Missing data resets pending holds.
+Firing alerts stay open until the target has served spans again.
 
 HTTP 4xx (decided): span status is the source of truth. OpenTelemetry HTTP
 semantic conventions leave server spans with 4xx responses unset, so no rule is

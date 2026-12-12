@@ -221,6 +221,20 @@ it("separates node request errors from outbound failures and uses mono only for 
   expect(Array.from(metric.querySelectorAll("span"), part => [part.textContent, part.style.fontFamily]))
     .toEqual([["220", fonts.display], ["0.00%", fonts.display]]);
 });
+it("preserves parallel edge tooltips without overprinting their labels", async () => {
+  const f = frame(2, 220);
+  f.rows++;
+  for (const values of f.values) values.push(values[2]);
+  f.values[4][3] = "messaging";
+  const { viewport } = await mount(2, f);
+  const titles = Array.from(viewport.querySelectorAll("[data-service-edge] title"), title => title.textContent);
+  expect(titles).toHaveLength(2);
+  expect(titles).toEqual(expect.arrayContaining([
+    expect.stringContaining("\ncall · "),
+    expect.stringContaining("\nmessaging · "),
+  ]));
+  expect(viewport.querySelectorAll("svg text")).toHaveLength(0);
+});
 it("reuses positions across two moving-window metric refreshes and resize", async () => {
   const { viewport, render, resize } = await mount();
   const count = calls.layout.mock.calls.length;

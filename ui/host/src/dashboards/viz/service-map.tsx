@@ -123,6 +123,8 @@ export function ServiceMapViz({ panel, title = panel.title, result, dark, height
           {graph.edges.map(e => <path key={e.id} {...(import.meta.env.DEV ? { "data-service-edge": true, "data-caller": e.caller, "data-callee": e.callee } : {})} d={e.path} fill="none" stroke={e.status ? theme.status[e.status] : theme.muted} strokeLinejoin="round" strokeWidth={1 + 3 * Math.log1p(e.request_rate ?? e.calls) / Math.log1p(maxRate)} opacity={active && e.caller !== active && e.callee !== active ? .25 : 1} markerEnd={`url(#${id}-arrow-${e.status === "bad" ? 2 : e.status === "warn" ? 1 : 0})`} style={{ pointerEvents: "stroke" }}><title>{`${e.caller} → ${e.callee}\n${callOutcome(e.calls, e.error_rate)}\n${e.edge_type} · ${formatValue("per_second", e.request_rate)} · ${formatValue("ms", e.average_ms)} average`}</title></path>)}
         </g>
         {!graph.compact && graph.edges.length <= 6 && graph.edges.map(edge => {
+          // Parallel routes share label anchors. Their paths still have individual tooltips.
+          if (graph.edges.some(other => other !== edge && other.caller === edge.caller && other.callee === edge.callee)) return null;
           const start = edge.points[0], end = edge.points.at(-1)!;
           if (start.y !== end.y || Math.abs(start.x - end.x) < 100) return null;
           const label = callOutcome(edge.calls, edge.error_rate);

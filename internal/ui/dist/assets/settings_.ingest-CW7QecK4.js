@@ -1,1 +1,0 @@
-import{t as e}from"./settings-Eyp_p3KB.js";var t=e;export{t as component};

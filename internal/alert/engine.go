@@ -166,6 +166,7 @@ func (e *Engine) evaluateRule(rule Rule, prog Program, envs *evaluationEnvs, now
 	for _, target := range targets {
 		env, seen := envs.environment(target)
 		if !seen {
+			e.resetPendingHold(rule.ID, target)
 			continue
 		}
 		triggered, evalErr := SafeEval(prog, env)
@@ -174,6 +175,24 @@ func (e *Engine) evaluateRule(rule Rule, prog Program, envs *evaluationEnvs, now
 			triggered = false
 		}
 		e.transition(rule, triggered, env, now)
+	}
+}
+
+// Missing data breaks a pending hold. Firing episodes stay open until a
+// later evaluation with served spans can determine whether they should resolve.
+func (e *Engine) resetPendingHold(ruleID string, target serviceTarget) {
+	a, err := e.store.GetAlert(ruleID, target.namespace, target.service)
+	if errors.Is(err, ErrNotFound) {
+		return
+	}
+	if err != nil {
+		slog.Error("alert: get alert during missing data", "rule", ruleID, "namespace", target.namespace, "service", target.service, "err", err)
+		return
+	}
+	if a.State == "pending" {
+		if err := e.store.DeleteAlert(a.ID); err != nil {
+			slog.Error("alert: reset pending hold", "rule", ruleID, "namespace", target.namespace, "service", target.service, "err", err)
+		}
 	}
 }
 

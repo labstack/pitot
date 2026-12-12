@@ -72,6 +72,23 @@ func TestExemplarsRejectForgedDimensions(t *testing.T) {
 		t.Fatal("guard bypass")
 	}
 }
+func TestExemplarsAcceptNamespaceServiceSelection(t *testing.T) {
+	for _, viz := range []string{"health", "service_map"} {
+		t.Run(viz, func(t *testing.T) {
+			panel := &Panel{Viz: viz, Query: &Spec{From: "spans"}}
+			dimensions := map[string]string{"namespace": "orbit", "service": "server"}
+			scope := Scope{Start: fixtureStart, End: fixtureStart.Add(time.Hour)}
+			_, args, err := selectionWhere(panel, nil, scope, dimensions, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(args) < 2 || args[len(args)-2] != "orbit" || args[len(args)-1] != "server" {
+				t.Fatalf("selection arguments = %v; want namespace and service", args)
+			}
+		})
+	}
+}
+
 func TestExemplarBucketValidation(t *testing.T) {
 	p := &Panel{Query: &Spec{From: "spans", Histogram: &Histogram{Field: "duration_ms", Buckets: "log2"}}}
 	scope := Scope{Start: fixtureStart, End: fixtureStart.Add(time.Hour)}

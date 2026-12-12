@@ -18,7 +18,12 @@ export function drillSelection(panel: Panel, result: PanelResult | undefined, se
   if (!result) return;
   const target = makeDrill(panel, result, selection);
   if (!target) return;
-  const first = Object.values(selection.dimensions)[0];
   const variable = panel.click?.set_variable;
-  return { target, vars: variable && first !== undefined ? { ...vars, [variable]: first } : vars };
+  if (!variable) return { target, vars };
+  const dimensions = selection.dimensions;
+  const servicePanel = panel.viz === "health" || panel.viz === "service_map";
+  const value = Object.hasOwn(dimensions, variable)
+    ? dimensions[variable]
+    : (servicePanel ? dimensions.service : undefined) ?? Object.values(dimensions)[0];
+  return { target, vars: value === undefined ? vars : { ...vars, [variable]: value } };
 }
