@@ -18,7 +18,20 @@ for (const theme of ["light", "dark"] as const) test.describe(theme, () => {
       await expect(frame.locator("html")).toHaveAttribute("data-mantine-color-scheme", theme);
       await expect(frame.getByRole("status").filter({ hasText: "Loading panel view" })).toHaveCount(0);
       for (const panel of recordings[scenario].result.structuredContent.dashboard.panels) await expect(main.getByText(panel.title, { exact: true })).toBeVisible();
-      if (scenario === "overview") await expect(main.getByRole("region", { name: /Service health: .+; 6 services/ })).toBeVisible();
+      if (scenario === "overview") {
+        const health = recordings.overview.result.structuredContent.results[0].frame.health;
+        const overview = main.getByRole("region", { name: /Service health: .+; 6 services/ });
+        await expect(overview).toBeVisible();
+        expect(health.requests).toBeGreaterThan(0);
+        const count = new Intl.NumberFormat("en-US");
+        await expect(overview).toContainText(`${count.format(health.request_errors)} errors in ${count.format(health.requests)} requests`);
+        const lastService = overview.locator("[data-health-service]").last();
+        await expect(lastService).toBeVisible();
+        const clippedHeight = await lastService.evaluate(row =>
+          row.getBoundingClientRect().bottom - row.parentElement!.getBoundingClientRect().bottom,
+        );
+        expect(clippedHeight).toBeLessThanOrEqual(1);
+      }
       if (scenario === "topology") {
         await expect(main.getByRole("region", { name: /service dependency graph/ })).toBeVisible();
         await expect(main.getByRole("button", { name: /checkout/ }).first()).toBeVisible();
