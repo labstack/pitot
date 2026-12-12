@@ -18,11 +18,12 @@ const when = (value?: string) => value ? exactTimestamp(value) : "—";
 /** The rollup variables a rule reads, as the PitotQL source and measure that chart them. */
 const charts: Record<string, string> = { error_rate: "spans | error_rate()", p95: "spans | p95(duration)", throughput: "spans | count()", log_count: "logs | count()" };
 
-/** A PitotQL query for what the rule watches, named by the first variable it reads. */
+/** A PitotQL query for the first chartable metric the rule reads. */
 function ruleQuery(rule: Pick<Rule, "namespace" | "service" | "expression">): string | undefined {
-  const watched = variables(rule.expression).map(name => name.replace(/_delta$/, "")).find(name => name === "call_error_rate" || name in charts) ?? "throughput";
-  if (watched === "call_error_rate") return undefined;
-  const [source, measure] = charts[watched].split(" | ");
+  const metrics = variables(rule.expression).map(name => name.replace(/_delta$/, ""));
+  const watched = metrics.find(name => name in charts);
+  if (!watched && metrics.includes("call_error_rate")) return undefined;
+  const [source, measure] = charts[watched ?? "throughput"].split(" | ");
   const filters: string[] = [], groups: string[] = [];
   for (const field of ["namespace", "service"] as const) {
     const value = rule[field];

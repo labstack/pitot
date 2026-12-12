@@ -66,6 +66,27 @@ func TestDefaultWebhookEncodesTheEpisodeNamespace(t *testing.T) {
 	}
 }
 
+func TestRootWebhookJSONUsesCanonicalEnvKey(t *testing.T) {
+	ctx := makeTestCtx("firing", "api")
+	ctx.Env.CallErrorRate = new(0.4)
+	body, err := RenderTemplate(`{{json .}}`, ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(body), &payload); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"rule", "alert", "env", "event", "time"} {
+		if _, ok := payload[key]; !ok {
+			t.Errorf("payload missing key %q", key)
+		}
+	}
+	if len(payload) != 5 || !strings.Contains(string(payload["env"]), `"call_error_rate":0.4`) {
+		t.Fatalf("unexpected root payload: %s", body)
+	}
+}
+
 func TestFireWebhook_NoURL(t *testing.T) {
 	rule := Rule{Name: "no-url", WebhookURL: ""}
 	ctx := makeTestCtx("firing", "api")

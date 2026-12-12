@@ -20,13 +20,19 @@ export function formatValue(variable: string | undefined, value: number): string
   return decimal.format(value);
 }
 
-/** Warns when an error-rate threshold is above 1. */
+const rate = /\b(call_error_rate|error_rate)\b/.source;
+const operator = /(?:[<>]=?|[!=]=)/.source;
+const number = /(?<![\w.])-?(?:0[xX][\da-fA-F]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)[uU]?(?![\w.])/.source;
+const comparisons = new RegExp(`${rate}\\s*${operator}\\s*(${number})|(${number})\\s*${operator}\\s*${rate}`, "g");
+
+/** Warns when any error-rate threshold is above 1. */
 export function percentMistake(expression: string): string | undefined {
   const code = expression.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, "\"\"");
-  const forward = /\b(call_error_rate|error_rate)\s*[<>=!]=?\s*(\d+(?:\.\d+)?)/.exec(code);
-  const reverse = /(\d+(?:\.\d+)?)\s*[<>=!]=?\s*(call_error_rate|error_rate)\b/.exec(code);
-  const variable = forward?.[1] ?? reverse?.[2];
-  const threshold = forward?.[2] ?? reverse?.[1];
-  const value = Number(threshold);
-  return variable && value > 1 ? `${variable} runs from 0 to 1, so ${threshold} can never be reached. For ${threshold}%, write ${decimal.format(value / 100)}.` : undefined;
+  for (const [, leftRate, rightNumber, leftNumber, rightRate] of code.matchAll(comparisons)) {
+    const variable = leftRate ?? rightRate;
+    const threshold = rightNumber ?? leftNumber;
+    const value = Number(threshold.replace(/[uU]$/, ""));
+    if (value > 1) return `${variable} runs from 0 to 1, so ${value} can never be reached. For ${value}%, write ${decimal.format(value / 100)}.`;
+  }
+  return undefined;
 }

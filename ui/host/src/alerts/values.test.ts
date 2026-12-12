@@ -25,4 +25,13 @@ describe("alert values", () => {
     expect(percentMistake("error_rate > 0.05 && throughput > 10")).toBeUndefined();
     expect(percentMistake("error_rate_delta > 50")).toBeUndefined();
   });
+
+  it("finds an invalid threshold after valid comparisons in either operand order", () => {
+    expect(percentMistake("call_error_rate > 0.1 && error_rate > 5")).toMatch(/error_rate runs from 0 to 1.*write 0\.05/);
+    expect(percentMistake("0.1 < call_error_rate && 5 < error_rate")).toMatch(/error_rate runs from 0 to 1.*write 0\.05/);
+    expect(percentMistake("call_error_rate > 0.1 && 5 < error_rate")).toMatch(/error_rate runs from 0 to 1.*write 0\.05/);
+    expect(percentMistake("call_error_rate > 0.1 && 0.5 < error_rate")).toBeUndefined();
+    expect(percentMistake("call_error_rate > 2e-2 && .5 < error_rate")).toBeUndefined();
+    expect(percentMistake("call_error_rate > 2e-2 && 5e1 < error_rate")).toMatch(/50.*write 0\.5/);
+  });
 });

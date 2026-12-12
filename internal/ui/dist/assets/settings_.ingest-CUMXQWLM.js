@@ -1,1 +1,0 @@
-import{t as e}from"./settings-CyW55h5b.js";var t=e;export{t as component};

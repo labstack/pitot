@@ -51,7 +51,7 @@ func RenderTemplate(tmplStr string, ctx ActionContext) (string, error) {
 	var buf bytes.Buffer
 	data := struct {
 		ActionContext
-		Env templateEnv
+		Env templateEnv `json:"env"`
 	}{ctx, templateEnv{ctx.Env}}
 	if err := t.Execute(&buf, data); err != nil {
 		return "", fmt.Errorf("webhook: render template: %w", err)

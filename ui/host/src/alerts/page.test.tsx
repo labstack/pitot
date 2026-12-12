@@ -69,6 +69,8 @@ describe("AlertsPage", () => {
     const exploreCases: Array<Pick<Rule, "namespace" | "service" | "expression"> & { text: string }> = [
       { namespace: "acme", service: "checkout", expression: "error_rate > 0.05",
         text: 'spans where namespace:"acme" service:"checkout" | error_rate() every auto' },
+      { namespace: "acme", service: "worker", expression: "call_error_rate > 0.1 && error_rate > 0.05",
+        text: 'spans where namespace:"acme" service:"worker" | error_rate() every auto' },
       { namespace: "*", service: "", expression: 'service == "error_rate" && [1].exists(p95x, p95x > 0) && log_count_delta > 50',
         text: "logs | count() by namespace, service" },
       { namespace: "", service: 'a"b', expression: "p95 > 500",
@@ -77,8 +79,10 @@ describe("AlertsPage", () => {
         text: 'spans where namespace:"acme" | count() by service every auto' },
     ];
     rules = exploreCases.map(({ namespace, service, expression }, i) => ({ ...rule, id: `r${i}`, namespace, service, expression }));
+    rules.push({ ...rule, id: "outbound-only", name: "Outbound errors", expression: "call_error_rate > 0.1" });
     const { ui, wait } = await render();
     await wait(() => expect(ui.getAllByRole("button", { name: "Open in Explore" })).toHaveLength(exploreCases.length));
+    expect(within(ui.getByRole("row", { name: /Outbound errors/ })).queryByRole("button", { name: "Open in Explore" })).toBeNull();
     expect(ui.getByText(/a rule's 0\.05 is 5 there/)).toBeTruthy();
     for (const button of ui.getAllByRole("button", { name: "Open in Explore" })) await act(async () => button.click());
     expect(onExplore.mock.calls.map(([q]) => q)).toEqual(exploreCases.map(c => c.text));

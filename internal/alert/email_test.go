@@ -76,7 +76,7 @@ func (h *mailHarness) rule(t *testing.T, name string, recipients ...string) Rule
 }
 
 func (h *mailHarness) fire(rule Rule) {
-	h.engine.transition(rule, true, Env{Service: "api", ErrorRate: new(0.5)}, h.now)
+	h.engine.transition(rule, true, Env{Service: "api", ErrorRate: new(0.5)}, h.now, 0.5)
 }
 
 func (h *mailHarness) drain() { h.engine.drainEmail(context.Background()) }
@@ -93,7 +93,7 @@ func (h *mailHarness) ruleStatus(t *testing.T, id string) Rule {
 func TestEmailReachesEveryRecipientAndReportsSent(t *testing.T) {
 	h := newMailHarness(t, 30)
 	rule := h.rule(t, "errors", "a@example.com", "b@example.com")
-	h.engine.transition(rule, true, Env{Namespace: "acme", Service: "api", ErrorRate: new(.5)}, h.now)
+	h.engine.transition(rule, true, Env{Namespace: "acme", Service: "api", ErrorRate: new(.5)}, h.now, 0.5)
 	h.drain()
 	if len(h.box.to("a@example.com")) != 1 || len(h.box.to("b@example.com")) != 1 {
 		t.Fatalf("mails = %+v", h.box.mails)
@@ -141,7 +141,7 @@ func TestOlderRuleWithoutEmailColumnsUsesDefaultDestination(t *testing.T) {
 	if rule.EmailRecipients != nil || rule.EmailStatus != "" {
 		t.Fatalf("older rule = %+v", rule)
 	}
-	h.engine.transition(rule, true, Env{Service: "api"}, h.now)
+	h.engine.transition(rule, true, Env{Service: "api"}, h.now, 0)
 	h.drain()
 	if got := h.box.to("oncall@example.com"); len(got) != 1 {
 		t.Fatalf("older rule mails = %+v", got)
@@ -290,7 +290,7 @@ func TestLimitSurvivesRestart(t *testing.T) {
 	box := &outbox{}
 	restarted.EnableEmail(EmailConfig{Send: box.send, HourlyLimit: 1})
 	rule := h.rule(t, "two", "a@example.com")
-	restarted.transition(rule, true, Env{Service: "api"}, h.now)
+	restarted.transition(rule, true, Env{Service: "api"}, h.now, 0)
 	restarted.drainEmail(context.Background())
 	if len(box.mails) != 0 {
 		t.Fatalf("limit reset by restart: %+v", box.mails)
@@ -571,7 +571,7 @@ func TestEmailWorkerKeepsRunningAfterAPanic(t *testing.T) {
 		}
 		return nil
 	}
-	h.engine.transition(rule, true, Env{Service: "api"}, time.Now())
+	h.engine.transition(rule, true, Env{Service: "api"}, time.Now(), 0)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan struct{})
@@ -782,7 +782,7 @@ func TestRepeatsFollowTheRulesNotificationBehaviour(t *testing.T) {
 
 	// notify_on_resolve is off, so the resolve is silent.
 	h.now = h.now.Add(time.Minute)
-	h.engine.transition(rule, false, Env{Service: "api"}, h.now)
+	h.engine.transition(rule, false, Env{Service: "api"}, h.now, 0)
 	h.drain()
 	if got := h.box.to("a@example.com"); len(got) != 2 {
 		t.Fatalf("resolve mailed with notify_on_resolve off: %+v", got)
@@ -792,7 +792,7 @@ func TestRepeatsFollowTheRulesNotificationBehaviour(t *testing.T) {
 	h.now = h.now.Add(time.Minute)
 	h.fire(rule)
 	h.now = h.now.Add(time.Minute)
-	h.engine.transition(rule, false, Env{Service: "api"}, h.now)
+	h.engine.transition(rule, false, Env{Service: "api"}, h.now, 0)
 	h.drain()
 	got = h.box.to("a@example.com")
 	if len(got) != 4 || got[3].Event != "resolved" {

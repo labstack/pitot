@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
-	"regexp"
 	"runtime/debug"
 	"slices"
 
@@ -71,7 +70,15 @@ func (e *Engine) ReplaceRule(rule Rule) (Rule, error) {
 	}
 	delete(e.programs, rule.ID)
 	for _, a := range resolved {
-		e.fireWebhookAsync(updated, a, Env{Namespace: a.Namespace, Service: a.Service}, "resolved")
+		// Administrative resolves have no evaluation window. Preserve the
+		// numeric zero values used by resolve webhook templates.
+		zero := new(0.0)
+		env := Env{
+			Namespace: a.Namespace, Service: a.Service,
+			ErrorRate: zero, CallErrorRate: zero, P50: zero, P95: zero,
+			ErrorRateDelta: zero, P95Delta: zero,
+		}
+		e.fireWebhookAsync(updated, a, env, "resolved")
 	}
 	return updated, nil
 }
@@ -174,7 +181,7 @@ func (e *Engine) evaluateRule(rule Rule, prog *Program, envs *evaluationEnvs, no
 			slog.Warn("alert: eval error", "rule", rule.ID, "service", target.service, "namespace", target.namespace, "err", evalErr)
 			triggered = false
 		}
-		e.transition(rule, triggered, env, now)
+		e.transition(rule, triggered, env, now, prog.primaryValue(env))
 	}
 }
 
@@ -278,7 +285,7 @@ const holdSlack = time.Second
 // transition implements the alert state machine for one rule, namespace and service at
 // the evaluation time now. created_at marks when the current pending or firing
 // episode began.
-func (e *Engine) transition(rule Rule, triggered bool, env Env, now time.Time) {
+func (e *Engine) transition(rule Rule, triggered bool, env Env, now time.Time, value float64) {
 	svc := env.Service
 	nowStr := now.Format(time.RFC3339)
 	began := formatStoredTime(now)
@@ -298,7 +305,7 @@ func (e *Engine) transition(rule Rule, triggered bool, env Env, now time.Time) {
 			Namespace:       env.Namespace,
 			Service:         svc,
 			State:           "firing",
-			Value:           primaryValue(rule, env),
+			Value:           value,
 			FiredAt:         nowStr,
 			LastEvaluatedAt: nowStr,
 			CreatedAt:       began,
@@ -317,7 +324,7 @@ func (e *Engine) transition(rule Rule, triggered bool, env Env, now time.Time) {
 			Namespace:       env.Namespace,
 			Service:         svc,
 			State:           "pending",
-			Value:           primaryValue(rule, env),
+			Value:           value,
 			LastEvaluatedAt: nowStr,
 			CreatedAt:       began,
 		}
@@ -364,7 +371,7 @@ func (e *Engine) transition(rule Rule, triggered bool, env Env, now time.Time) {
 	case !noAlert && existing.State == "firing" && triggered:
 		// Already firing; send repeat notification if repeat_interval has elapsed.
 		existing.LastEvaluatedAt = nowStr
-		existing.Value = primaryValue(rule, env)
+		existing.Value = value
 		if rule.RepeatIntervalS > 0 {
 			ref := existing.RepeatedAt
 			if ref == "" {
@@ -423,7 +430,7 @@ func (e *Engine) transition(rule Rule, triggered bool, env Env, now time.Time) {
 			RuleID:          rule.ID,
 			Namespace:       env.Namespace,
 			Service:         svc,
-			Value:           primaryValue(rule, env),
+			Value:           value,
 			LastEvaluatedAt: nowStr,
 			CreatedAt:       began,
 		}
@@ -444,19 +451,6 @@ func (e *Engine) transition(rule Rule, triggered bool, env Env, now time.Time) {
 			}
 		}
 	}
-}
-
-var (
-	quoted   = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'`)
-	variable = regexp.MustCompile(`\b(error_rate_delta|p95_delta|throughput_delta|call_error_rate|error_rate|p50|p95|throughput|log_count|z_score|health_score)\b`)
-)
-
-// primaryValue is the first numeric variable the expression reads, outside
-// string literals; the UI names and formats the value by the same rule.
-func primaryValue(rule Rule, env Env) float64 {
-	name := variable.FindString(quoted.ReplaceAllString(rule.Expression, `""`))
-	value, _ := celActivation(env)[name].(float64)
-	return value
 }
 
 // TestResult is one service's dry run of a rule.

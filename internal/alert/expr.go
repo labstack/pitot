@@ -19,6 +19,7 @@ type Program struct {
 	impl     cel.Program
 	outbound bool
 	served   bool
+	primary  string
 }
 
 func (p *Program) hasData(env Env) bool {
@@ -26,6 +27,11 @@ func (p *Program) hasData(env Env) bool {
 		return false
 	}
 	return env.ErrorRate != nil || p.outbound && !p.served
+}
+
+func (p *Program) primaryValue(env Env) float64 {
+	value, _ := celActivation(env)[p.primary].(float64)
+	return value
 }
 
 // alertCELEnv is the CEL environment shared by every compile. Each Env field
@@ -80,12 +86,22 @@ func CompileExpression(expression string) (*Program, error) {
 		return nil, fmt.Errorf("build program: %w", err)
 	}
 	out := &Program{impl: prog}
-	for _, ident := range ast.MatchDescendants(ast.NavigateAST(checked.NativeRep()), ast.KindMatcher(ast.IdentKind)) {
-		switch strings.TrimPrefix(ident.AsIdent(), ".") {
+	tree := checked.NativeRep()
+	var primaryOffset int32
+	for _, ident := range ast.MatchDescendants(ast.NavigateAST(tree), ast.KindMatcher(ast.IdentKind)) {
+		if ident.Type().Kind() != types.DoubleKind || localIdentifier(ident) {
+			continue
+		}
+		name := strings.TrimPrefix(ident.AsIdent(), ".")
+		switch name {
 		case "call_error_rate":
-			out.outbound = out.outbound || !localIdentifier(ident)
+			out.outbound = true
 		case "error_rate", "p50", "p95", "error_rate_delta", "p95_delta":
-			out.served = out.served || !localIdentifier(ident)
+			out.served = true
+		}
+		// Macro expansion can reorder the AST, so choose by source position.
+		if offset, ok := tree.SourceInfo().GetOffsetRange(ident.ID()); ok && (out.primary == "" || offset.Start < primaryOffset) {
+			out.primary, primaryOffset = name, offset.Start
 		}
 	}
 	return out, nil
