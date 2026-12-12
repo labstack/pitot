@@ -1,4 +1,4 @@
-import { StatusBadge } from "@labstack/ui";
+import { Stat, StatusBadge, type StatDelta } from "@labstack/ui";
 import { Box, Group, Text } from "@mantine/core";
 import { previousStatValue as previousStat } from "./previous";
 import { statValue, sparkline } from "../../../../panels/frame";
@@ -6,7 +6,6 @@ import { statusFor, thresholdDirection } from "../../../../panels/thresholds";
 import type { Panel, PanelResult } from "../../../../panels/types";
 import { formatValue } from "../../../../panels/units";
 import { seriesSlot } from "../../../../chart";
-import { statusInk } from "../../../../panels/style";
 
 export function StatViz({ panel, result, dark = false, compare = true, range }: { panel: Panel; result: PanelResult; dark?: boolean; compare?: boolean; range?: string }) {
   const frame = result.frame!;
@@ -17,26 +16,30 @@ export function StatViz({ panel, result, dark = false, compare = true, range }: 
   const previous = previousStat(panel, result);
   const points = sparkline(frame);
   const thresholdLabel = panel.thresholds?.find(t => t.status === status && value !== null && (better === "higher" ? value <= t.value : value >= t.value))?.label;
+  const delta = compare && previous !== null && value !== null ? statDelta(value, previous, better, unit) : undefined;
   return <Box h="100%" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 4 }}>
     <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
-      <Text data-stat-value fz="xl" fw={500} lh={1.1} ff="var(--mantine-font-family-monospace)">{formatValue(unit, value)}</Text>
+      <Stat surface="plain" label={null}
+        value={<Text span inherit ff="monospace" data-stat-value>{formatValue(unit, value)}</Text>}
+        delta={delta} comparison={delta && `vs previous ${previousPeriod(range, result)}`} />
       {status && <Box data-stat-status><StatusBadge tone={status === "bad" ? "danger" : status === "warn" ? "warning" : "success"}>{thresholdLabel ?? (status === "bad" ? "Unhealthy" : status === "warn" ? "Degraded" : "Healthy")}</StatusBadge></Box>}
     </Group>
-    {compare && previous !== null && value !== null && <Delta dark={dark} value={value} previous={previous} better={better} unit={unit} period={previousPeriod(range, result)} />}
     <Sparkline points={points} area dark={dark} height={40} />
   </Box>;
 }
 
-function Delta({ value, previous, better, unit, period, dark }: { value: number; previous: number; better?: "lower" | "higher"; unit?: string; period: string; dark:boolean }) {
+function statDelta(value: number, previous: number, better?: "lower" | "higher", unit?: string): StatDelta {
   const percentUnit = unit === "percent";
   const change = percentUnit ? value - previous : previous === 0 ? (value === 0 ? 0 : Infinity) : ((value - previous) / Math.abs(previous)) * 100;
   const up = change >= 0;
   const good = change === 0 || !better ? null : (up ? better === "higher" : better === "lower");
   const text = !Number.isFinite(change) ? "new" : percentUnit ? `${up ? "+" : "−"}${Math.abs(change).toFixed(1)} pts` : `${up ? "+" : "−"}${Math.abs(change).toFixed(0)}%`;
-  return <Group gap={6}>
-    <Text data-stat-delta fz="xs" fw={600} style={{ color: good === null ? "var(--mantine-color-dimmed)" : statusInk(good ? "ok" : "bad",dark) }}>{up ? "▲" : "▼"} {text}</Text>
-    <Text fz="xs" c="dimmed">vs previous {period}</Text>
-  </Group>;
+  return {
+    value: <span data-stat-delta>{text}</span>,
+    direction: up ? "up" : "down",
+    tone: good === null ? "neutral" : good ? "success" : "danger",
+    label: good === null ? undefined : good ? "Improved" : "Worsened",
+  };
 }
 
 function previousPeriod(range: string | undefined, result: PanelResult): string {

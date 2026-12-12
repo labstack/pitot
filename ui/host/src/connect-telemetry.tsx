@@ -1,8 +1,8 @@
 import { LoadingSkeleton } from "./loading-skeleton";
 import { formatTimestamp } from "../../panels/units";
 import { ConfirmDialog, CopyCode, DataState, KeyValueList, Notice } from "@labstack/ui";
-import { Anchor, Box, Button, Code, CopyButton, Group, Paper, Stack, Text, TextInput, Title, Tooltip } from "@mantine/core";
-import { Check, Copy, Plus } from "@phosphor-icons/react";
+import { Anchor, Box, Button, Group, Paper, Stack, Text, TextInput, Title } from "@mantine/core";
+import { Plus } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useState } from "react";
 import { getJSON } from "./api";
@@ -80,27 +80,6 @@ service:
       exporters: [otlp/pitot]`;
 }
 
-function CopyIconButton({ value, label }: { value: string; label: string }) {
-  return <CopyButton value={value} timeout={1500}>
-    {({ copied, copy }) => <Tooltip label={copied ? "Copied" : label} withArrow>
-      <Button variant="subtle" color="gray" size="sm" onClick={copy} aria-label={label}>
-        {copied ? <Check size={16} weight="bold" /> : <Copy size={16} />}
-      </Button>
-    </Tooltip>}
-  </CopyButton>;
-}
-
-function Field({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return <Stack gap={4}>
-    <Text size="sm" fw={600}>{label}</Text>
-    <Group gap="xs" wrap="nowrap" align="center">
-      <Code style={{ flex: 1, overflowX: "auto" }}>{value}</Code>
-      <CopyIconButton value={value} label={`Copy ${label.toLowerCase()}`} />
-    </Group>
-    {hint && <Text c="dimmed" size="xs">{hint}</Text>}
-  </Stack>;
-}
-
 function hintLabel(token: IngestToken) {
   return token.hint ? `foi_…${token.hint}` : "Not recorded";
 }
@@ -116,11 +95,11 @@ function CreatedToken({ created, config, onDone }: { created: { name: string; va
     <Stack gap="sm">
       <Notice tone="warning" title="Save this token now">Pitot shows it only here and stores only a digest. Close this page or choose Done and the value is gone; creating another token is the only way back.</Notice>
       <Text size="sm" fw={600}>{created.name}</Text>
-      <Field label="Token" value={created.value} />
+      <CopyCode title="Token" value={created.value} label="Copy token" />
       <Stack gap={4}>
         <Text size="sm" fw={600}>Collector configuration</Text>
         <Text c="dimmed" size="xs">Set INGEST_TOKEN in the Collector&apos;s environment, not in a file you commit.</Text>
-        <Code block fz="xs">{`INGEST_TOKEN=${created.value}`}</Code>
+        <CopyCode value={`INGEST_TOKEN=${created.value}`} label="Copy environment variable" />
         <CopyCode title="Configuration file" value={config} label="Copy configuration" />
       </Stack>
       <Group>
@@ -252,7 +231,7 @@ function IngestTokens({ hasToken, config }: { hasToken: boolean; config: string 
 export function ConnectTelemetry() {
   const viewer = useViewer();
   const settings = useQuery({ queryKey: ingestQueryKey, queryFn: () => getJSON<IngestSettings>("/api/settings/ingest") });
-  const [endpointOverride, setEndpointOverride] = useState<string | null>(null);
+  const [endpointOverride, setEndpointOverride] = useState("");
 
   // A page that has loaded stays loaded: one failed background refetch is not
   // a reason to replace a working screen with an alert.
@@ -263,8 +242,7 @@ export function ConnectTelemetry() {
   }
 
   const { suggested_endpoint: suggestedEndpoint, header_name: header, tls_configured: tlsConfigured, token_required: hasToken } = settings.data;
-  const endpointInput = endpointOverride ?? suggestedEndpoint;
-  const endpoint = endpointInput.trim() || suggestedEndpoint;
+  const endpoint = endpointOverride.trim() || suggestedEndpoint;
   const canManage = viewer.role === "admin";
   const authorization = `${header}: Bearer <your token>`;
   const config = collectorConfig(endpoint, header, tlsConfigured);
@@ -277,15 +255,16 @@ export function ConnectTelemetry() {
 
     <Paper withBorder radius="md" p="lg">
       <Stack gap="lg">
-        <Stack gap={4}>
-          <Text size="sm" fw={600}>Endpoint</Text>
-          <Group gap="xs" wrap="nowrap" align="center">
-            <TextInput aria-label="Endpoint" value={endpointInput} onChange={(event) => setEndpointOverride(event.currentTarget.value)} style={{ flex: 1 }} styles={{ input: { fontFamily: "var(--mantine-font-family-monospace)" } }} />
-            <CopyIconButton value={endpoint} label="Copy endpoint" />
-          </Group>
-          <Text c="dimmed" size="xs">{overTLS(endpoint, tlsConfigured) ? "OTLP over gRPC, secured with TLS." : "OTLP over gRPC. Pitot serves this endpoint in plaintext, so an exporter needs tls.insecure unless a proxy in front of it terminates TLS."} Edit this when collectors reach Pitot through another hostname.</Text>
+        <Stack gap="xs">
+          <CopyCode value={endpoint} field={{ label: "Endpoint" }} label="Copy endpoint" />
+          <Text c="dimmed" size="xs">{overTLS(endpoint, tlsConfigured) ? "OTLP over gRPC, secured with TLS." : "OTLP over gRPC. Pitot serves this endpoint in plaintext, so an exporter needs tls.insecure unless a proxy in front of it terminates TLS."}</Text>
+          <TextInput label="Endpoint override" description="Set this when collectors reach Pitot through another hostname." value={endpointOverride} onChange={event => setEndpointOverride(event.currentTarget.value)}
+            styles={{ input: { fontFamily: "var(--mantine-font-family-monospace)" } }} />
         </Stack>
-        <Field label="Authorization" value={authorization} hint="Send one of your workspace's ingest tokens. Pitot stores only a digest of each, so it cannot show you an existing one." />
+        <Stack gap="xs">
+          <CopyCode title="Authorization" value={authorization} label="Copy authorization" />
+          <Text c="dimmed" size="xs">Send one of your workspace's ingest tokens. Pitot stores only a digest of each, so it cannot show you an existing one.</Text>
+        </Stack>
       </Stack>
     </Paper>
 

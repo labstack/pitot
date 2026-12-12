@@ -183,7 +183,7 @@ describe("visualization regressions", () => {
     const p = { ...panel, unit: "ms" as const };
     const { host } = await render(<><StatViz panel={p} result={r} /><TableViz panel={{ ...p, viz: "table" }} result={r} height={200} /><GaugeViz panel={{ ...p, viz: "gauge" }} result={r} dark={false} height={200} /><PanelData panel={p} result={r} /></>);
     expect(host.querySelector("tbody td p")!.textContent).toBe("1");
-    expect(host.querySelector("p")!.textContent).toBe("1");
+    expect(host.querySelector("[data-stat-value]")!.textContent).toBe("1");
     expect(instance.setOption.mock.lastCall?.[0].graphic.find((g: any) => g.id === "gauge-value").style.text).toBe("1");
     expect(document.querySelector('[data-panel-data] tbody td')!.textContent).toBe("1");
   });

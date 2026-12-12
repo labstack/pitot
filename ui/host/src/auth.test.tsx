@@ -1,3 +1,4 @@
+import { within } from "@testing-library/dom";
 import { MantineProvider } from "@mantine/core";
 import { createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, StrictMode } from "react";
@@ -215,7 +216,7 @@ describe("AuthGate OAuth return", () => {
     await act(async () => root.unmount());
   });
 
-  it("sends display_name when setting up the first administrator", async () => {
+  it("sets up the first administrator and offers both token copy formats", async () => {
     window.happyDOM.setURL("https://pitot.example.com/");
     let setupBody: unknown;
     fetchMock.mockImplementation(async (input, init) => {
@@ -224,7 +225,7 @@ describe("AuthGate OAuth return", () => {
       if (path === "/api/auth/me") return json({ message: "not authenticated" }, 401);
       if (path === "/api/auth/setup") {
         setupBody = JSON.parse(String(init?.body));
-        return json({ status: "authenticated" });
+        return json({ status: "authenticated", ingest_token: "fixture-ingest-token" });
       }
       throw new Error(`unexpected request: ${path}`);
     });
@@ -243,6 +244,18 @@ describe("AuthGate OAuth return", () => {
     });
     await act(async () => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     await vi.waitFor(() => expect(setupBody).toEqual({ email: "admin@example.com", display_name: "First Admin", setup_token: "setup-credential" }));
+    const view = within(container);
+    const copyHeader = await view.findByRole("button", { name: "Copy header" });
+    const copyToken = view.getByRole("button", { name: "Copy token only" });
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    try {
+      await act(async () => copyHeader.click());
+      expect(write).toHaveBeenLastCalledWith("Authorization: Bearer fixture-ingest-token");
+      await act(async () => copyToken.click());
+      expect(write).toHaveBeenLastCalledWith("fixture-ingest-token");
+    } finally {
+      write.mockRestore();
+    }
     await act(async () => root.unmount());
   });
 

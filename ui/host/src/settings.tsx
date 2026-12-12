@@ -1,8 +1,9 @@
 import { LoadingSkeleton } from "./loading-skeleton";
 import { formatTimestamp } from "../../panels/units";
-import { ConfirmDialog, DataState, KeyValueList, Notice, PageHeader } from "@labstack/ui";
+import { BreadcrumbNav, ConfirmDialog, DataState, KeyValueList, Notice, PageHeader } from "@labstack/ui";
 import { Anchor, Box, Button, Code, Group, Paper, Stack, Text, Title } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { getJSON } from "./api";
 import { usePitotApp } from "./app-context";
@@ -121,6 +122,8 @@ export default function Settings() {
 export function IngestSettings() {
   return <Box w="100%" px={{ base: "md", sm: "xl" }} pt="lg" pb="xl">
     <Stack gap="xl">
+      <BreadcrumbNav items={[{ label: "Settings", href: "/settings" }, { label: "Ingest tokens" }]}
+        renderLink={({ href }, children) => <Anchor component={Link} to={href} inherit>{children}</Anchor>} />
       <PageHeader title="Ingest tokens" description="Create and revoke the tokens Collectors use to send telemetry." />
       <ConnectTelemetry />
     </Stack>

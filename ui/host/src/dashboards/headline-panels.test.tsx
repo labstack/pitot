@@ -1,4 +1,3 @@
-import { statusInk } from "../../../panels/style";
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -82,11 +81,12 @@ describe("headline panel values", () => {
     const f = { ...result.frame!, values: [[0, 1800000, 3599999], [800, 1010, 1010]], rows: 3 };
     const r = { ...result, frame: f, previous: { ...f, values: [f.values[0], [344, 344, 344]] }, from_ms: 0, to_ms: 3600000 };
     await act(async () => root.render(<MantineProvider><StatViz panel={p} result={r} dark={dark} /></MantineProvider>));
-    expect((host.querySelector('[data-stat-value]') as HTMLElement).style.fontWeight).toBe("500");
+    expect(host.querySelector("[data-labstack-stat] [data-stat-value]")?.textContent).toBe("1.01 s");
     expect(host.querySelector('[data-stat-status]')?.textContent).toBe("Degraded");
     expect(host.querySelector('[data-stat-status] .mantine-Badge-root')).not.toBeNull();
-    expect(host.textContent).toContain("▲ +194%"); expect(host.textContent).toContain("vs previous hour");
-    expect((host.querySelector('[data-stat-delta]') as HTMLElement).style.color).toBe(statusInk("bad",dark));
+    expect(host.querySelector("[data-stat-delta]")?.textContent).toBe("+194%");
+    expect(host.textContent).toContain("vs previous hour");
+    expect(host.textContent).toContain("Worsened");
     const svg = host.querySelector("svg[data-sparkline], svg:has([data-sparkline-area])")!; expect(svg.getAttribute("height")).toBe("40");
     expect(svg.querySelector('[data-sparkline-area]')?.getAttribute("fill")).toBe(seriesSlot(0, dark));
     expect(svg.querySelector('[data-sparkline-area]')?.getAttribute("opacity")).toBe("0.18");
@@ -97,7 +97,9 @@ describe("headline panel values", () => {
     const host = document.createElement("div"); document.body.append(host); const root = createRoot(host); cleanup.push(() => root.unmount());
     const f = { ...result.frame!, columns: [{ ...result.frame!.columns[0] }, { ...result.frame!.columns[1], unit: "percent" }], values: [[0], [4.1]], rows: 1 };
     await act(async () => root.render(<MantineProvider><StatViz panel={{ ...panel, viz: "stat", reduce: "last", better, thresholds: [{ value: 5, status: "bad" }] }} result={{ ...result, frame: f, previous: { ...f, values: [[0], [7.1]] }, from_ms: 0, to_ms: 86400000 }} /></MantineProvider>));
-    expect(host.textContent).toContain(label); expect(host.textContent).toContain("▼ −3.0 pts"); expect(host.textContent).toContain("vs previous day");
-    expect((host.querySelector('[data-stat-delta]') as HTMLElement).style.color).toBe(statusInk(status as "ok" | "bad",false));
+    expect(host.textContent).toContain(label);
+    expect(host.querySelector("[data-stat-delta]")?.textContent).toBe("−3.0 pts");
+    expect(host.textContent).toContain("vs previous day");
+    expect(host.textContent).toContain(status === "ok" ? "Improved" : "Worsened");
   });
 });

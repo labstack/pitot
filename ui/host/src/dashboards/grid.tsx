@@ -1,4 +1,4 @@
-import { DataState, Notice } from "@labstack/ui";
+import { DataState, Notice, toast } from "@labstack/ui";
 import { Box,  Button, Group, Modal, Text } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -11,6 +11,7 @@ import { panelHandlers } from "./panel-handlers";
 import { PanelCard } from "./panel-card";
 import { PanelFullscreen } from "./panel-fullscreen";
 import { explainPrompt, fixPrompt, panelContext, type ExplainContext } from "./explain";
+import { writeClipboard } from "../copy";
 import type { TurnOptions } from "../app-context";
 
 /** Grid rows are 40 px with 12 px gaps; internal/dashboard/layout.go packs
@@ -133,10 +134,10 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     const url = new URL(window.location.href);
     url.searchParams.set("view", panelId);
     url.searchParams.delete("edit");
-    try {
-      await navigator.clipboard.writeText(url.toString());
-      setCopyFeedback("Link copied");
-    } catch {
+    if (await writeClipboard(url.toString())) {
+      setCopyFeedback(undefined);
+      toast({ tone: "success", message: "Link copied" });
+    } else {
       setCopyFeedback(`Copy this URL: ${url.toString()}`);
     }
   };

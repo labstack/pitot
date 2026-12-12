@@ -303,19 +303,16 @@ it("focuses the drawer, closes on Escape, and returns focus to its trigger", asy
   } finally { await drawer.cleanup(); trigger.remove(); }
 });
 
-it("returns to exemplar traces by clearing only the trace identity", async () => {
+it("offers a single close control in the trace drawer", async () => {
   wire.trace.mockImplementation(() => new Promise(() => undefined));
   const drawer = await mountDrawer({ ...target, trace_id: "abc", namespace: "shop" });
   try {
-    const back = [...document.body.querySelectorAll("button")].find(button => button.textContent === "Back to traces");
-    expect(back).toBeDefined();
-    await act(async () => back!.click());
-    expect(drawer.change).toHaveBeenCalledWith(target);
-    const next = drawer.change.mock.lastCall![0] as DrillTarget;
-    expect(next).not.toHaveProperty("trace_id"); expect(next).not.toHaveProperty("namespace");
-    wire.exemplars.mockResolvedValue({ traces: [] });
-    await drawer.render(next); await act(async () => { await tick(); });
-    expect(document.body.textContent).toContain("No exemplar traces match this selection.");
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    const buttons = [...dialog.querySelectorAll("button")];
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].getAttribute("aria-label")).toBe("Close trace");
+    await act(async () => buttons[0].click());
+    expect(drawer.change).toHaveBeenCalledWith(undefined);
   } finally { await drawer.cleanup(); }
 });
 

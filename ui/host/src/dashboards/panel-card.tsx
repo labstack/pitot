@@ -9,7 +9,6 @@ import type { PanelDisplayResult } from "./panel-result";
 import type { AnnotationsResponse } from "../../../panels/annotations";
 import { panelTimeLabel } from "../../../panels/interaction";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
-import { fonts } from "../../../tokens";
 import { plural } from "../../../format";
 import { measureText } from "./measure-text";
 import { PanelData, PanelSpec } from "./inspect";
@@ -145,7 +144,7 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
   return <Paper ref={card} withBorder radius="md" h="100%" p={0} style={{ display: "flex", flexDirection: "column", minWidth: 0, position:"relative" }} data-panel={panel.id} data-compact-views={compactViews}>
     <Group justify="space-between" wrap="nowrap" gap="xs" px={16} pt={12} className={editing ? "panel-drag" : undefined} style={{ cursor: editing ? "grab" : undefined, flexShrink: 0 }}>
       <Group gap={6} wrap="nowrap" miw={0} style={{flex:1}}>
-        <Box miw={0} style={{flex:1}}><Text data-panel-title fw={600} fz="sm" truncate={compactViews ? undefined : true} style={compactViews ? {overflowWrap:"anywhere"} : undefined}>{title}</Text><Text data-panel-subtitle title={keyboardHint ?? subtitle} fz="xs" ff={fonts.display} c="dimmed" truncate={small ? undefined : true} style={{position: "relative", ...(small ? {overflowWrap:"anywhere"} : {})}}>
+        <Box miw={0} style={{flex:1}}><Text data-panel-title fw={600} fz="sm" truncate={compactViews ? undefined : true} style={compactViews ? {overflowWrap:"anywhere"} : undefined}>{title}</Text><Text data-panel-subtitle title={keyboardHint ?? subtitle} fz="xs" c="dimmed" truncate={small ? undefined : true} style={{position: "relative", ...(small ? {overflowWrap:"anywhere"} : {})}}>
             {/* Preserve the subtitle's measured line box, including narrow cards. */}
             <span aria-hidden={keyboardHint ? true : undefined} style={{visibility: keyboardHint ? "hidden" : undefined}}>{subtitle}</span>
             {keyboardHint && <><span data-chart-hint aria-hidden="true" style={{position: "absolute", inset: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{compactHint(keyboardHint)}</span></>}

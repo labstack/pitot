@@ -1,5 +1,5 @@
-import { ConfirmDialog, DataState, Notice } from "@labstack/ui";
-import { ActionIcon, Box, Button, Group, Kbd, Menu, Modal, ScrollArea, Stack, Text, TextInput, ThemeIcon, Tooltip, UnstyledButton } from "@mantine/core";
+import { ConfirmDialog, DataState, NavItem, Notice } from "@labstack/ui";
+import { ActionIcon, Box, Button, Group, Kbd, Menu, Modal, ScrollArea, Stack, Text, TextInput, ThemeIcon, Tooltip } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
 import { Bell, ChatCircle, SquaresFour, Gear, Compass, DotsThree, ListMagnifyingGlass, MagnifyingGlass, Path, PencilSimple, Plus, Sparkle, Star, Trash } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -133,7 +133,7 @@ export default function Rail({ collapsed = false, agentAvailable, activeThreadID
   if (collapsed) return <Stack gap={4} component="nav" aria-label="Navigation">
     {agentAvailable && <ActionIcon variant="subtle" color="gray" size={46} aria-label="New chat" title="New chat" onClick={onNewChat}><Plus size={18} /></ActionIcon>}
     {agentAvailable && <Menu position="right-start" withinPortal shadow="md">
-      <Menu.Target><ActionIcon variant="subtle" color="gray" size={46} aria-label="Chats" title="Chats" className="rail-row" data-active={Boolean(activeThreadID) || undefined}><ChatCircle size={18} /></ActionIcon></Menu.Target>
+      <Menu.Target><ActionIcon variant={activeThreadID ? "light" : "subtle"} color={activeThreadID ? "accent" : "gray"} size={46} aria-label="Chats" title="Chats"><ChatCircle size={18} /></ActionIcon></Menu.Target>
       <Menu.Dropdown maw={280}>
         <Menu.Label>Recent chats</Menu.Label>
         {history.isPending ? <Menu.Item disabled>Loading chats…</Menu.Item>
@@ -142,9 +142,12 @@ export default function Rail({ collapsed = false, agentAvailable, activeThreadID
         {threads.slice(0, 10).map(thread => <Menu.Item key={thread.id} aria-current={thread.id === activeThreadID ? "page" : undefined} fw={thread.id === activeThreadID ? 600 : undefined} onClick={() => onSelectThread(thread.id)}><Text size="sm" truncate>{thread.title || "Untitled chat"}</Text></Menu.Item>)}
       </Menu.Dropdown>
     </Menu>}
-    {pages.map(({path, label, Icon}) => <ActionIcon key={path} component="a" href={path} title={label} aria-label={label} aria-current={activePath === path || activePath?.startsWith(`${path}/`) ? "page" : undefined} className="rail-row" data-active={activePath === path || activePath?.startsWith(`${path}/`) || undefined} variant="subtle" color="gray" size={46} onClick={event => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); onNavigate(path); }}><Icon size={18} /></ActionIcon>)}
+    {pages.map(({ path, label, Icon }) => {
+      const active = activePath === path || activePath?.startsWith(`${path}/`);
+      return <ActionIcon key={path} component="a" href={path} title={label} aria-label={label} aria-current={active ? "page" : undefined} variant={active ? "light" : "subtle"} color={active ? "accent" : "gray"} size={46} onClick={event => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); onNavigate(path); }}><Icon size={18} /></ActionIcon>;
+    })}
     <Menu position="right-start" withinPortal shadow="md">
-      <Menu.Target><ActionIcon variant="subtle" color="gray" size={46} aria-label="Dashboards" title="Dashboards" className="rail-row" data-active={Boolean(activeDashboardID) || undefined}><SquaresFour size={18} /></ActionIcon></Menu.Target>
+      <Menu.Target><ActionIcon variant={activeDashboardID ? "light" : "subtle"} color={activeDashboardID ? "accent" : "gray"} size={46} aria-label="Dashboards" title="Dashboards"><SquaresFour size={18} /></ActionIcon></Menu.Target>
       <Menu.Dropdown maw={280}>
         <Menu.Label>Dashboards</Menu.Label>
         {dashboards.isPending && <Menu.Item disabled>Loading dashboards…</Menu.Item>}
@@ -176,22 +179,15 @@ export default function Rail({ collapsed = false, agentAvailable, activeThreadID
           <SectionLabel>Services</SectionLabel>
           {schema.isError && <Text c="dimmed" size="sm" px="sm">Services could not be searched</Text>}
           {schema.isSuccess && matchingServices.length === 0 && <DataState state="empty" variant="inline" empty={{title: "No matching services", description: "Try a different service name.", action: <Button variant="subtle" size="compact-xs" onClick={() => setSearch("")}>Clear search</Button>}} />}
-          {matchingServices.map((service) => <UnstyledButton key={service} className="rail-row" p="sm" onClick={() => onInvestigateService(service)}>
-            <Text size="sm" fw={500} truncate>{service}</Text>
-          </UnstyledButton>)}
+          {matchingServices.map(service => <NavItem key={service} component="button" type="button" label={<Text span inherit display="block" truncate title={service}>{service}</Text>} onClick={() => onInvestigateService(service)} />)}
         </Stack>}
         {/* Direct paths to ad-hoc queries; they work without chat. */}
         <Stack gap={0}>
-          {pages.map(({ path, label, Icon }) => {
-            const active = activePath === path;
-            return <UnstyledButton key={path} component="a" href={path} className="rail-row" data-active={active || undefined} aria-current={active ? "page" : undefined} p="sm" onClick={(event) => {
-              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-              event.preventDefault();
-              onNavigate(path);
-            }}>
-              <Group gap="xs" wrap="nowrap"><Icon size={16} /><Text size="sm" fw={active ? 600 : 500}>{label}</Text></Group>
-            </UnstyledButton>;
-          })}
+          {pages.map(({ path, label, Icon }) => <NavItem key={path} href={path} label={label} leftSection={<Icon size={16} />} active={activePath === path} onClick={event => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            onNavigate(path);
+          }} />)}
         </Stack>
         <Stack gap={4}>
           <SectionLabel>Dashboards</SectionLabel>
@@ -203,22 +199,22 @@ export default function Rail({ collapsed = false, agentAvailable, activeThreadID
           {!dashboards.isLoading && !dashboards.isError && query && visibleDashboards.length === 0 && <DataState state="empty" variant="inline" empty={{title: "No matching dashboards", description: "Try a different dashboard name.", action: <Button variant="subtle" size="compact-xs" onClick={() => setSearch("")}>Clear search</Button>}} />}
           {visibleDashboards.map((dashboard) => {
             const active = (!activePath || activePath.startsWith("/dashboards")) && dashboard.id === activeDashboardID;
-            return <Stack key={dashboard.id} gap={0}><UnstyledButton component="a" href={`/dashboards/${encodeURIComponent(dashboard.id)}`} className="rail-row" data-active={active || undefined} aria-current={active ? "page" : undefined} p="sm" onClick={(event) => {
-              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-              event.preventDefault();
-              onSelectDashboard(dashboard.id);
-            }}>
-              <Group justify="space-between" gap="sm" wrap="nowrap">
-                <Group gap="xs" wrap="nowrap" style={{minWidth: 0, flex: 1}}><SquaresFour size={16} style={{flexShrink: 0}} /><Text size="sm" fw={active ? 600 : 500} truncate title={dashboard.name}>{dashboard.name}</Text></Group>
-                {dashboard.is_default && <Tooltip label="Default"><ThemeIcon size={16} variant="light" color="gray" role="img" aria-label="Default" style={{flexShrink: 0}}><Star size={12} weight="fill" aria-hidden="true" /></ThemeIcon></Tooltip>}
-              </Group>
-            </UnstyledButton>
-              {agentAvailable && dashboard.origin && <UnstyledButton component="a" href={`/chat/${encodeURIComponent(dashboard.origin.thread_id)}`} data-request-provenance px="sm" pb="xs" onClick={(event) => {
-                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                event.preventDefault(); onSelectThread(dashboard.origin!.thread_id);
-              }}>
-                <Text size="xs" c="dimmed" lineClamp={2} title={`Built from: ${dashboard.origin.request_excerpt}`}>Built from: {dashboard.origin.request_excerpt}</Text>
-              </UnstyledButton>}
+            return <Stack key={dashboard.id} gap={0}>
+              <NavItem href={`/dashboards/${encodeURIComponent(dashboard.id)}`} active={active} leftSection={<SquaresFour size={16} />}
+                label={<Text span inherit display="block" truncate title={dashboard.name}>{dashboard.name}</Text>}
+                rightSection={dashboard.is_default ? <Tooltip label="Default"><ThemeIcon size={16} variant="light" color="gray" role="img" aria-label="Default"><Star size={12} weight="fill" aria-hidden="true" /></ThemeIcon></Tooltip> : undefined}
+                onClick={event => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  onSelectDashboard(dashboard.id);
+                }} />
+              {agentAvailable && dashboard.origin && <NavItem href={`/chat/${encodeURIComponent(dashboard.origin.thread_id)}`} data-request-provenance py={4}
+                label={<Text span size="xs" c="dimmed" lineClamp={2} title={`Built from: ${dashboard.origin.request_excerpt}`}>Built from: {dashboard.origin.request_excerpt}</Text>}
+                onClick={event => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  onSelectThread(dashboard.origin!.thread_id);
+                }} />}
             </Stack>;
           })}
           <Button variant="subtle" color="gray" size="sm" px="sm" justify="flex-start" leftSection={<Plus size={16} />} onClick={onNewDashboard}>New dashboard</Button>
@@ -250,29 +246,24 @@ function SectionLabel({ children }: { children: string }) {
 }
 
 function ThreadRow({ thread, active, onSelect, onRename, onDelete }: { thread: ThreadSummary; active: boolean; onSelect: () => void; onRename: () => void; onDelete: () => void }) {
-  return <Box data-active={active || undefined} className="rail-row">
-    <Group gap={2} wrap="nowrap">
-      {/* Two lines rather than one: a fixed-width time beside the title left it
-          about a hundred pixels of a 219px row, and the cut point moved with
-          the length of the time. On its own line the title gets the row. */}
-      <UnstyledButton onClick={onSelect} aria-current={active ? "page" : undefined} p="sm" flex={1} style={{ minWidth: 0 }}>
-        <Stack gap={0} pl={24} style={{position: "relative"}}>
-          <ChatCircle size={16} style={{position: "absolute", left: 0, top: 2}} />
-          <Text size="sm" fw={active ? 600 : 500} truncate title={thread.title}>{thread.title}</Text>
-          <Text c="dimmed" size="xs" ff="monospace">{threadTime(thread.updated_at)}</Text>
-        </Stack>
-      </UnstyledButton>
-      <Menu position="bottom-end" withinPortal>
-        <Menu.Target>
-          <ActionIcon className="rail-row-actions" variant="subtle" color="gray" size="sm" mr={4} aria-label={`Actions for ${thread.title}`}><DotsThree size={18} weight="bold" /></ActionIcon>
-        </Menu.Target>
-        <Menu.Dropdown>
-          <Menu.Item leftSection={<PencilSimple size={16} />} onClick={onRename}>Rename</Menu.Item>
-          <Menu.Item color="bad" leftSection={<Trash size={16} />} onClick={onDelete}>Delete</Menu.Item>
-        </Menu.Dropdown>
-      </Menu>
-    </Group>
-  </Box>;
+  const updatedAt = parseSQLiteTime(thread.updated_at);
+  const timestamp = updatedAt.valueOf();
+  return <Group gap={2} wrap="nowrap" className="rail-chat">
+    <NavItem component="button" type="button" flex={1} miw={0} active={active} onClick={onSelect}
+      leftSection={<ChatCircle size={16} />}
+      label={<Text span inherit display="block" truncate title={thread.title}>{thread.title}</Text>}
+      description={<Text component="time" dateTime={Number.isFinite(timestamp) ? updatedAt.toISOString() : undefined} inherit ff="monospace">{formatTimestamp(timestamp)}</Text>} />
+    {/* The action trigger is a sibling so both buttons get their own focus and activation. */}
+    <Menu position="bottom-end" withinPortal>
+      <Menu.Target>
+        <ActionIcon className="rail-chat-actions" variant="subtle" color="gray" size="sm" mr={4} aria-label={`Actions for ${thread.title}`}><DotsThree size={18} weight="bold" /></ActionIcon>
+      </Menu.Target>
+      <Menu.Dropdown>
+        <Menu.Item leftSection={<PencilSimple size={16} />} onClick={onRename}>Rename</Menu.Item>
+        <Menu.Item color="bad" leftSection={<Trash size={16} />} onClick={onDelete}>Delete</Menu.Item>
+      </Menu.Dropdown>
+    </Menu>
+  </Group>;
 }
 
 function parseSQLiteTime(value: string): Date {
@@ -301,8 +292,4 @@ function groupThreads(threads: ThreadSummary[]): Array<{ label: string; threads:
     groups.set(label, group);
   }
   return GROUP_ORDER.filter((label) => groups.has(label)).map((label) => ({ label, threads: groups.get(label)! }));
-}
-
-function threadTime(value: string): string {
-  return formatTimestamp(parseSQLiteTime(value).valueOf());
 }

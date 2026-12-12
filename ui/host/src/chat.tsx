@@ -1,14 +1,14 @@
 import { DataState, Notice, PageHeader, defaultContentWidths } from "@labstack/ui";
 import type { Message } from "@ag-ui/client";
 import { ActionIcon, Box, Button, Container, Group, Paper, Stack, Table, Text, Textarea, Title, Tooltip, Typography, UnstyledButton } from "@mantine/core";
-import { Check, Copy, PaperPlaneTilt, Stop, CaretDown, CaretRight, ArrowDown } from "@phosphor-icons/react";
+import { PaperPlaneTilt, Stop, CaretDown, CaretRight, ArrowDown } from "@phosphor-icons/react";
 import { lazy, Suspense, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { toolFailureLabel, usePitotApp, useDashboardReceipts } from "./app-context";
 import { useTurnAnchor } from "./chat-scroll";
 import { BrandMark } from "./brand";
-import { useCopy } from "./copy";
+import { CopyIconButton } from "./copy-icon-button";
 import { exactTimestamp, plural } from "../../format";
 import { mcpAppContent, type MCPAppContent } from "./mcp-app-content";
 import { fragmentTitle } from "../../panels/fragment";
@@ -273,18 +273,9 @@ function ChatMessage({ message, time, appView }: { message: Message; time?: numb
       : <Typography className="chat-markdown"><Markdown remarkPlugins={[remarkGfm, answerStructure]} components={markdownComponents}>{content}</Markdown></Typography>}
     {(stamp || !user) && <Group className="chat-message-meta" gap={6} justify={user ? "flex-end" : "flex-start"} mt={4} h={24}>
       {stamp && time && <Text c="dimmed" size="xs" title={exactTimestamp(time)}>{stamp}</Text>}
-      {!user && <CopyButton text={content} label="Copy message" />}
+      {!user && <CopyIconButton value={content} label="Copy message" />}
     </Group>}
   </Box>;
-}
-
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const { state, copy } = useCopy();
-  return <Tooltip label={state === "failed" ? "Could not copy" : state === "copied" ? "Copied" : label}>
-    <ActionIcon variant="subtle" color="gray" size="sm" aria-label={label} data-state={state === "idle" ? undefined : state} onClick={() => copy(text)}>
-      {state === "copied" ? <Check size={16} weight="bold" /> : <Copy size={16} />}
-    </ActionIcon>
-  </Tooltip>;
 }
 
 type MarkdownNode = { type: string; depth?: number; value?: string; align?: ("left" | "right" | "center" | null)[]; children?: MarkdownNode[] };
@@ -329,7 +320,7 @@ const markdownComponents: Components = {
 function CodeBlock({ children }: { children: ReactNode }) {
   const text = codeText(children);
   return <Box className="chat-code" pos="relative">
-    <Box className="chat-code-actions" pos="absolute" top={6} right={6}><CopyButton text={text} label="Copy code" /></Box>
+    <Box className="chat-code-actions" pos="absolute" top={6} right={6}><CopyIconButton value={text} label="Copy code" /></Box>
     <pre>{children}</pre>
   </Box>;
 }

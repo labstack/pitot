@@ -1,3 +1,4 @@
+import { screen } from "@testing-library/dom";
 import { formatTimestamp } from "../../panels/units";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -144,10 +145,12 @@ describe("connect telemetry", () => {
   it("lets the operator use a different collector route without server configuration", async () => {
     fetchMock.mockImplementation(async () => json({ ...connection, suggested_endpoint: "https://pitot.example.com" }));
     const root = await mount();
-    await vi.waitFor(() => expect(document.querySelector<HTMLInputElement>('input[aria-label="Endpoint"]')?.value).toBe("https://pitot.example.com"));
-    const endpoint = document.querySelector<HTMLInputElement>('input[aria-label="Endpoint"]');
-    if (!endpoint) throw new Error("endpoint input not found");
+    const displayed = await screen.findByRole<HTMLInputElement>("textbox", { name: "Endpoint" });
+    expect(displayed.value).toBe("https://pitot.example.com");
+    expect(displayed.readOnly).toBe(true);
+    const endpoint = await screen.findByRole<HTMLInputElement>("textbox", { name: "Endpoint override" });
     await act(async () => setValue(endpoint, "https://pitot.internal.example.com"));
+    expect(displayed.value).toBe("https://pitot.internal.example.com");
     expect(document.body.textContent).toContain('endpoint: "https://pitot.internal.example.com:443"');
     expect(document.body.textContent).not.toContain('endpoint: "https://pitot.example.com:443"');
     await act(async () => root.unmount());
@@ -156,9 +159,7 @@ describe("connect telemetry", () => {
   it("keeps generated configuration valid while the endpoint field is empty", async () => {
     fetchMock.mockImplementation(async () => json({ ...connection, suggested_endpoint: "https://pitot.example.com" }));
     const root = await mount();
-    await vi.waitFor(() => expect(document.querySelector<HTMLInputElement>('input[aria-label="Endpoint"]')).not.toBeNull());
-    const endpoint = document.querySelector<HTMLInputElement>('input[aria-label="Endpoint"]');
-    if (!endpoint) throw new Error("endpoint input not found");
+    const endpoint = await screen.findByRole<HTMLInputElement>("textbox", { name: "Endpoint override" });
     await act(async () => setValue(endpoint, "   "));
     expect(endpoint.value).toBe("   ");
     expect(document.body.textContent).toContain('endpoint: "https://pitot.example.com:443"');
@@ -224,8 +225,8 @@ describe("connect telemetry", () => {
     expect(copied).toMatch(/^exporters:/);
     expect(copied).not.toContain(value);
     expect(copied).not.toContain("INGEST_TOKEN=");
-    const copyToken = document.querySelector<HTMLButtonElement>('button[aria-label="Copy token"]');
-    await act(async () => copyToken?.click());
+    const copyToken = screen.getByRole("button", { name: "Copy token" });
+    await act(async () => copyToken.click());
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
     expect((writeText.mock.calls[1] as unknown[])[0]).toBe(value);
     await act(async () => root.unmount());
