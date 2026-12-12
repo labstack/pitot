@@ -7,7 +7,7 @@ import { hiddenSeriesNote, isOtherSeries, visibleSeries, wrappingLegend } from "
 import { statusFor } from "./thresholds";
 import type { Frame, Panel, PanelResult, Status } from "./types";
 import { formatTimeAxis } from "../format";
-import { formatAxis, formatValue, valueAxis, valueAxisTicks } from "./units";
+import { formatAxis, formatHeadlineParts, formatValue, valueAxis, valueAxisTicks } from "./units";
 import { lineStyle, markStyle, statusInk } from "./style";
 
 export type ChartTheme = { dark: boolean; text: string; muted: string; grid: string; surface: string; border: string; status: { ok: string; warn: string; bad: string }; font: string; axisFont: string };
@@ -274,11 +274,16 @@ export function gaugeOption(panel: Panel, value: number | null, theme: ChartThem
   const min = panel.min ?? 0;
   const max = panel.max ?? 100;
   const bands = gaugeBands(panel, min, max, theme);
-  const text = formatValue(unit, value);
+  const parts = formatHeadlineParts(unit, value);
+  const valueSize = 28, unitSize = valueSize * 0.6;
+  const text = parts.map((part, i) => i % 2 ? `{unit|${part}}` : part).join("");
   const status = statusFor(value, panel.thresholds, panel.better);
   const cue = status === "bad" ? "◆ Unhealthy" : status === "warn" ? "■ Degraded" : status === "ok" ? "● Healthy" : value === null ? "○ Unknown" : undefined;
   const mute = (hex: string) => `${hex}${theme.dark ? "99" : "66"}`;
-  const valueWidth = size.measureText?.(text,`600 28px ${theme.font}`) ?? text.length * 28 * .6;
+  const valueWidth = parts.reduce((width, part, i) => {
+    const fontSize = i % 2 ? unitSize : valueSize;
+    return width + (size.measureText?.(part, `600 ${fontSize}px ${theme.font}`) ?? part.length * fontSize * .6);
+  }, 0);
   const cueWidth = size.measureText?.(cue ?? "",`12px ${theme.font}`) ?? (cue?.length ?? 0) * 12 * .6;
   const stacked = size.width < valueWidth + cueWidth + 16;
   const compact = stacked && size.height < 78;
@@ -288,14 +293,14 @@ export function gaugeOption(panel: Panel, value: number | null, theme: ChartThem
   return {
     animation: false, textStyle: { fontFamily: theme.font, color: theme.text }, series: [],
     graphic: [
-      { id: "gauge-value", type: "text", left: 4, top, style: { text, fill: theme.text, fontSize: 28, fontWeight: 600, fontFamily: theme.font } },
+      { id: "gauge-value", type: "text", left: 4, top, style: { text, fill: theme.text, fontSize: valueSize, fontWeight: 600, fontFamily: theme.font, rich: { unit: { fontSize: unitSize, verticalAlign: "bottom" } } } },
       ...(cue ? [{ type: "text", right: 4, top: compact ? 30 : top + (stacked ? 30 : 10), style: { text: cue, fill: status ? statusInk(status, theme.dark) : theme.muted, fontSize: 12, fontFamily: theme.font } }] : []),
       { id: "gauge-track", type: "rect", shape: { x: 4, y: trackY, width: trackWidth, height: 10, r: 5 }, style: { fill: theme.grid } },
       ...bands.map(([end, color],i) => { const x = start; start = end; return { type: "rect", shape: { x: 4 + x * trackWidth, y: trackY, width: (end - x) * trackWidth, height: 10, r: [i===0?5:0,i===bands.length-1?5:0,i===bands.length-1?5:0,i===0?5:0] }, style: { fill: mute(color) } }; }),
       { id: "gauge-fill", type: "rect", shape: { x: 4, y: trackY, width: fraction * trackWidth, height: 10, r: 5 }, style: { fill: status ? theme.status[status] : seriesSlot(0, theme.dark) } },
       { id: "gauge-marker", type: "rect", shape: { x: 3 + fraction * trackWidth, y: trackY - 2, width: 2, height: 14, r: 1 }, style: { fill: theme.text } },
-      { type: "text", left: 4, top: trackY + 12, style: { text: formatValue(unit, min), fill: theme.muted, fontSize: 11, fontFamily: theme.font } },
-      { type: "text", right: 4, top: trackY + 12, style: { text: formatValue(unit, max), fill: theme.muted, fontSize: 11, fontFamily: theme.font } },
+      { type: "text", left: 4, top: trackY + 12, style: { text: formatValue(unit, min), fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
+      { type: "text", right: 4, top: trackY + 12, style: { text: formatValue(unit, max), fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
     ],
   };
 

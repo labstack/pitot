@@ -56,8 +56,6 @@ const dayFormat = new Intl.DateTimeFormat(undefined, day);
 const dayWithYear = new Intl.DateTimeFormat(undefined, { ...day, year: "numeric" });
 const clockFormat = new Intl.DateTimeFormat(undefined, clock);
 const clockWithSeconds = new Intl.DateTimeFormat(undefined, { ...clock, second: "2-digit" });
-const shortDateTime = new Intl.DateTimeFormat(undefined, { ...day, ...clock, second: "2-digit" });
-const shortDateTimeWithYear = new Intl.DateTimeFormat(undefined, { ...day, ...clock, second: "2-digit", year: "numeric" });
 const utcDateTime = new Intl.DateTimeFormat(undefined, {
   ...day, ...clock, year: "numeric", second: "2-digit", fractionalSecondDigits: 3,
   timeZone: "UTC", timeZoneName: "short",
@@ -68,17 +66,15 @@ export const relativeTime = new Intl.RelativeTimeFormat(undefined, { numeric: "a
 export function formatTimestamp(value: DateValue): string {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return "—";
-  const formatter = date.getFullYear() === new Date().getFullYear() ? shortDateTime : shortDateTimeWithYear;
-  const parts = formatter.formatToParts(date);
-  const dateParts = parts.filter(p => ["month", "day", "year"].includes(p.type)).map(p => p.value);
-  const timeParts = parts.filter(p => ["hour", "minute", "second"].includes(p.type)).map(p => p.value);
-  return `${dateParts.join(" ")} ${timeParts.join(":")}`;
+  const dateFormat = date.getFullYear() === new Date().getFullYear() ? dayFormat : dayWithYear;
+  return `${dateFormat.format(date)} ${clockWithSeconds.format(date)}`;
 }
 
-export function formatTimestampRange(from: DateValue, to: DateValue): string {
+export function formatTimestampRange(from: DateValue, to: DateValue, precision: "minute" | "second" = "minute"): string {
   const start = new Date(from), end = new Date(to);
   if (Number.isFinite(start.getTime()) && Number.isFinite(end.getTime()) && start.toDateString() === end.toDateString()) {
-    const formatter = clockFormat.format(start) === clockFormat.format(end) ? clockWithSeconds : clockFormat;
+    const showSeconds = precision === "second" || clockFormat.format(start) === clockFormat.format(end);
+    const formatter = showSeconds ? clockWithSeconds : clockFormat;
     const today = new Date();
     const time = `${formatter.format(start)}–${formatter.format(end)}`;
     if (start.toDateString() === today.toDateString()) return time;

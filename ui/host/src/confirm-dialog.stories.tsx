@@ -10,7 +10,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 export const Danger: Story = { play: async ({ userEvent, args }) => {
   const dialog = within(await within(document.body).findByRole("dialog", { name: "Delete chat?" }));
-  await expect(dialog.getByText("Checkout latency")).toBeVisible();
+  await expect(dialog.getByText("Permanently delete Checkout latency and its saved messages.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Cancel" })).toHaveFocus();
   await userEvent.click(dialog.getByRole("button", { name: "Delete chat" }));
   await expect(args.onConfirm).toHaveBeenCalledOnce();

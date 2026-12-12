@@ -52,7 +52,7 @@ export function RowPanel(props: AnalysisProps) {
       const text = String(value);
       return <Group gap={2} wrap="nowrap" className="dashboard-dimension-nowrap">
         <Text fz="xs" style={{ ...serviceStyle, minWidth: 0 }} title={text}>{text}</Text>
-        <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Exclude ${name} ${text}`} title={`Exclude ${name} ${text}`} style={{ flex: "none" }} onClick={event => { event.stopPropagation(); exclude(name, text); }}><MinusCircle size={iconSize.action} /></ActionIcon>
+        <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Exclude ${name} ${text}`} title={`Exclude ${name} ${text}`} style={{ flex: "none" }} onClick={event => { event.stopPropagation(); exclude(name, text); }}><MinusCircle size={iconSize.inline} /></ActionIcon>
       </Group>;
     }
     if (name === "service" && value) return props.onSelect

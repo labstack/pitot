@@ -162,7 +162,7 @@ export function analysisOption(panel: Panel, result: PanelResult, theme: ChartTh
     const counts = occupied.map(bucket => Number(bucket.value[2])).sort((a,b)=>a-b);
     // Nearest-rank p99 uses only finite, non-empty cells; outliers saturate.
     const cap = counts[Math.max(0, Math.ceil(counts.length * .99) - 1)] ?? 1, ramp = heatRamp(theme);
-    const data = heat ? occupied.map(bucket => ({ ...bucket, value: [...bucket.value, heatStep(Number(bucket.value[2]), cap)] })) : mergeStateRuns(buckets).map(run => ({ ...run, tooltip: { formatter: () => `${escapeHTML(names[Number(run.value[1])])} · ${["Unknown", "Healthy", "Degraded", "Unhealthy"][Number(run.value[4])]}\n${formatTimestampRange(Number(run.value[0]), Number(run.value[3]))}` } }));
+    const data = heat ? occupied.map(bucket => ({ ...bucket, value: [...bucket.value, heatStep(Number(bucket.value[2]), cap)] })) : mergeStateRuns(buckets).map(run => ({ ...run, tooltip: { formatter: () => `${escapeHTML(names[Number(run.value[1])])} · ${["Unknown", "Healthy", "Degraded", "Unhealthy"][Number(run.value[4])]}\n${formatTimestampRange(Number(run.value[0]), Number(run.value[3]), "second")}` } }));
     const capLabel = heatCountLabel(counts.length ? cap : 0);
     return {
       ...base,
@@ -172,7 +172,7 @@ export function analysisOption(panel: Panel, result: PanelResult, theme: ChartTh
         return points.map(point => {
           const v = Array.isArray(point.value) ? point.value : [];
           return tooltipLines([`${point.seriesName ?? ""} · ${point.name ?? ""}`, heat ? labels.get(names[Number(v[1])]) ?? "" : names[Number(v[1])] ?? "",
-            formatTimestampRange(Number(v[0]), Number(v[3])), `${displayLabel(measures[0] ?? measure, panel)}: ${formatValue(heat ? "count" : panel.unit ?? measures[0]?.unit, typeof v[2] === "number" ? v[2] : null)}`]);
+            formatTimestampRange(Number(v[0]), Number(v[3]), "second"), `${displayLabel(measures[0] ?? measure, panel)}: ${formatValue(heat ? "count" : panel.unit ?? measures[0]?.unit, typeof v[2] === "number" ? v[2] : null)}`]);
         }).join("<br/>");
       } },
       axisPointer: { link: [{ xAxisIndex: "all" }] },
@@ -180,7 +180,7 @@ export function analysisOption(panel: Panel, result: PanelResult, theme: ChartTh
       yAxis: { type: "category", data: heat ? names.map(name => labels.get(name)) : names, axisLine: { show: false }, axisTick: { show: false }, splitLine:{show:false}, axisLabel: { fontFamily: theme.axisFont, fontSize: 11, color: theme.muted, width: 140, overflow: "truncate", ...(heat ? { interval: (size.height-60)/Math.max(1,names.length)<12 ? 1 : 0, hideOverlap: true } : { interval: 0 }) } },
       visualMap: heat ? {
         type: "continuous", show: true, orient: "horizontal", right: 16, bottom: 0, padding: 0,
-        itemWidth: 8, itemHeight: 96, text: [capLabel, counts.length ? "1" : "0"], textGap: 10, textStyle: { color: theme.muted,fontFamily:theme.font,fontSize:12 },
+        itemWidth: 8, itemHeight: 96, text: [capLabel, counts.length ? "1" : "0"], textGap: 10, textStyle: { color: theme.muted,fontFamily:theme.axisFont,fontSize:12 },
         min: 0, max: 6, dimension: 5, inRange: { color: ramp },
       } : undefined,
       graphic: heat ? [{type:"text", left:8, bottom:2, style:{text:"Requests / bucket · log scale", fill:theme.muted, fontSize:11, fontFamily:theme.font}}] : hiddenRows.length ? [{type:"text",right:0,bottom:0,style:{text:`+${hiddenRows.length} rows`,fill:theme.muted,fontSize:12,fontFamily:theme.font},tooltip:{formatter:()=>hiddenRows.map(escapeHTML).join("<br/>")}}] : [],

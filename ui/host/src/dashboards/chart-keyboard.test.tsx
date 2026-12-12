@@ -1,4 +1,4 @@
-import { exactTimestamp, formatTimestampRange } from "../../../format";
+import { exactTimestamp } from "../../../format";
 import { MantineProvider } from '@mantine/core';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -67,7 +67,7 @@ it.each([false,true])('uses real focus and ECharts highlight; Enter and mouse di
     await press(point,'Home');
     const live=el.querySelector('[aria-live]')!;
     expect(live.textContent).toContain('checkout · previous');
-    expect(live.textContent).toContain(formatTimestampRange(2000, 3000));
+    expect(live.textContent).toContain(`${exactTimestamp(2000)} – ${exactTimestamp(3000)}`);
     expect(live.textContent).toContain('25 ms');
     await press(point,'Enter');
     expect(selected).toHaveBeenCalledOnce();expect(variable).not.toHaveBeenCalled();
@@ -293,6 +293,6 @@ it('omits fragment shortcut help and ignores all character keys while chart navi
     for(const key of ['r','e','h','f','?']){await press(plot,key);}
     expect(display).not.toHaveBeenCalled();expect(query).not.toHaveBeenCalled();expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(el.querySelector('[aria-label="Keyboard shortcuts (?)"]')).toBeNull();expect(el.textContent).not.toContain('Single-key shortcuts');
-    await press(plot,'ArrowRight');expect(plot.querySelector('[aria-live]')?.textContent).toContain(formatTimestampRange(3000, 4000));
+    await press(plot,'ArrowRight');expect(plot.querySelector('[aria-live]')?.textContent).toContain(`${exactTimestamp(3000)} – ${exactTimestamp(4000)}`);
   }finally{await act(async()=>root.unmount());el.remove();client.clear();}
 });

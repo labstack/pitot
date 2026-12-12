@@ -62,6 +62,7 @@ function FlameGraph({ spans, dark, onSpan, traceMs }: { spans: TraceSpan[]; dark
     return () => observer.disconnect();
   }, []);
   const ticks = tickPositions(width, model.total);
+  const { grid, surface } = chartTheme(dark);
   return <Stack px={{ base: "md", sm: "lg" }} pb="md" gap="xs">
     <Group justify="space-between"><Group gap="md" data-flame-legend>{named.map((service, index) => <Group gap={5} key={service}><Box w={8} h={8} bg={seriesSlot(index, dark)} style={{ borderRadius: "50%" }} /><Text c="dimmed" size="xs">{service}</Text></Group>)}
       {others.length === 1 && <Group gap={5}><Box w={8} h={8} bg={chartTheme(dark).muted} style={{ borderRadius: "50%" }} /><Text c="dimmed" size="xs">{others[0]}</Text></Group>}
@@ -69,9 +70,9 @@ function FlameGraph({ spans, dark, onSpan, traceMs }: { spans: TraceSpan[]; dark
     </Group>{/* A truncated trace draws only its loaded spans; the badge says how much of the trace that is. */}
     <Badge variant="light" tt="none" data-flame-duration>{traceMs !== undefined && model.total < traceMs ? `${duration(model.total)} of ${duration(traceMs)} shown` : duration(model.total)}</Badge></Group>
     <Paper withBorder radius="md" p="sm" data-flame-graph>
-      <Box ref={axis} pos="relative" h={22} mb={4}>{ticks.map((position) => <Text key={position} pos="absolute" left={`${position}%`} c="dimmed" size="xs" style={{ whiteSpace: "nowrap", transform: position === 100 ? "translateX(-100%)" : position ? "translateX(-50%)" : undefined }}>{duration(model.total * position / 100)}</Text>)}</Box>
-      <Box pos="relative" h={Math.max(150, model.laneCount * 36 + 12)} bg="var(--mantine-color-default-hover)" style={{ overflow: "hidden", borderRadius: "var(--mantine-radius-md)" }}>
-        {ticks.map((position) => <Box key={position} pos="absolute" left={`${position}%`} top={0} bottom={0} style={{ borderLeft: "1px solid var(--labstack-border-soft)" }} />)}
+      <Box ref={axis} pos="relative" h={22} mb={4}>{ticks.map((position) => <Text key={position} pos="absolute" left={`${position}%`} c="dimmed" size="xs" ff="monospace" style={{ whiteSpace: "nowrap", transform: position === 100 ? "translateX(-100%)" : position ? "translateX(-50%)" : undefined }}>{duration(model.total * position / 100)}</Text>)}</Box>
+      <Box pos="relative" h={Math.max(150, model.laneCount * 36 + 12)} bg={surface} style={{ overflow: "hidden", borderRadius: "var(--mantine-radius-md)" }}>
+        {ticks.map((position) => <Box key={position} pos="absolute" left={`${position}%`} top={0} bottom={0} style={{ borderLeft: `1px solid ${grid}` }} />)}
         {model.frames.map(({ span, lane, left, width }) => {
           const failed = span.status === "STATUS_CODE_ERROR";
           const compact = width < 7;

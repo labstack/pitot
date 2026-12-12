@@ -13,6 +13,7 @@ const heat: PanelResult = { id: "h", status: "ok", elapsed_ms: 1, interval: "1m"
   columns: [{name:"time",type:"time",role:"time"},{name:"bucket_lower",type:"number",role:"dimension",unit:"ms"},{name:"bucket_upper",type:"number",role:"dimension",unit:"ms"},{name:"count",type:"number",role:"measure",unit:"count"}],
   values: [[0,0,0],[0,25,3200],[25,50,null],[1,10,100]], rows: 3,
 } };
+const bucketNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
 it.each([false,true])("discrete full-height heat cells and single-hue inline ramp, dark=%s", dark => {
   const theme = chartThemeFor(dark);
@@ -24,14 +25,14 @@ it.each([false,true])("discrete full-height heat cells and single-hue inline ram
   expect(option.visualMap.inRange.color.at(-1)).toBe(dark ? "#7dd3fc" : "#0d4a6d");
   expect(option.visualMap.itemWidth).toBe(8);
   expect(option.grid.bottom).toBeLessThanOrEqual(32);
-  expect(option.yAxis.data).toEqual(["<25 ms","25–50 ms","≥3.2 s"]);
+  expect(option.yAxis.data).toEqual(["<25 ms","25–50 ms",`≥${bucketNumber.format(3.2)} s`]);
 });
 
 it("duration buckets retain decimal seconds and open bounds", () => {
   expect(formatBucket(null,25,"ms")).toBe("<25 ms");
-  expect(formatBucket(800,1600,"ms")).toBe("800–1,600 ms");
-  expect(formatBucket(1600,3200,"ms")).toBe("1.6–3.2 s");
-  expect(formatBucket(3200,null,"ms")).toBe("≥3.2 s");
+  expect(formatBucket(800,1600,"ms")).toBe(`800–${bucketNumber.format(1600)} ms`);
+  expect(formatBucket(1600,3200,"ms")).toBe(`${bucketNumber.format(1.6)}–${bucketNumber.format(3.2)} s`);
+  expect(formatBucket(3200,null,"ms")).toBe(`≥${bucketNumber.format(3.2)} s`);
 });
 
 const path = "/oteldemo.CartService/some/long/path/to/EmptyCart";
@@ -70,7 +71,11 @@ it.each([false,true])("every axis is muted mono 11–12, gauges respect the micr
   if(axis.splitLine?.show!==false) expect(axis.splitLine.lineStyle.color).toBe(theme.grid);
  }
  const option=gaugeOption({id:"g",title:"Gauge",viz:"gauge",min:0,max:100,thresholds:[{value:50,status:"bad"}]},99,theme,"percent",{width:100,height:60}) as any;
- expect(option.graphic.find((item:any)=>item.id==="gauge-value").style.fontSize).toBeGreaterThanOrEqual(24);
+ const headline=option.graphic.find((item:any)=>item.id==="gauge-value").style;
+ expect(headline).toMatchObject({ fontFamily:theme.font, text:"99.0{unit|%}", rich:{ unit:{ fontSize:headline.fontSize * .6 } } });
+ expect(headline.fontSize).toBeGreaterThanOrEqual(24);
+ for(const tick of option.graphic.slice(-2)) expect(tick.style.fontFamily).toBe(theme.axisFont);
+ expect(options[2].visualMap.textStyle.fontFamily).toBe(theme.axisFont);
  for(const item of option.graphic.filter((g:any)=>g.type==="text")) expect(item.style.fontSize).toBeGreaterThanOrEqual(typeScale.micro);
 });
 

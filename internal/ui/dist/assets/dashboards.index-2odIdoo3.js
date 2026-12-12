@@ -1,1 +1,0 @@
-import{Fr as e,_ as t,bn as n,i as r,m as i}from"./index-C5T9-kbW.js";import{t as a}from"./page-BTjmNG-G.js";var o=e();function s(){let e=i(r.useSearch()),s=n();return(0,o.jsx)(a,{search:e,onSearch:()=>void 0,onOpen:(n,r)=>void s({to:`/dashboards/$dashboardId`,params:{dashboardId:n},search:t(e),replace:r})})}export{s as component};

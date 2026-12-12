@@ -72,7 +72,7 @@ it("retains point and range identities through a refresh and resize between pres
   await act(async()=>resize([],{} as ResizeObserver));
   const shifted={...option,series:[{...option.series[0],data:[[0,0],...option.series[0].data]}]};
   await view.draw(shifted,{from:500,to:6000});
-  expect(view.surface().querySelector('[aria-live]')?.textContent).toContain(formatTimestampRange(2000, 3000));
+  expect(view.surface().querySelector('[aria-live]')?.textContent).toContain(`${exactTimestamp(2000)} – ${exactTimestamp(3000)}`);
   await key(plot,"ArrowRight",{shiftKey:true});
   expect(view.surface().querySelector<HTMLElement>('[data-chart-range-label]')?.title).toBe(exactTimestamp(1000) + " – " + exactTimestamp(4000));
 });
@@ -168,7 +168,7 @@ it("replaces the subtitle interaction hint without covering the legend and uses 
   expect(document.getElementById(plot.getAttribute('aria-describedby')!)?.textContent).toBe('←→ points · ↑↓ series · Enter drill · Shift+←→ range');
   expect(plot.querySelector('[data-chart-hint]')).toBeNull();expect(plot.querySelector('[data-chart-readout]')).toBeNull();
   await key(plot,'ArrowRight');expect(chart.dispatchAction).toHaveBeenCalledWith({type:'showTip',seriesIndex:0,dataIndex:1});
-  expect(plot.querySelector('[aria-live]')?.textContent).toContain(formatTimestampRange(2000, 3000));
+  expect(plot.querySelector('[aria-live]')?.textContent).toContain(`${exactTimestamp(2000)} – ${exactTimestamp(3000)}`);
   await act(async()=>plot.blur());expect(subtitle.textContent).toContain('click for exemplar traces');expect(el.querySelector('[data-chart-hint]')).toBeNull();
 });
 it("reserves the measured range bar height below axis labels only while pending, including wrapping and resize",async()=>{
@@ -235,7 +235,7 @@ it("keeps the selected identity and range across a temporarily missing bucket",a
 it("announces only navigation keys and stays silent on focus, refresh and recompute",async()=>{
   const view=await mount();const live=()=>view.el.querySelector('[aria-live]')!.textContent;
   const plot=await view.focus();expect(live()).toBe("");
-  await key(plot,"End");const spoken=live();expect(spoken).toContain(formatTimestampRange(4000, 5000));
+  await key(plot,"End");const spoken=live();expect(spoken).toContain(`${exactTimestamp(4000)} – ${exactTimestamp(5000)}`);
   await view.draw({...option,series:[{...option.series[0],data:[[1000,11],[2000,22],[3000,33],[4000,44]]}]},{from:0,to:6000});
   expect(live()).toBe(spoken);
   await key(plot,"ArrowLeft");expect(live()).toContain("33");expect(live()).not.toBe(spoken);

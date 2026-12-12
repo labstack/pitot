@@ -1,1 +1,0 @@
-import{t as e}from"./settings-CZHro0ue.js";var t=e;export{t as component};

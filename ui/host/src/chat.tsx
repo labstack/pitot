@@ -17,9 +17,9 @@ import { fragmentTitle } from "../../panels/fragment";
 import { interruptedResult } from "./dashboard-receipt";
 import { jsonObject, mutationNames, object } from "./dashboard-tool-result";
 import { DashboardReceiptView } from "./dashboard-receipt-view";
+import { isNumericMarkdownCell } from "./markdown-cell";
 
 const MCPAppFrame = lazy(() => import("./mcp-app-frame"));
-const numericCell = /^[-+−]?\d[\d,.]*(?:%|\s?(?:ms|s|K|M))?$/;
 
 const isPreset = (content: MCPAppContent) => content.tool_result.view.kind === "preset";
 type AppView = { content: MCPAppContent; expanded: boolean };
@@ -289,7 +289,7 @@ function answerStructure() {
         const text = (cell: MarkdownNode): string => cell.value ?? cell.children?.map(text).join("") ?? "";
         const rows = node.children.slice(1);
         node.align = (node.children[0]?.children ?? []).map((_, index) =>
-          rows.length && rows.every(row => numericCell.test(text(row.children?.[index] ?? {type: "text"}).trim())) ? "right" : node.align?.[index] ?? null);
+          rows.length && rows.every(row => isNumericMarkdownCell(text(row.children?.[index] ?? {type: "text"}))) ? "right" : node.align?.[index] ?? null);
       }
       if (node.type === "heading" && node.depth !== undefined) {
         const depth = node.depth;
@@ -312,7 +312,10 @@ const markdownComponents: Components = {
   tbody: ({ children }) => <Table.Tbody>{children}</Table.Tbody>,
   tr: ({ children }) => <Table.Tr>{children}</Table.Tr>,
   th: ({ children, style }) => <Table.Th style={style}>{children}</Table.Th>,
-  td: ({ children, style }) => <Table.Td style={style} ta={typeof children === "string" && numericCell.test(children.trim()) ? "right" : undefined} ff={typeof children === "string" && numericCell.test(children.trim()) ? "monospace" : undefined}>{children}</Table.Td>,
+  td: ({ children, style }) => {
+    const numeric = isNumericMarkdownCell(children);
+    return <Table.Td style={style} ta={numeric ? "right" : undefined} ff={numeric ? "monospace" : undefined}>{children}</Table.Td>;
+  },
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
 };

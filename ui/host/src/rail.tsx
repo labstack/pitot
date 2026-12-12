@@ -155,7 +155,7 @@ export default function Rail({ collapsed = false, agentAvailable, activeThreadID
         {dashboards.isError && <Menu.Item onClick={() => void dashboards.refetch()}>Dashboards could not be loaded. Retry</Menu.Item>}
         {(dashboards.data ?? []).map(dashboard => <Menu.Item key={dashboard.id} aria-current={dashboard.id === activeDashboardID ? "page" : undefined} fw={dashboard.id === activeDashboardID ? 600 : undefined} onClick={() => onSelectDashboard(dashboard.id)}><Text size="sm" truncate>{dashboard.name}</Text></Menu.Item>)}
         {dashboards.data?.length ? <Menu.Divider /> : null}
-        <Menu.Item leftSection={<Plus size={iconSize.navigation} />} onClick={onNewDashboard}>New dashboard</Menu.Item>
+        <Menu.Item leftSection={<Plus size={iconSize.inline} />} onClick={onNewDashboard}>New dashboard</Menu.Item>
       </Menu.Dropdown>
     </Menu>
   </Stack>;
