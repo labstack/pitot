@@ -71,6 +71,23 @@ describe("AuthGate OAuth return", () => {
     }
   });
 
+  it.each(["local", "oidc"])("reports account access when a sign-in link is rejected in %s mode", async authMode => {
+    window.happyDOM.setURL("https://pitot.example.com/?login_token=account-link");
+    fetchMock.mockImplementation(async input => {
+      if (String(input) === "/api/auth/status") return json({ setup_required: false, auth_mode: authMode, smtp_configured: false });
+      if (String(input) === "/api/auth/link/verify") return json({ message: "user not found or suspended" }, 401);
+      return authResponse(input, { message: "not authenticated" }, 401);
+    });
+    const { root, ui } = await mountSignIn();
+    try {
+      const alert = await ui.findByRole("alert");
+      expect(alert.textContent).toContain("This account cannot sign in. Contact your administrator.");
+      expect(alert.textContent).not.toContain("expired or is invalid");
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
   it.each([
     [503, "email delivery unavailable", "Email delivery is unavailable. Contact your Pitot administrator."],
     [400, "invalid email address", "Check the email address and try again."],

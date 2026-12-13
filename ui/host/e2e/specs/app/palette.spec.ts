@@ -64,7 +64,7 @@ test("keeps palette search steady and opens services, trace IDs and unsent draft
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.evaluate(id => navigator.clipboard.writeText(id), traceId);
   await search.press(process.platform === "darwin" ? "Meta+v" : "Control+v");
-  await expect(palette.locator("[data-action]").first()).toHaveText(`Open trace ${traceId}`);
+  await expect(palette.getByRole("option").first()).toHaveText(`Open trace ${traceId}`);
   await search.press("Enter");
   await expect(page).toHaveURL(new RegExp(traceId));
   await expect(page.getByRole("dialog", { name: "Trace" })).toBeVisible();
@@ -93,4 +93,41 @@ test("returns editor focus to the visible search trigger after resizing to a pho
   await editor.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(editor).toBeHidden();
   await expect(page.getByRole("button", { name: "Search", exact: true })).toBeFocused();
+});
+
+test("keeps the selected service when a dashboard match arrives above it", async ({ page }) => {
+  let loadDashboards!: () => void;
+  const dashboardsReady = new Promise<void>(resolve => { loadDashboards = resolve; });
+  await page.route("**/api/dashboards", async route => {
+    await dashboardsReady;
+    await route.fulfill({ json: { dashboards: [{ id: "server-overview", name: "Server overview" }] } });
+  });
+  await page.route("**/api/telemetry/schema?*", async route => {
+    const namespace = new URL(route.request().url()).searchParams.get("namespace");
+    await route.fulfill({ json: namespace ? { services: [{ value: "server" }] } : {
+      signals: { traces: { columns: [{ name: "namespace", values: [{ value: "monk" }, { value: "orbit" }] }] } },
+    } });
+  });
+  try {
+    await page.goto("/explore");
+    await page.getByRole("button", { name: /Search or jump to/ }).click();
+    const palette = page.getByRole("dialog", { name: "Search or jump to" });
+    const search = palette.getByRole("combobox");
+    await search.fill("server");
+    await expect(palette.getByRole("option", { name: "monk/server", selected: true })).toBeVisible();
+    const orbit = palette.getByRole("option", { name: "orbit/server", selected: true });
+    await search.press("ArrowDown");
+    await expect(orbit).toBeVisible();
+    const selectedId = await orbit.getAttribute("id");
+
+    loadDashboards();
+    await expect(palette.getByRole("option", { name: "Server overview" })).toBeVisible();
+    await expect(orbit).toBeVisible({ timeout: 3000 });
+    await expect(search).toHaveAttribute("aria-activedescendant", selectedId!);
+    await search.press("Enter");
+    await expect(page).toHaveURL(/\/traces\?/);
+    expect(decodeURIComponent(page.url())).toMatch(/namespace.*orbit/);
+  } finally {
+    loadDashboards();
+  }
 });

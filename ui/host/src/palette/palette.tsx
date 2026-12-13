@@ -16,6 +16,7 @@ const [store, controls] = createSpotlight();
 export const openPalette = controls.open;
 
 type Result = { id: string; label: string; icon: ReactNode; select(): void; keywords?: string; updatedAt?: string; keepOpen?: boolean };
+type Option = Result & { key: string };
 
 const previewLimit = 5;
 
@@ -29,11 +30,12 @@ export function CommandPalette({ agentAvailable, onNewChat, onCreateWithAI, onNe
   agentAvailable: boolean; onNewChat(): void; onCreateWithAI(): void; onNewDashboard(): void;
 }) {
   const navigate = useNavigate();
-  const { opened, selected } = useSpotlight(store);
+  const { opened } = useSpotlight(store);
   const optionPrefix = useId();
   const listId = `${optionPrefix.replaceAll(":", "")}-results`;
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<string>();
+  const [selectedKey, setSelectedKey] = useState<string>();
   const needle = query.trim().toLowerCase();
   const [chatQuery] = useDebouncedValue(needle, 200);
   const dashboards = useQuery({ queryKey: dashboardsKey, queryFn: listDashboards, enabled: opened, staleTime: dashboardsStaleTime });
@@ -79,27 +81,31 @@ export function CommandPalette({ agentAvailable, onNewChat, onCreateWithAI, onNe
     } else if (label === "Chats" && chats.hasNextPage) {
       visible.push({ id: "more-chats", label: chats.isFetchingNextPage ? "Loading more chats…" : "Load more chats", icon: <ArrowRight />, keepOpen: true, select: () => void chats.fetchNextPage() });
     }
-    return { label, count: ranked.length, visible };
+    return { label, count: ranked.length, visible: visible.map(result => ({ ...result, key: JSON.stringify([label, result.id]) })) };
   });
 
-  const traceResult: Result | undefined = traceID ? {
-    id: traceID, label: `Open trace ${traceID}`, icon: <Path />,
+  const traceResult: Option | undefined = traceID ? {
+    id: traceID, key: JSON.stringify(["Trace", traceID]), label: `Open trace ${traceID}`, icon: <Path />,
     select: () => void navigate({ to: "/traces", search: traceSearch(traceID) }),
   } : undefined;
   const options = [...(traceResult ? [traceResult] : []), ...previews.flatMap(group => group.visible)];
-  const optionIndexes = new Map(options.map((option, index) => [option, index]));
-  const optionId = (index: number) => `${optionPrefix}-option-${index}`;
-  const activeIndex = selected >= 0 && selected < options.length ? selected : 0;
+  const optionId = (key: string) => `${optionPrefix}-option-${encodeURIComponent(key)}`;
+  const activeIndex = Math.max(0, options.findIndex(option => option.key === selectedKey));
+  const active = options[activeIndex];
+  const activeKey = opened ? active?.key : undefined;
+  const activeId = activeKey ? optionId(activeKey) : undefined;
   useLayoutEffect(() => {
-    if (opened && options.length && selected !== activeIndex) {
-      store.setState({ ...store.getState(), selected: activeIndex });
-    }
-  }, [opened, options.length, selected, activeIndex]);
-  const renderOption = (result: Result) => {
-    const index = optionIndexes.get(result)!;
+    if (selectedKey !== activeKey) setSelectedKey(activeKey);
+  }, [activeKey, selectedKey]);
+  useLayoutEffect(() => {
+    if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: "nearest" });
+  }, [activeId, activeIndex, query]);
+  const renderOption = (result: Option) => {
+    const selected = result.key === activeKey;
     // Spotlight strips the DOM id from an Action's props in Mantine 9.9.1.
-    return <Spotlight.Action key={result.id} role="option" aria-selected={index === activeIndex} data-selected={index === activeIndex || undefined}
-      ref={node => { if (node) node.id = optionId(index); }}
+    // Exclude these rows from Spotlight's index-based navigation and query resets.
+    return <Spotlight.Action key={result.key} role="option" aria-selected={selected} data-action={undefined}
+      ref={node => { if (node) node.id = optionId(result.key); }}
       label={result.label} leftSection={result.icon} closeSpotlightOnTrigger={!result.keepOpen} onClick={result.select} />;
   };
   const hasResults = options.length > 0;
@@ -109,19 +115,25 @@ export function CommandPalette({ agentAvailable, onNewChat, onCreateWithAI, onNe
     onQueryChange={value => {
       setQuery(value);
       setExpanded(undefined);
-      store.setState({ ...store.getState(), selected: 0 });
+      setSelectedKey(undefined);
     }}
     shortcut={["ctrl + K", "meta + K"]} tagsToIgnore={[]} triggerOnContentEditable
     scrollable
     classNames={{ header: "palette-title", actionsList: "palette-actions", action: "palette-action", actionsGroup: "palette-group", footer: "palette-footer" }}>
     <Spotlight.Search styles={{ input: { outline: "none" } }} data-autofocus type="search" role="combobox" aria-expanded={opened} aria-controls={listId}
-      aria-activedescendant={options[activeIndex] ? optionId(activeIndex) : undefined} aria-autocomplete="list"
+      aria-activedescendant={activeId} aria-autocomplete="list"
       aria-label="Search pages, services, dashboards and chats" placeholder="Search or jump to…" leftSection={<MagnifyingGlass size={iconSize.action} />}
       onKeyDownCapture={event => {
-        if (event.key !== "Enter" || event.nativeEvent.isComposing || !options[activeIndex]) return;
+        if (event.nativeEvent.isComposing || !active || !["Enter", "ArrowDown", "ArrowUp"].includes(event.key)) return;
         event.preventDefault();
         event.stopPropagation();
-        document.getElementById(optionId(activeIndex))?.click();
+        if (event.key === "Enter") {
+          document.getElementById(optionId(active.key))?.click();
+          return;
+        }
+        const direction = event.key === "ArrowDown" ? 1 : -1;
+        const next = options[(activeIndex + direction + options.length) % options.length];
+        setSelectedKey(next.key);
       }} />
     <Spotlight.ActionsList id={listId} role="listbox" aria-label="Search results">
       {traceResult && renderOption(traceResult)}

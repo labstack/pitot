@@ -1,1 +1,0 @@
-import{M as e}from"./index-DAFbJr0d.js";var t=e;export{t as component};

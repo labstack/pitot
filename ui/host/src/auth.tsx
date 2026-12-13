@@ -63,6 +63,7 @@ function authRequestError(path: string, status?: number, reason?: string, mode?:
     case "/api/auth/status":
       return "Authentication status could not be loaded. Reload the page to try again.";
     case "/api/auth/link/verify": {
+      if (status === 401 && reason === "user not found or suspended") return "This account cannot sign in. Contact your administrator.";
       const recovery = mode === "oidc" ? "Sign in with SSO or ask your operator for a new link."
         : mode === "local" ? "Request a new link or sign in by email."
         : "Ask your operator for a new link.";

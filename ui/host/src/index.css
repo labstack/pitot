@@ -132,7 +132,7 @@ input.mantine-Spotlight-search.mantine-Input-input {
   box-shadow: none;
 }
 
-.palette-action[data-selected] .mantine-Spotlight-actionSection {
+.palette-action[aria-selected="true"] .mantine-Spotlight-actionSection {
   color: inherit;
   opacity: 1;
 }
@@ -149,12 +149,12 @@ input.mantine-Spotlight-search.mantine-Input-input {
   border-top: 0;
 }
 
-.palette-action[data-action] {
+.palette-action[role="option"] {
   padding: 7px var(--mantine-spacing-sm);
   border-radius: var(--mantine-radius-sm);
 }
 
-.palette-action[data-selected] {
+.palette-action[role="option"][aria-selected="true"] {
   background: var(--labstack-selected);
   color: var(--labstack-selected-text);
 }

@@ -56,15 +56,22 @@ export default function Rail({ id, collapsed = false, agentAvailable, activeThre
 
   const revealKey = JSON.stringify([activePath, activeDashboardID, activeThreadID]);
   const activeItemLoaded = Boolean(selectedThread || shownBoards.some(board => board.id === activeDashboardID));
-  const initialReveal = useRef<{ key: string; done: boolean } | null>(null);
+  const initialReveal = useRef<{ key: string; viewport: HTMLElement; done: boolean } | null>(null);
   useEffect(() => {
-    if (initialReveal.current?.key !== revealKey) initialReveal.current = { key: revealKey, done: false };
+    if (collapsed) {
+      initialReveal.current = null;
+      return;
+    }
+    const viewport = shortRail ? rail.current : lists.current;
+    if (!viewport) return;
+    if (initialReveal.current?.key !== revealKey || initialReveal.current.viewport !== viewport) {
+      initialReveal.current = { key: revealKey, viewport, done: false };
+    }
     const reveal = initialReveal.current;
     if (reveal.done) return;
     const frame = requestAnimationFrame(() => {
-      const viewport = shortRail ? rail.current : lists.current;
-      const row = viewport?.querySelector<HTMLElement>('[aria-current="page"]');
-      if (!viewport || !row || !row.getClientRects().length) return;
+      const row = viewport.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!row?.getClientRects().length) return;
       const label = row.closest("section")?.querySelector(".rail-section-label");
       const bounds = viewport.getBoundingClientRect();
       const active = row.getBoundingClientRect();
