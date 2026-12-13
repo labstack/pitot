@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Compartment, EditorState, Prec } from "@codemirror/state";
-import { EditorView, drawSelection, highlightActiveLine, keymap, lineNumbers } from "@codemirror/view";
+import { EditorView, drawSelection, highlightActiveLine, keymap, lineNumbers, placeholder } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { autocompletion, completionKeymap } from "@codemirror/autocomplete";
 import { bracketMatching, indentOnInput, syntaxHighlighting } from "@codemirror/language";
@@ -14,7 +14,7 @@ import { sqlHighlight, sqlTheme } from "./theme";
 const noProblems: readonly SqlProblem[] = [];
 export type SqlEditorProps = {
   value: string; onChange(value: string): void; onRun(): void; onEscape(): void;
-  schema?: TelemetrySchema; problems?: readonly SqlProblem[]; label?: string; describedBy?: string; disabled?: boolean;
+  schema?: TelemetrySchema; problems?: readonly SqlProblem[]; label?: string; placeholder?: string; describedBy?: string; disabled?: boolean;
 };
 
 /** No app or dashboard state: reusable by any SQL query surface. */
@@ -29,6 +29,7 @@ export function SqlEditor(props: SqlEditorProps) {
     const instance = new EditorView({ parent: host.current!, state: EditorState.create({ doc: latest.current.value, extensions: [
       lineNumbers(), history(), drawSelection(), highlightActiveLine(), bracketMatching(), indentOnInput(),
       sqlTheme, syntaxHighlighting(sqlHighlight), EditorView.lineWrapping,
+      placeholder(latest.current.placeholder ?? "SELECT …"),
       language.of(sql({ dialect: duckDB })), duckDB.language.data.of({ autocomplete: macroCompletions }), editable.of([]), attributes.of([]),
       Prec.highest(keymap.of([
         { key: "Mod-Enter", run: () => { if (!latest.current.disabled) latest.current.onRun(); return true; }, stopPropagation: true },

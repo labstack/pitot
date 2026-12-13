@@ -11,7 +11,7 @@ import { iconSize } from "../icons";
 import type { PanelDisplayResult } from "./panel-result";
 import type { AnnotationsResponse } from "../../../panels/annotations";
 import { panelTimeLabel } from "../../../panels/interaction";
-import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { plural } from "../../../format";
 import { PanelData, PanelSpec } from "./inspect";
 import type { MapView } from "./viz/service-map";
@@ -20,7 +20,8 @@ import { Viz } from "./viz";
 import type { RowControls } from "./viz/table";
 import { PanelTooltipContext } from "./panel-fullscreen";
 
-export function PanelCard({ panel, title, result, loading, compare, range, height, group, editing, agentAvailable, annotations, vars, onSelect, onPoint, onVariable, onZoom, onRangePending, onZoomReset, onWiden, zoomed, onView, onCopyLink, onExplain, onFix, onRetry, onRemove, onDuplicate, onEdit, staleAt, traceLinks, controls, suspended = false, menuRef, onClearFilter, clearableVariables, onHeightChange, selectedForEdit, initialView = "Chart" }: {
+export function PanelCard({ panel, title, result, loading, compare, range, height, group, editing, agentAvailable, annotations, vars, onSelect, onPoint, onVariable, onZoom, onRangePending, onZoomReset, onWiden, zoomed, onView, onCopyLink, onExplain, onFix, onRetry, onRemove, onDuplicate, onEdit, staleAt, traceLinks, controls, suspended = false, menuRef, onClearFilter, clearableVariables, onHeightChange, selectedForEdit, initialView = "Chart", resultMode = false, resultActions, beforeResult }: {
+  resultMode?: boolean; resultActions?: ReactNode; beforeResult?: ReactNode;
   initialView?: "Chart" | "Data" | "Spec";
   compare?: boolean; range?: string; panel: Panel; title: string; result?: PanelDisplayResult; loading: boolean; height?: number; group: string; editing: boolean; agentAvailable: boolean;
   annotations?: AnnotationsResponse; vars?: Record<string, VarValue>; traceLinks?: "button"; controls?: RowControls;
@@ -53,8 +54,8 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
   const [mapView, setMapView] = useState<MapView>();
   const onMapView = useCallback((next: MapView) => setMapView(next), []);
   const loadingBody = !suspended && !result && panel.viz !== "text" && view === "Chart";
-  const bodyHeight = height === undefined ? 96 : Math.max(40, height - 88);
-  const description = panel.description?.trim();
+  const bodyHeight = height === undefined ? resultMode ? 280 : 96 : Math.max(40, height - 88);
+  const description = resultMode ? undefined : panel.description?.trim();
   const subtitle = description?.split(/(?<=\.)\s+|\r?\n/, 1)[0];
   useLayoutEffect(() => {
     const element = subtitleText.current;
@@ -71,8 +72,9 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
   const filter = empty.filter;
   const resetFilter = filter && clearableVariables?.includes(filter) && onVariable ? () => onVariable(filter, ALL) : onClearFilter;
   const canvas = ["timeseries", "bar", "heatmap", "histogram", "scatter", "state_timeline", "gauge", "service_map"].includes(panel.viz);
-  const scrolls = view !== "Chart" || !canvas || !result || result.status !== "ok" || result.frame?.truncated || result.previous?.truncated;
+  const scrolls = !resultMode && (view !== "Chart" || !canvas || !result || result.status !== "ok" || result.frame?.truncated || result.previous?.truncated);
   const rows = ["table", "logs", "traces", "log_patterns", "text"].includes(panel.viz);
+  const hasViewMenu = !resultMode || !rows && panel.viz !== "text" && Boolean(result?.frame);
   const note = result?.frame?.note;
   const refreshError = result?.frame && result.error;
   const retryable = Boolean(result?.request_error?.length);
@@ -117,7 +119,7 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
     result?.annotation_scope?.limited ? "Annotation service scope is limited." : undefined,
   ].filter((text): text is string => Boolean(text)))];
   const tableView = !suspended && Boolean(result?.frame) && (view === "Data" || view === "Chart" && rows && panel.viz !== "text");
-  const padding = tableView ? "0 0 12px" : panel.viz === "stat" && view === "Chart" ? "4px 16px 8px" : "12px 16px 16px";
+  const padding = tableView ? resultMode && !beforeResult ? "12px 0" : "0 0 12px" : panel.viz === "stat" && view === "Chart" ? "4px 16px 8px" : "12px 16px 16px";
   const chartTable = tableView && view === "Chart" && panel.viz === "table";
   const [stackedTable, setStackedTable] = useState(false);
   const contentLimit = view === "Chart" && (panel.viz === "text" || panel.viz === "health") ? pixels(40) - 88 : 420;
@@ -196,11 +198,11 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
   </>;
   return <Paper ref={card} withBorder radius="md" h={height === undefined ? undefined : "100%"} p={0} className={editing ? "dashboard-panel-editing" : undefined}
     style={{ display: "flex", flexDirection: "column", minWidth: 0, position:"relative" }} data-panel={panel.id} data-panel-mode={view} data-panel-edit-selected={selectedForEdit || undefined}>
-    <Group ref={header} className={editing ? "panel-drag" : undefined} justify="space-between" align="flex-start" wrap="nowrap" gap="xs" px={16} pt={12} pb={tableView ? 12 : 0} style={{ flexShrink: 0 }}>
+    {(!resultMode || hasViewMenu || resultActions || loading || constants.length > 0 || panel.options?.highlight) && <Group ref={header} className={editing ? "panel-drag" : undefined} justify="space-between" align="flex-start" wrap="nowrap" gap="xs" px={16} pt={12} pb={tableView && !beforeResult ? 12 : 0} style={{ flexShrink: 0 }}>
       <Box miw={0} style={{ flex: 1 }}>
         <Group gap={6} wrap="nowrap">
           {editing && <Box role="img" aria-label="Drag handle" className="panel-drag-icon"><DotsSixVertical size={iconSize.action} aria-hidden /></Box>}
-          <Text data-panel-title fw={600} fz="lg" truncate title={title}>{title}</Text>
+          {!resultMode && <Text data-panel-title fw={600} fz="lg" truncate title={title}>{title}</Text>}
           {description && truncatedSubtitle && <Tooltip label={description} multiline w={260}><ActionIcon variant="transparent" color="gray" size="xs" aria-label={`${title} description`}><Info size={iconSize.inline} /></ActionIcon></Tooltip>}
           {loading && result && <Loader size={12} aria-label="Refreshing" />}
         </Group>
@@ -222,8 +224,8 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
       }}><CaretRight size={iconSize.inline} /></ActionIcon></Tooltip>}
       {panel.viz === "service_map" && mapView?.canFit && <ActionIcon variant="subtle" color="gray" size="sm" aria-label={mapView.overview ? `Return to readable ${title} view` : `Show whole ${title} graph`} onClick={mapView.fit}><ArrowsOut size={iconSize.action} /></ActionIcon>}
       {zoomed && onZoomReset && ["timeseries", "heatmap", "state_timeline"].includes(panel.viz) && <ActionIcon variant="subtle" color="gray" size="sm" aria-label={`Reset ${title} zoom`} onClick={onZoomReset}><ArrowCounterClockwise size={iconSize.action} /></ActionIcon>}
-      <Menu position="bottom-end" withinPortal onChange={opened => {if (opened) closeTooltip();}}>
-        <Menu.Target><ActionIcon ref={buttonRef} variant="subtle" color="gray" size="sm" aria-label={`${title} menu${refreshDescription ? ", refresh failed" : ""}`} aria-describedby={refreshDescription ? refreshDescriptionId : undefined} onFocus={event => {
+      {(hasViewMenu || resultActions) && <Menu position="bottom-end" withinPortal onChange={opened => {if (opened) closeTooltip();}}>
+        <Menu.Target><ActionIcon ref={buttonRef} variant="subtle" color="gray" size="sm" aria-label={`${resultMode ? "Results" : title} menu${refreshDescription ? ", refresh failed" : ""}`} aria-describedby={refreshDescription ? refreshDescriptionId : undefined} onFocus={event => {
           const visible = event.currentTarget.matches(":focus-visible");
           setMenuFocused(visible);
           if (visible) setTooltipDismissed(false);
@@ -234,8 +236,9 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
         </>} opened={tooltipOpen} />
         <Menu.Dropdown>
           {view !== "Chart" && <Menu.Item leftSection={<ChartLine />} data-panel-view="Chart" onClick={() => setView("Chart")}>{rows ? "View panel" : "View chart"}</Menu.Item>}
-          {view !== "Data" && panel.viz !== "text" && <Menu.Item leftSection={<Table />} data-panel-view="Data" onClick={() => setView("Data")}>View data</Menu.Item>}
-          {view !== "Spec" && <Menu.Item leftSection={<Code />} data-panel-view="Spec" onClick={() => setView("Spec")}>View spec</Menu.Item>}
+          {hasViewMenu && view !== "Data" && panel.viz !== "text" && <Menu.Item leftSection={<Table />} data-panel-view="Data" onClick={() => setView("Data")}>View data</Menu.Item>}
+          {!resultMode && view !== "Spec" && <Menu.Item leftSection={<Code />} data-panel-view="Spec" onClick={() => setView("Spec")}>View spec</Menu.Item>}
+          {resultActions}
           {onView && <Menu.Item leftSection={<ArrowsOut />} onClick={onView}>View full screen</Menu.Item>}
           {refreshError && retryable && onRetry && <Menu.Item leftSection={<ArrowCounterClockwise />} disabled={loading} onClick={() => {closeTooltip(); onRetry();}}>Retry</Menu.Item>}
           {fixable && agentAvailable && onFix && <Menu.Item leftSection={<ChatCircleText />} onClick={onFix}>Ask Pitot to fix it</Menu.Item>}
@@ -245,14 +248,15 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
           {onDuplicate && <Menu.Item leftSection={<CopySimple />} onClick={onDuplicate}>Duplicate</Menu.Item>}
           {onRemove && <><Menu.Divider /><Menu.Item color="bad" leftSection={<Trash />} onClick={onRemove}>Remove panel</Menu.Item></>}
         </Menu.Dropdown>
-      </Menu>
+      </Menu>}
       </Group>
-    </Group>
+    </Group>}
+    {beforeResult}
     {/* Data and Spec scroll static text, so the body takes focus for keyboard
         scrolling. It paints the card's own ground so the scrolled content has
         an opaque backdrop that spans it, which contrast checks need, and keeps
         the card's rounded bottom corners so that ground does not square them. */}
-    <Box ref={body} data-panel-body data-panel-loading={loadingBody || undefined} className="dashboard-panel-padding" data-panel-table-scroll={tableView || undefined} tabIndex={view !== "Chart" || horizontalFade || fade ? 0 : undefined} style={{ flex: height === undefined ? "0 0 auto" : "1 1 0px", position: "relative", isolation: "isolate", contain: rows || view === "Data" ? "paint" : undefined, minHeight: 0, minWidth: 0, padding, marginInline: tableView ? 16 : undefined, maxHeight: height === undefined && !(chartTable && stackedTable) ? contentLimit : undefined, overflow: !loadingBody && scrolls ? "auto" : "hidden", display: !loadingBody && (rows || view !== "Chart") ? "block" : "flex", flexDirection: "column", backgroundColor: "inherit", borderBottomLeftRadius: "inherit", borderBottomRightRadius: "inherit" }}>
+    <Box ref={body} data-panel-body data-panel-loading={loadingBody || undefined} className="dashboard-panel-padding" data-panel-table-scroll={tableView || undefined} tabIndex={view !== "Chart" || horizontalFade || fade ? 0 : undefined} style={{ flex: height === undefined ? "0 0 auto" : "1 1 0px", position: "relative", isolation: "isolate", contain: !resultMode && (rows || view === "Data") ? "paint" : undefined, minHeight: 0, minWidth: 0, padding, marginInline: tableView ? 16 : undefined, maxHeight: !resultMode && height === undefined && !(chartTable && stackedTable) ? contentLimit : undefined, overflow: resultMode ? "visible" : !loadingBody && scrolls ? "auto" : "hidden", display: !loadingBody && (rows || view !== "Chart") ? "block" : "flex", flexDirection: "column", backgroundColor: "inherit", borderBottomLeftRadius: "inherit", borderBottomRightRadius: "inherit" }}>
       {onHeightChange ? <div ref={intrinsic} className="dashboard-panel-intrinsic">{content}</div> : content}
       {view === "Chart" && keyboardHint && <Text data-chart-hint aria-hidden="true" size="xs" truncate className="dashboard-chart-hint">{compactHint(keyboardHint)}</Text>}
     </Box>

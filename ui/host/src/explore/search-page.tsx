@@ -1,8 +1,10 @@
 import { LiveDataMeta } from "../live-data-meta";
 import { PageHeader, Notice } from "@labstack/ui";
-import { Anchor, Box, Button, Group, NumberInput, SegmentedControl, Select, Stack, Switch, Text, Tooltip } from "@mantine/core";
+import { ActionIcon, Anchor, Box, Button, Group, Menu, NativeSelect, NumberInput, Popover, Select, Stack, Switch, Text } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChartBar, FloppyDisk, MagnifyingGlass, Question } from "@phosphor-icons/react";
+import { SearchDistribution } from "./search-distribution";
 import { rowModel } from "../../../panels/rows";
 import type { DashboardSpec, Panel, PanelResult, Selection } from "../../../panels/types";
 import { ApiError, type Problem } from "../api-error";
@@ -51,7 +53,7 @@ function pickTerms(preset: Preset, picks: Picks): string {
   if (preset.fields.includes("slower") && picks.slower) terms.push(`duration>${picks.slower}ms`);
   return terms.join(" ");
 }
-const resultHeight = 560;
+const volumeID = "log_volume";
 /** Rows rendered before "Show more": the search returns up to 1,000. */
 const rowPage = 100;
 /** The server's busy message tells a dashboard to refresh; this page runs one search. */
@@ -80,7 +82,7 @@ async function servicesQuery(query: Panel["query"]): Promise<string> {
   return `spans${filters ? ` where ${filters}` : ""} | count(), error_rate(), p95(duration) by service sort error_rate`;
 }
 
-type Ran = { text: string; terms: string; sort: string; window: string; panel: Panel; result: PanelDisplayResult };
+type Ran = { text: string; terms: string; sort: string; window: string; panel: Panel; result: PanelDisplayResult; volume?: PanelResult };
 
 export function SearchPage({ preset, search, onSearch, onSaved, onExplore }: {
   preset: Preset; search: ExploreSearch; onSearch(next: ExploreSearch, replace?: boolean): void; onSaved(dashboardId: string): void;
@@ -97,7 +99,6 @@ export function SearchPage({ preset, search, onSearch, onSaved, onExplore }: {
   const [saving, setSaving] = useState<Panel>();
   const controller = useRef<AbortController | undefined>(undefined);
   const resultBox = useRef<HTMLDivElement>(null);
-  const help = useId();
   const [ranAt, setRanAt] = useState<number>();
   const time = exploreTime(search);
   const windowKey = `${search.range}|${search.from ?? ""}|${search.to ?? ""}`;
@@ -135,9 +136,11 @@ export function SearchPage({ preset, search, onSearch, onSaved, onExplore }: {
       written.current = filters;
       // A changed search is a new history entry; reruns of the same one replace it.
       onSearch({ ...searchNow.current, q: filters, sort: order, ...(changed ? { drill: undefined } : {}) }, !changed);
-      const dashboard: DashboardSpec = { version: 1, name: preset.name, time, panels: [panel] };
+      const volume: Panel = { id: volumeID, title: "Log volume", viz: "timeseries", query: { from: "logs", where: parsed.query.where, measures: ["count()"], by: ["severity"], bucket: "auto" } };
+      const panels = preset.viz === "logs" ? [panel, volume] : [panel];
+      const dashboard: DashboardSpec = { version: 1, name: preset.name, time, panels };
       const width = resultBox.current?.clientWidth || 960;
-      const results = await queryPanels({ dashboard, panels: [panelID], time, widths: { [panelID]: width } }, abort.signal);
+      const results = await queryPanels({ dashboard, panels: panels.map(item => item.id), time, widths: { [panelID]: width, [volumeID]: width } }, abort.signal);
       if (abort.signal.aborted) return;
       const result = results.find(r => r.id === panelID);
       if (!result) throw new Error("The search returned no result.");
@@ -146,7 +149,7 @@ export function SearchPage({ preset, search, onSearch, onSaved, onExplore }: {
         return;
       }
       setRanAt(Date.now());
-      setRan({ text: filters, terms: picked, sort: order, window: windowKey, panel, result: classifyPanelResult(searchCopy(result), [panelID]) });
+      setRan({ text: filters, terms: picked, sort: order, window: windowKey, panel, result: classifyPanelResult(searchCopy(result), [panelID]), volume: results.find(item => item.id === volumeID) });
     } catch (failure) {
       if (abort.signal.aborted) return;
       if (failure instanceof ApiError && failure.problems.length > 0) { if (current.current === filters) setProblems(failure.problems); }
@@ -184,6 +187,7 @@ export function SearchPage({ preset, search, onSearch, onSaved, onExplore }: {
   }, []);
   const controls = useMemo<RowControls>(() => ({
     page: rowPage,
+    columnOrder: preset.viz === "traces" ? ["start", "service", "operation", "trace_id", "duration_ms", "status"] : undefined,
     details: preset.viz === "logs" ? row => <LogDetails row={row} onTrace={() => { const last = ranNow.current; if (last) openRow(rowModel(last.panel, last.result).selection(row)); }} /> : undefined,
     exclude: preset.viz === "traces" ? (field, value) => {
       // A top-level `or` keeps its meaning only inside parentheses.
@@ -197,51 +201,51 @@ export function SearchPage({ preset, search, onSearch, onSaved, onExplore }: {
 
   return <Stack gap="md" px={{base:"md",sm:"xl"}} pt="lg" pb="xl" maw={1600} mx="auto" data-search-page={preset.viz}>
     <Group justify="space-between" align="flex-end">
-      <PageHeader title={preset.name} description={preset.name === "Logs" ? "Search and inspect log events." : "Find slow requests and inspect their traces."} meta={<LiveDataMeta time={time} updatedAt={ran ? ranAt : null} />} />
+      <PageHeader title={preset.name} description={preset.name === "Logs" ? "Search and inspect log events." : "Find slow requests and inspect their traces."} meta={ranAt && <LiveDataMeta freshnessOnly updatedAt={ranAt} />} />
       <RangeMenu inHeader time={time} onRange={range => onSearch({ ...search, range, from: undefined, to: undefined })} onAbsolute={(from, to) => onSearch({ ...search, from, to })} />
     </Group>
-    <Stack gap="xs">
-      <Text id={help} size="xs" c="dimmed">Filter with PitotQL, for example <code>{preset.example}</code>. {preset.matching} Press Enter to search.</Text>
-      <PitotqlEditor value={text} label={`Search ${preset.name.toLowerCase()}`} describedBy={help} problems={local.problems} notices={local.notices}
-        onChange={value => { setText(value); setProblems([]); setNotices([]); }} onRun={() => void execute(text, sort)}
-        complete={(value, cursor, signal) => completePitotql({ text: value, cursor, source: preset.source, viz: preset.viz, ...(time.from && time.to ? { from: time.from, to: time.to } : { window: time.range }) }, signal)} />
-    </Stack>
-    <Group gap="sm" align="flex-end" data-search-fields>
-      {preset.fields.includes("service") && <Select label="Service" placeholder={services.isPending ? "Loading services…" : "All services"} w={220} clearable searchable value={search.picks?.service ?? null}
+    <Group gap="xs" align="flex-start" data-search-fields>
+      <Box className="search-filter-editor">
+        <MagnifyingGlass aria-hidden="true" />
+        <PitotqlEditor value={text} label={`Search ${preset.name.toLowerCase()}`} placeholder={`Filter ${preset.name.toLowerCase()}, e.g. ${preset.example}`} problems={local.problems} notices={local.notices}
+          onChange={value => { setText(value); setProblems([]); setNotices([]); }} onRun={() => void execute(text, sort)}
+          complete={(value, cursor, signal) => completePitotql({ text: value, cursor, source: preset.source, viz: preset.viz, ...(time.from && time.to ? { from: time.from, to: time.to } : { window: time.range }) }, signal)} />
+      </Box>
+      <Popover position="bottom-end" withArrow shadow="md" width="min(320px, 90vw)" trapFocus>
+        <Popover.Target><ActionIcon size="input-sm" variant="default" aria-label="Search syntax"><Question /></ActionIcon></Popover.Target>
+        <Popover.Dropdown><Text size="sm">Filter with PitotQL, for example <code>{preset.example}</code>. {preset.matching} Press Enter to search.</Text></Popover.Dropdown>
+      </Popover>
+      {preset.fields.includes("service") && <Select aria-label="Service" size="sm" placeholder={services.isPending ? "Loading services…" : "All services"} w={154} clearable searchable value={search.picks?.service ?? null}
         error={services.isError && <>Services did not load. <Anchor component="button" type="button" fz="xs" onClick={() => void services.refetch()}>Retry</Anchor></>}
         data={[...new Set([...(search.picks?.service ? [search.picks.service] : []), ...(services.data?.services ?? []).map(s => s.value)])]} onChange={service => pick({ service: service ?? undefined })} />}
-      {preset.fields.includes("severity") && <Select label="Severity" placeholder="Any severity" w={180} clearable value={search.picks?.severity ?? null} data={severityOptions} onChange={severity => pick({ severity: severity ?? undefined })} />}
+      {preset.fields.includes("severity") && <Select aria-label="Severity" size="sm" placeholder="Any severity" w={150} clearable value={search.picks?.severity ?? null} data={severityOptions} onChange={severity => pick({ severity: severity ?? undefined })} />}
       {preset.fields.includes("slower") && <SlowerThan value={search.picks?.slower} onCommit={slower => pick({ slower })} />}
-      {preset.fields.includes("errors") && <Switch label="Errors only" mb={8} checked={search.picks?.errors === "1"} onChange={event => pick({ errors: event.currentTarget.checked ? "1" : undefined })} />}
-    </Group>
-    <Group justify="space-between">
-      <Group gap="xs">
-        <Button loading={running} onClick={() => void execute(text, sort)}>Search</Button>
-        <SegmentedControl size="sm" aria-label="Order" value={sort} data={[...preset.sorts]} onChange={value => onSearch({ ...search, sort: value })} />
-        {preset.viz === "traces" && onExplore && <Tooltip label="Error rate of the matching spans in each service, in Explore. Status and excluded terms are left out.">
-          <Button variant="subtle" size="xs" disabled={!ran} onClick={() => {
-            // The last search's spans, one row per service, in Explore where the query stays visible.
-            if (ran) servicesQuery(ran.panel.query).then(onExplore, (failure: unknown) => setError(failure instanceof Error ? failure.message : "Request failed"));
-          }}>Span error rates by service</Button>
-        </Tooltip>}
-      </Group>
-      <Tooltip label="Search for something that returns rows first" disabled={canSave}><span><Button variant="default" disabled={!canSave} onClick={() => ran && setSaving(ran.panel)}>Save to dashboard</Button></span></Tooltip>
+      {preset.fields.includes("errors") && <Switch size="sm" label="Errors only" mt={8} checked={search.picks?.errors === "1"} onChange={event => pick({ errors: event.currentTarget.checked ? "1" : undefined })} />}
+      <Button size="sm" loading={running} onClick={() => void execute(text, sort)}>Search</Button>
     </Group>
     {error && <Notice tone="danger" title="The search could not run">{error}</Notice>}
     <Box ref={resultBox}>
       {ran && <Stack gap="xs">
         {stale && <Text size="sm" fw={600} role="status">Result of the last search · filters have changed</Text>}
-        <Box h={resultHeight}>
-          <PanelCard panel={ran.panel} title={ran.panel.title} result={ran.result} loading={running} height={resultHeight} group={`search-${preset.viz}`} editing={false} agentAvailable={false}
-            range={time.range} onRetry={() => void execute(ran.text, ran.sort)}
-            onClearFilter={stale || (!ran.text && !ran.terms) ? undefined : () => {
-              setText("");
-              onSearch({ ...search, q: "", picks: undefined });
-            }} traceLinks="button" controls={controls} onPoint={openRow} />
-        </Box>
+        <PanelCard resultMode panel={ran.panel} title={`${preset.name} results`} result={ran.result} loading={running} group={`search-${preset.viz}`} editing={false} agentAvailable={false}
+          range={time.range} onRetry={() => void execute(ran.text, ran.sort)}
+          beforeResult={<Stack gap="xs" px="md" py="sm">
+            {ran.result.status === "ok" && <SearchDistribution logs={preset.viz === "logs"} result={ran.result} volume={ran.volume} />}
+            <Group justify="flex-end"><NativeSelect size="xs" aria-label="Order" value={sort} data={[...preset.sorts]} onChange={event => onSearch({ ...search, sort: event.currentTarget.value })} /></Group>
+          </Stack>}
+          resultActions={<>
+            <Menu.Item leftSection={<FloppyDisk />} disabled={!canSave} onClick={() => setSaving(ran.panel)}>Save to dashboard</Menu.Item>
+            {preset.viz === "traces" && onExplore && <Menu.Item leftSection={<ChartBar />} onClick={() => {
+              void servicesQuery(ran.panel.query).then(onExplore, (failure: unknown) => setError(failure instanceof Error ? failure.message : "Request failed"));
+            }}>Span error rates by service</Menu.Item>}
+          </>}
+          onClearFilter={stale || (!ran.text && !ran.terms) ? undefined : () => {
+            setText("");
+            onSearch({ ...search, q: "", picks: undefined });
+          }} traceLinks="button" controls={controls} onPoint={openRow} />
       </Stack>}
     </Box>
-    {ran && <DrillDrawer client={exploreDrillClient} spec={{ version: 1, name: preset.name, time, panels: [{ ...ran.panel, title: "this search" }] }} time={time} vars={{}} target={parseDrill(search.drill)}
+    {ran && <DrillDrawer client={exploreDrillClient} spec={{ version: 1, name: preset.name, time, panels: [{ ...ran.panel, title: "this search" }] }} time={time} vars={{}} directTrace target={parseDrill(search.drill)}
       onChange={target => onSearch({ ...search, drill: target ? JSON.stringify(target) : undefined })} />}
     {saving && <SaveDialog panel={saving} time={time} onClose={() => setSaving(undefined)} onSaved={onSaved} />}
   </Stack>;
@@ -255,5 +259,5 @@ function SlowerThan({ value, onCommit }: { value?: string; onCommit(value?: stri
     const next = typeof draft === "number" && draft >= 1 ? String(Math.min(maxSlower, Math.floor(draft))) : undefined;
     if (next !== value) onCommit(next);
   };
-  return <NumberInput label="Slower than (ms)" w={160} min={1} max={maxSlower} clampBehavior="strict" value={draft} onChange={setDraft} onBlur={commit} onKeyDown={event => { if (event.key === "Enter") commit(); }} />;
+  return <NumberInput aria-label="Slower than (ms)" placeholder="Min duration (ms)" hideControls size="sm" w={142} min={1} max={maxSlower} clampBehavior="strict" value={draft} onChange={setDraft} onBlur={commit} onKeyDown={event => { if (event.key === "Enter") commit(); }} />;
 }

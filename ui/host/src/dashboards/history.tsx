@@ -2,7 +2,7 @@ import { DataState, Notice, StatusBadge } from "@labstack/ui";
 import { Accordion, Box, Button, Code, Drawer, Group, Paper, ScrollArea, Stack, Text, Title, VisuallyHidden } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { relativeTime } from "../../../format";
+import { plural, relativeTime } from "../../../format";
 import { Timestamp } from "../timestamp";
 import { changeChips } from "../dashboard-receipt";
 import { DashboardChangeChips } from "../dashboard-change-chips";
@@ -91,29 +91,31 @@ function HistoryContent({ id, opened, currentVersion, currentSpec, selected, onS
   const confirmation = useRef<HTMLDivElement>(null);
   useEffect(() => { if (success) confirmation.current?.focus(); }, [success]);
   return <Stack gap="md" data-version-history>
-    <Text size="sm" c="dimmed">Inspect saved specs and changes. Restoring adds a new version.</Text>
+    <Text size="sm" c="dimmed">Restoring a version saves it as the newest version.</Text>
     {/* Focus reads it out; a live region as well would announce it twice. */}
     {success && <Box ref={confirmation} tabIndex={-1} role="note"><Notice live={false} tone="success">{success.text}</Notice></Box>}
     {error && failedVersion === version && <RestoreError error={error} version={version!} />}
-    <Box mih={160}>
+    <Box>
       {list.isPending && <DataState state="loading" loadingLabel="Loading history…" rows={3} />}
       {list.error && <Box><Notice tone="danger" title="History unavailable">{list.error.message}<Button mt="xs" variant="default" size="xs" onClick={() => void list.refetch()}>Retry history</Button></Notice></Box>}
       {list.data?.length === 0 && <DataState state="empty" empty={{title: "No versions available.", description: "Version history appears after a dashboard is saved.", action: <Button variant="default" onClick={() => void list.refetch()}>Retry history</Button>}} />}
-      {!!list.data?.length && <ScrollArea h={200} type="auto">
+      {!!list.data?.length && <ScrollArea.Autosize mah={240} type="auto">
         <Stack gap="xs" pr="sm" role="list" aria-label="Saved versions">
           {list.data.map(item => <Paper key={item.version} role="listitem" withBorder p="xs" radius="sm" style={{ borderColor: version === item.version ? "var(--mantine-color-accent-filled)" : undefined }}>
             <Group justify="space-between" gap="xs">
+              <Group gap="xs">
               <Button color="accent" variant={version === item.version ? "light" : "subtle"} size="compact-sm" aria-pressed={version === item.version} onClick={() => onSelect(item.version)}>Version {item.version}</Button>
               {item.version === currentVersion && <StatusBadge tone="neutral">Current</StatusBadge>}
+              </Group>
               <VersionTime at={item.created_at} />
             </Group>
             <Text size="xs" c="dimmed" mt={4}>{authorLabel(item)} · {item.message || "No edit message"}</Text>
           </Paper>)}
         </Stack>
-      </ScrollArea>}
+      </ScrollArea.Autosize>}
     </Box>
     <VisuallyHidden role="status" aria-live="polite">{version === undefined ? "Select a version." : detail.isFetching ? `Loading version ${version}…` : detail.error ? `Version ${version} unavailable.` : `Version ${version} ready.`}</VisuallyHidden>
-    <Box mih={280} aria-busy={detail.isFetching}>
+    <Box aria-busy={detail.isFetching}>
       {version !== undefined && detail.isPending && <DataState state="loading" loadingLabel="Loading version…" rows={3} />}
       {detail.error && <Box><Notice tone="danger" title={detail.error instanceof ApiError && detail.error.code === "dashboard_version_not_found" ? "This version is no longer available" : "Version unavailable"}>
         {detail.error.message}<Button mt="xs" variant="default" size="xs" onClick={() => void detail.refetch()}>Retry version</Button>
@@ -128,7 +130,7 @@ function authorLabel(info: Pick<VersionInfo, "author_kind">): string {
 }
 
 function VersionTime({ at }: { at: string }) {
-  const seconds = (Date.parse(at) - Date.now()) / 1000;
+  const seconds = Math.min(0, (Date.parse(at) - Date.now()) / 1000);
   const [divisor, unit]: [number, Intl.RelativeTimeFormatUnit] = Math.abs(seconds) < 60 ? [1, "second"] : Math.abs(seconds) < 3600 ? [60, "minute"] : Math.abs(seconds) < 86400 ? [3600, "hour"] : [86400, "day"];
   return <Timestamp value={at} size="xs" c="dimmed" label={relativeTime.format(Math.round(seconds / divisor), unit)} />;
 }
@@ -136,7 +138,8 @@ function VersionTime({ at }: { at: string }) {
 /** current: the version's spec is the dashboard's, so restoring it would only add a duplicate. */
 function VersionDetails({ record, currentVersion, current, pending, onRestore }: { record: VersionRecord; currentVersion: number; current: boolean; pending: boolean; onRestore(): void }) {
   const { dashboard } = record;
-  const labels = changeChips(record);
+  const added = record.changes.filter(change => change.kind === "added");
+  const labels = changeChips({ ...record, changes: record.changes.filter(change => change.kind !== "added") });
   return <Stack gap="sm" data-history-version={dashboard.version}>
     <Group justify="space-between" align="flex-start">
       <Box miw={0}><Title order={2} fz="lg">{dashboard.name} · v{dashboard.version}</Title><Text size="sm" c="dimmed">{authorLabel(record)} · {record.message || "No edit message"}</Text><VersionTime at={record.created_at} /></Box>
@@ -145,12 +148,14 @@ function VersionDetails({ record, currentVersion, current, pending, onRestore }:
     {dashboard.description && <Text size="sm">{dashboard.description}</Text>}
     {record.changes_available ? <>
       <DashboardChangeChips labels={labels} />
-      {!labels.length && !record.layout_changed && <DataState state="empty" empty={{ title: "No authored changes." }} />}
+      {added.length > 0 && <Box component="details">
+        <Text component="summary" size="sm" style={{ cursor: "pointer" }}>{plural(added.length, "panel")} added</Text>
+        <ul>{added.map(change => <li key={change.panel_id}>{change.title}</li>)}</ul>
+      </Box>}
+      {!labels.length && !added.length && !record.layout_changed && <DataState state="empty" empty={{ title: "No authored changes." }} />}
     </> : <Box><Notice tone="warning" title="Changes unavailable">The preceding version is no longer retained. This saved spec is still available.</Notice></Box>}
-    <Text size="sm" c="dimmed">Read-only · {dashboard.spec.panels.length} panels. Historical data is not queried.</Text>
     <Accordion variant="contained">
-      <Accordion.Item value="spec"><Accordion.Control>Spec</Accordion.Control><Accordion.Panel><Code block tabIndex={0} style={{ maxHeight: 320, overflow: "auto" }}>{JSON.stringify(dashboard.spec, null, 2)}</Code></Accordion.Panel></Accordion.Item>
-      <Accordion.Item value="data"><Accordion.Control>Data</Accordion.Control><Accordion.Panel><Stack gap="xs">{dashboard.spec.panels.map(panel => <Box key={panel.id}><Text size="sm" fw={500}>{panel.title} · {panel.viz}</Text><Code block tabIndex={0}>{panel.content ?? panel.sql ?? JSON.stringify(panel.query ?? {}, null, 2)}</Code></Box>)}</Stack></Accordion.Panel></Accordion.Item>
+      <Accordion.Item value="spec"><Accordion.Control>View JSON</Accordion.Control><Accordion.Panel><Code block tabIndex={0} style={{ maxHeight: 320, overflow: "auto" }}>{JSON.stringify(dashboard.spec, null, 2)}</Code></Accordion.Panel></Accordion.Item>
     </Accordion>
   </Stack>;
 }

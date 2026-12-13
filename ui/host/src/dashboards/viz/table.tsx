@@ -1,4 +1,4 @@
-import { TraceIdCopy } from "../../trace-id-copy";
+import { shortTraceId, TraceIdCopy } from "../../trace-id-copy";
 import { statusLabel } from "./status-label";
 import { Notice, SortHeader, StatusBadge } from "@labstack/ui";
 import { seriesSlot } from "../../../../chart";
@@ -36,7 +36,7 @@ function statusSeverity(value: Cell, format: ColumnFormat, panel: Panel, better?
 export type TableCellProps = { column: Column; value: Cell; row: Cell[]; rowIndex: number; columnIndex: number };
 
 /** Logs and Traces pages render rows a page at a time, show a details row under an expanded log, and offer exclusions. */
-export type RowControls = { page?: number; selected?: number; details?: (row: Record<string, Cell>) => ReactNode; exclude?: (field: "service" | "operation", value: string) => void };
+export type RowControls = { page?: number; hiddenColumns?: readonly string[]; columnOrder?: readonly string[]; selected?: number; details?: (row: Record<string, Cell>) => ReactNode; exclude?: (field: "service" | "operation", value: string) => void };
 
 /** Formats that print a number in its unit; the rest print the cell as it came. */
 const unitFormats = new Set(["unit", "bar", "status", "sparkline"]);
@@ -65,14 +65,14 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
   variableCallback.current = onVariable;
   const frame = result.frame!;
   const hidden = useMemo(() => {
-    const names = new Set((foldConstants && !inspect ? logConstants(panel, frame) : []).map(c => c.name));
+    const names = new Set([...(controls?.hiddenColumns ?? []), ...(foldConstants && !inspect ? logConstants(panel, frame) : []).map(c => c.name)]);
     if (!inspect && frame.rows > 0) {
       frame.columns.forEach((column, index) => {
         if (frame.values[index]?.every(value => value == null)) names.add(column.name);
       });
     }
     return names;
-  }, [panel, frame, foldConstants, inspect]);
+  }, [panel, frame, foldConstants, inspect, controls?.hiddenColumns]);
   const [selected, setSelected] = useState<number | undefined>(controls?.selected);
   const [expanded,setExpanded] = useState<Set<number>>(new Set());
   const [shown,setShown] = useState(controls?.page ?? Infinity);
@@ -119,7 +119,7 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
       }
       if (column.type === "time" && typeof value === "number") return <Timestamp value={value} cell inherit style={{ whiteSpace: "nowrap" }} />;
       const text = value === null ? "—" : String(value);
-      if (!inspect && column.name === "trace_id") return <TraceIdCopy value={text}><Text inherit ff="monospace" title={text} data-trace-id={text}>{(text.length > 16 ? `${text.slice(0,16)}…` : text)}</Text></TraceIdCopy>;
+      if (!inspect && column.name === "trace_id") return <TraceIdCopy value={text}><Text inherit ff="monospace" title={text} data-trace-id={text}>{shortTraceId(text)}</Text></TraceIdCopy>;
       return <Text inherit className="dashboard-dimension-nowrap" style={panel.viz === "traces" ? { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } : undefined} title={text} ff={column.type === "json" || /(_id|^id)$/.test(column.name) ? "monospace" : undefined}>{text}</Text>;
     },
     sortFn: format?.format === "status"
@@ -128,10 +128,11 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
     sortDescFirst: format?.format === "status" ? true : undefined,
   };
   }).filter(c=>!hidden.has(c.id!)).sort((a,b)=> {
-    if(inspect || panel.viz!=="log_patterns") return 0;
-    const order=["severity","body_template","service","count","trend"];
-    return order.indexOf(a.id!)-order.indexOf(b.id!);
-  }), [frame, panel, inspect, result, firstMeasure, maxima, renderCell, model,hidden,dark,traceLinks,traceInteractive]);
+    const order = controls?.columnOrder ?? (!inspect && panel.viz === "log_patterns" ? ["severity", "body_template", "service", "count", "trend"] : undefined);
+    if (!order) return 0;
+    const position = (id: string) => { const index = order.indexOf(id); return index < 0 ? order.length : index; };
+    return position(a.id!) - position(b.id!);
+  }), [frame, panel, inspect, result, firstMeasure, maxima, renderCell, model,hidden,dark,traceLinks,traceInteractive,controls?.columnOrder]);
   const [sorting, setSorting] = useState<SortingState>([]);
   const table = useTable({ features, data: rows, columns, state: { sorting }, onSortingChange: setSorting });
   const firstDimension = panel.query?.by?.length ? frame.columns.findIndex(c => c.role === "dimension") : panel.query && frame.columns.some(c => c.name === "service") ? frame.columns.findIndex(c => c.name === "service") : frame.columns.findIndex(c => c.role === "dimension");
@@ -152,9 +153,9 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
     const value = firstDimension >= 0 ? String(original[firstDimension] ?? "") : undefined;
     if (value !== undefined) onSelect?.(value);
   };
-  const logWidths:Record<string,number>={time:146,severity:90,service:120,trace_id:150,namespace:100};
+  const logWidths:Record<string,number>={time:146,severity:90,service:120,trace_id:116,namespace:100};
   const fixedWidths=columns.flatMap(c=>logWidths[c.id!]? [logWidths[c.id!]]:[]);
-  const traceWidths: Record<string, number> = { trace_id: 136, duration_ms: 124, status: 84 };
+  const traceWidths: Record<string, number> = { trace_id: 116, duration_ms: 124, status: 84 };
   const columnWidth = (name: string) => inspect ? undefined : panel.viz === "logs" ? logWidths[name]
     : panel.viz === "traces" ? (frame.columns.find(column => column.name === name)?.type === "time" ? 146 : traceWidths[name])
     : panel.viz === "log_patterns" ? ({ severity: 100, service: 140, count: 140, trend: 100 } as Record<string, number>)[name] : undefined;
@@ -204,7 +205,7 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
           {row.getAllCells().map(cell => {
             const column=frame.columns.find(c=>c.name===cell.column.id)!;
             const content = expandable(column) ? <div data-row-text style={{display:expanded.has(row.index)?"block":"-webkit-box",WebkitLineClamp:expanded.has(row.index)?undefined:1,WebkitBoxOrient:"vertical",maxHeight:expanded.has(row.index)?undefined:"1.5em",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"normal",overflowWrap:"anywhere"}}><table.FlexRender cell={cell}/></div> : <table.FlexRender cell={cell}/>;
-            return <Table.Td key={cell.id} data-field={column.name} data-label={!inspect && panel.viz === "table" ? cell.column.columnDef.header as string : undefined} className={column.type === "number" ? "dashboard-table-number" : undefined} style={{ minWidth: columnWidth(column.name), ...(panel.viz === "traces" && column.type !== "time" ? { overflow: "hidden" } : {}) }}>
+            return <Table.Td key={cell.id} data-field={column.name} data-label={!inspect && panel.viz === "table" ? cell.column.columnDef.header as string : undefined} className={column.type === "number" ? "dashboard-table-number" : undefined} style={{ minWidth: columnWidth(column.name), ...(panel.viz === "traces" && column.type !== "time" && column.name !== "trace_id" ? { overflow: "hidden" } : {}) }}>
               {controls?.details && expandable(column) ? <UnstyledButton style={{width:"100%", textAlign:"left"}} aria-expanded={expanded.has(row.index)} onClick={event => {event.stopPropagation(); toggle(row.index);}}>{content}</UnstyledButton> : content}
             </Table.Td>;
           })}
@@ -247,11 +248,11 @@ function FormattedCell({ format, value, max, panel, better, trend, traceHref, tr
         {(typeof value === "number" || value === null) && <Text inherit ff="monospace" style={{ flex: "none" }}>{display.text}</Text>}
         {display.points && display.points.filter(p => p !== null).length >= 2 ? <Sparkline points={display.points} height={21} /> : <Text c="dimmed">No trend</Text>}
       </Box>;
-    case "trace_link": return <TraceIdCopy value={display.text}>{traceButton ? <Anchor component="button" type="button" ff="monospace" fz="inherit" title={display.text} onClick={event => { event.stopPropagation(); onTrace(); }}>{(display.text.length > 16 ? `${display.text.slice(0,16)}…` : display.text)}</Anchor> : traceHref ? <Anchor ff="monospace" fz="inherit" title={display.text} href={traceHref} onClick={event => {
+    case "trace_link": return <TraceIdCopy value={display.text}>{traceButton ? <Anchor component="button" type="button" ff="monospace" fz="inherit" title={display.text} onClick={event => { event.stopPropagation(); onTrace(); }}>{shortTraceId(display.text)}</Anchor> : traceHref ? <Anchor ff="monospace" fz="inherit" title={display.text} href={traceHref} onClick={event => {
       if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
         event.preventDefault(); event.stopPropagation(); onTrace();
       }
-    }}>{(display.text.length > 16 ? `${display.text.slice(0,16)}…` : display.text)}</Anchor> : <Text inherit ff="monospace" title={display.text}>{(display.text.length > 16 ? `${display.text.slice(0,16)}…` : display.text)}</Text>}</TraceIdCopy>;
+    }}>{shortTraceId(display.text)}</Anchor> : <Text inherit ff="monospace" title={display.text}>{shortTraceId(display.text)}</Text>}</TraceIdCopy>;
     case "service_link": return <Anchor fz="inherit" title={display.text} className="dashboard-dimension-nowrap" style={{display:"block",maxWidth:"100%"}} component="button" type="button" onClick={event => {
       event.stopPropagation();
       if (display.variable && value !== null) onService(display.variable, display.text);

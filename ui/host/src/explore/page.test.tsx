@@ -69,6 +69,14 @@ async function render(initial: Partial<ExploreSearch> = {}, strict = false, rout
 }
 
 describe("ExplorePage", () => {
+  it("omits Ran as when the submitted query is already canonical", async () => {
+    const { ui, type, click, wait } = await render();
+    await type("spans | count() by service");
+    await click("Run");
+    await wait(() => expect(ui.getByText("42")).toBeTruthy());
+    expect(ui.queryByText("Ran as")).toBeNull();
+  });
+
   it("shows an example in the empty editor and disables Run on empty text", async () => {
     const { ui } = await render();
     expect(ui.getByText("Type a query above and press Enter.")).toBeTruthy();
@@ -109,7 +117,7 @@ describe("ExplorePage", () => {
   it("parses, runs one panel with the compiled query and shows the canonical text", async () => {
     parse = async body => json(parsed(body.text, "spans | count() by service"));
     const { ui, type, click, wait, onSearch } = await render();
-    await type("spans | count() by service");
+    await type("spans | count() by SERVICE");
     await click("Run");
     await wait(() => expect(ui.getByRole("status").textContent).toContain("Ran as spans | count() by service"));
     const [body] = bodies("/api/queries/run");
@@ -118,7 +126,7 @@ describe("ExplorePage", () => {
     expect(body.dashboard.panels).toEqual([{ id: "explore", title: "spans | count() by service", viz: "table", query: { from: "spans", measures: ["count()"], by: ["service"] }, drill: "traces" }]);
     expect(body.time).toEqual({ range: "1h", refresh: "off" });
     // A run of a new query is a history entry of its own.
-    expect(onSearch).toHaveBeenCalledWith(expect.objectContaining({ q: "spans | count() by service", viz: "table" }), false);
+    expect(onSearch).toHaveBeenCalledWith(expect.objectContaining({ q: "spans | count() by SERVICE", viz: "table" }), false);
     expect(ui.getByText("Grouped by service")).toBeTruthy();
   });
 
@@ -156,7 +164,7 @@ describe("ExplorePage", () => {
 
   it("runs a shared link on open under StrictMode's remount", async () => {
     const { ui, wait } = await render({ q: "spans | count() by service" }, true);
-    await wait(() => expect(ui.getByRole("status").textContent).toContain("Ran as"));
+    await wait(() => expect(ui.getByRole("status").textContent).toBe("Result"));
   });
 
   it("restores an entry's own text and window on Back after a range change, without rewriting it", async () => {
@@ -193,7 +201,7 @@ describe("ExplorePage", () => {
     const { ui, type, click, wait } = await render();
     await type("spans | count() by service");
     await click("Run");
-    await wait(() => expect(ui.getByRole("status").textContent).toContain("Ran as"));
+    await wait(() => expect(ui.getByRole("status").textContent).toBe("Result"));
     await act(async () => ui.getByRole("tab", { name: "SQL" }).click());
     await wait(() => expect(document.querySelector("[data-sql-hint]")?.textContent).toMatch(/the PitotQL query is not converted.*\$__window\(time_column\)/));
     expect(ui.getByRole("status").textContent).toBe("Result of the last PitotQL run");
@@ -201,7 +209,7 @@ describe("ExplorePage", () => {
 
   it("fits the empty state to the tab", async () => {
     const { ui } = await render({ tab: "builder" });
-    await vi.waitFor(() => expect(ui.getByText("Build a query above and press Run.")).toBeTruthy());
+    await vi.waitFor(() => expect(ui.getByLabelText("Measure 1 function", { selector: "input" })).toBeTruthy());
     expect(ui.queryByText("Type a query above and press Enter.")).toBeNull();
   });
 
@@ -220,7 +228,7 @@ describe("ExplorePage", () => {
     const { ui, type, click, wait } = await render();
     await type("spans where servce:a");
     await click("Run");
-    await wait(() => expect(ui.getByRole("alert").textContent).toBe("unknown field servce (did you mean service?)"));
+    await wait(() => expect(ui.getByRole("alert").textContent).toBe("Unknown field servce. Did you mean service?"));
     expect(bodies("/api/queries/run")).toHaveLength(0);
   });
 
@@ -233,14 +241,14 @@ describe("ExplorePage", () => {
     await click("Run");
     const editor = ui.getByRole("textbox", { name: kind === "sql" ? "Explore SQL" : "PitotQL query" });
     await wait(() => expect(editor.getAttribute("aria-invalid")).toBe("true"));
-    expect(ui.getByRole("alert").textContent).toContain(problem.message);
+    expect(ui.getByRole("alert").textContent?.toLowerCase()).toContain(problem.message);
     const marks: { from: number; to: number; message: string }[] = [];
     forEachDiagnostic(EditorView.findFromDOM(editor)!.state, (diagnostic, from, to) => {
       if (diagnostic.severity === "error") marks.push({ from, to, message: diagnostic.message });
     });
     expect(marks).toEqual([{ from: 0, to: source.length, message: `${problem.message} (${problem.hint})` }]);
     expect(document.querySelector("[data-panel-error]")).toBeNull();
-    expect(document.querySelector("[data-explore-empty]")).not.toBeNull();
+    expect(document.querySelector("[data-explore-empty]")).toBeNull();
     const save = ui.getByRole("button", { name: "Save to dashboard" });
     expect(save.getAttribute("aria-disabled")).toBe("true");
     expect(document.getElementById(save.getAttribute("aria-describedby")!)?.textContent).toBe("The last run failed; saving needs a run that works");
@@ -266,7 +274,7 @@ describe("ExplorePage", () => {
     const { ui, type, click, wait } = await render();
     await type("spans | cuont()");
     await click("Run");
-    await wait(() => expect(ui.getByRole("alert").textContent).toContain("unknown function cuont"));
+    await wait(() => expect(ui.getByRole("alert").textContent).toContain("Unknown function cuont."));
     await click("Replace with count");
     expect(ui.getByRole("textbox", { name: "PitotQL query" }).textContent).toBe("spans | count()");
     expect(ui.queryByRole("alert")).toBeNull();
@@ -283,7 +291,7 @@ describe("ExplorePage", () => {
     await click("Run");
     await wait(() => expect(ui.getAllByRole("alert")).toHaveLength(2));
     await click("Replace with count");
-    expect(ui.getAllByRole("alert").map(alert => alert.textContent)).toEqual(["unknown function p59"]);
+    expect(ui.getAllByRole("alert").map(alert => alert.textContent)).toEqual(["Unknown function p59."]);
     await click("Replace with p95");
     expect(ui.getByRole("textbox", { name: "PitotQL query" }).textContent).toBe("spans | count(), p95(duration) by service");
     expect(ui.queryByRole("alert")).toBeNull();
@@ -321,7 +329,7 @@ describe("ExplorePage", () => {
     parse = async () => json({ code: "invalid_pitotql", message: "The query has problems.", problems: [{ path: "text", message: "unknown function cuont", span: { start: 8, end: 13 } }] }, 400);
     await type("spans | cuont() by service");
     await click("Run");
-    await wait(() => expect(ui.getByRole("alert").textContent).toBe("unknown function cuont"));
+    await wait(() => expect(ui.getByRole("alert").textContent).toBe("Unknown function cuont."));
     expect(document.querySelector("[data-pitotql-notices]")).toBeNull();
     // Notices for text the user has since changed are not shown.
     let answer!: () => void;
@@ -377,7 +385,7 @@ describe("ExplorePage", () => {
     parse = async () => json({ code: "invalid_pitotql", message: "The query has problems.", problems: [{ path: "text", message: "unknown field nosuchcol" }] }, 400);
     await type("spans | count() by nosuchcol");
     await click("Run");
-    await wait(() => expect(ui.getByRole("alert").textContent).toBe("unknown field nosuchcol"));
+    await wait(() => expect(ui.getByRole("alert").textContent).toBe("Unknown field nosuchcol."));
     expect(save().getAttribute("aria-disabled")).toBe("true");
     expect(reason()).toBe("The last run failed; saving needs a run that works");
     await type("spans | count() by operation");
@@ -459,17 +467,17 @@ describe("ExplorePage", () => {
     const { ui, type, click, pick, wait } = await render();
     await type("spans | count() by service");
     await click("Run");
-    await wait(() => expect(ui.getByRole("status").textContent).toContain("Ran as"));
+    await wait(() => expect(ui.getByRole("status").textContent).toBe("Result"));
     let answer: (response: Response) => void = () => {};
     runQuery = () => new Promise(resolve => { answer = resolve; });
     await click("Run");
     expect(ui.getByRole("status").textContent).toBe("Running the query…");
     await act(async () => answer(json({ results: [{ id: "explore", status: "ok", elapsed_ms: 3, frame }] })));
-    await wait(() => expect(ui.getByRole("status").textContent).toContain("Ran as"));
+    await wait(() => expect(ui.getByRole("status").textContent).toBe("Result"));
     await pick("Last 24 hours");
     expect(ui.getByRole("status").textContent).toBe("Running the query…");
     await act(async () => answer(json({ results: [{ id: "explore", status: "ok", elapsed_ms: 3, frame }] })));
-    await wait(() => expect(ui.getByRole("status").textContent).toContain("Ran as"));
+    await wait(() => expect(ui.getByRole("status").textContent).toBe("Result"));
   });
 
   it("marks a result stale when the window changes and the rerun fails", async () => {
@@ -529,7 +537,7 @@ describe("ExplorePage", () => {
     const { ui, type, wait, search } = await render();
     await type("spans ||");
     await act(async () => ui.getByRole("tab", { name: "Builder" }).click());
-    await wait(() => expect(ui.getByRole("alert").textContent).toBe("unexpected |"));
+    await wait(() => expect(ui.getByRole("alert").textContent).toBe("Unexpected |."));
     expect(search().tab).toBe("query");
   });
 

@@ -9,6 +9,7 @@ const dataComponents = new Set([
   "src/dashboards/inspect.tsx",
   "src/dashboards/trace/detail.tsx",
   "src/dashboards/trace/span-details.tsx",
+  "src/dashboards/trace/time-ruler.tsx",
   "src/dashboards/trace/waterfall.tsx",
   "src/dashboards/viz/cell-text.tsx",
   "src/dashboards/viz/row-panel.tsx",

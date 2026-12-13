@@ -258,7 +258,7 @@ it("renders the existing waterfall and correlated logs with visible truncation",
   const row = document.body.querySelector('[aria-label^="cart on checkout took"]')!.closest("tr")!;
   try {
     expect(document.body.querySelector('[role="dialog"]')?.getAttribute("aria-labelledby")).toBeTruthy();
-    expect(document.getElementById(document.body.querySelector('[role="dialog"]')!.getAttribute("aria-labelledby")!)?.textContent).toBe("Trace");
+    expect(document.getElementById(document.body.querySelector('[role="dialog"]')!.getAttribute("aria-labelledby")!)?.textContent).toBe("Example traces");
     // A span opens its details, read through the client.
     await act(async () => { row.click(); await tick(); });
     expect(wire.span).toHaveBeenCalledWith("abc", expect.objectContaining({ span_id: "root" }), expect.anything());

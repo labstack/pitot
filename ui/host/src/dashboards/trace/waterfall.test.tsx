@@ -5,6 +5,31 @@ import { expect, it, vi } from "vitest";
 import { pitotTheme, pitotCssVariables } from "../../../../theme";
 import { Waterfall } from "./waterfall";
 import type { TraceSpan } from "../../../../contracts";
+import { within } from "@testing-library/dom";
+
+it("collapses and restores a parent’s descendants without opening span details", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const node = document.createElement("div"); document.body.append(node);
+  const root = createRoot(node);
+  const parent: TraceSpan = { span_id: "r", start: new Date(0).toISOString(), duration_ms: 10, operation: "request", service: "edge", kind: "SPAN_KIND_SERVER", status: "STATUS_CODE_OK" };
+  const spans = [parent, { ...parent, span_id: "c", parent_span_id: "r", operation: "lookup" }, { ...parent, span_id: "g", parent_span_id: "c", operation: "read" }, { ...parent, span_id: "s", operation: "sibling" }];
+  const onSpan = vi.fn();
+  const ui = within(node);
+  try {
+    await act(async () => root.render(<MantineProvider env="test"><Waterfall spans={spans} dark={false} onSpan={onSpan} /></MantineProvider>));
+    const toggle = ui.getByRole("button", { name: "Collapse request" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => toggle.click());
+    expect(ui.queryByText("lookup")).toBeNull();
+    expect(ui.queryByText("read")).toBeNull();
+    expect(ui.getByText("sibling")).toBeTruthy();
+    expect(onSpan).not.toHaveBeenCalled();
+    await act(async () => ui.getByRole("button", { name: "Expand request" }).click());
+    expect(ui.getByText("read")).toBeTruthy();
+  } finally {
+    await act(async () => root.unmount()); node.remove(); vi.unstubAllGlobals();
+  }
+});
 
 it("marks critical segments with a band and preserves error indicators and accessible descriptions", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -20,8 +45,8 @@ it("marks critical segments with a band and preserves error indicators and acces
     expect(node.querySelector('[aria-label="Error"]')).not.toBeNull();
     expect(node.querySelectorAll("[data-critical-path-segment]")).toHaveLength(1);
     const band = node.querySelector<HTMLElement>("[data-critical-path-segment]")!;
-    expect(band.style.height).toBe("3px");
-    expect(band.style.background).toContain("--mantine-color-text");
+    expect(band.style.height).toBe("100%");
+    expect(band.style.getPropertyValue("--span-fill")).toMatch(/^#/);
     expect(band.style.outline).toBe("");
     expect(band.style.minWidth).toBe("");
     await render(false);

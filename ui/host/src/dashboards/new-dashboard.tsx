@@ -30,12 +30,12 @@ export function NewDashboard({ onClose, onCreated }: { onClose(): void; onCreate
     }
   };
 
-  return <Modal opened onClose={discard.request} closeOnEscape={false} title="New dashboard" size="min(1280px, 100vw - 32px)" onKeyDown={discard.onKeyDown}>
+  return <Modal opened onClose={discard.request} closeOnEscape={false} title="New dashboard" size="xl" onKeyDown={discard.onKeyDown}>
     {discard.prompt}
-    <Stack gap={0}>
-      <TextInput label="Dashboard name" px="lg" value={name} onChange={event => setName(event.currentTarget.value)} data-autofocus required />
+    <Stack gap="md">
+      <TextInput label="Dashboard name" value={name} onChange={event => setName(event.currentTarget.value)} data-autofocus required />
       <ExplorePage search={search} onSearch={setSearch}
-        context={{ spec: { version: 1, name: named || "New dashboard", time: { range: search.range }, panels: [] }, vars: {}, onDirtyChange: setQueryDirty, cancel: discard.request, save: { label: "Create dashboard", run: create } }} />
+        context={{ spec: { version: 1, name: named || "New dashboard", time: { range: search.range }, panels: [] }, vars: {}, footer: true, onDirtyChange: setQueryDirty, cancel: discard.request, save: { label: "Create dashboard", run: create } }} />
     </Stack>
   </Modal>;
 }

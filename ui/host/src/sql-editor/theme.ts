@@ -4,14 +4,15 @@ import { tags } from "@lezer/highlight";
 import { fonts } from "../../../tokens";
 
 export const sqlTheme = EditorView.theme({
-  "&": { color: "var(--mantine-color-text)", backgroundColor: "var(--labstack-inset)", border: "1px solid var(--mantine-color-default-border)", borderRadius: "var(--mantine-radius-sm)" },
-  "&.cm-focused": { outline: "2px solid var(--mantine-color-accent-filled)", outlineOffset: "2px" },
+  "&": { color: "var(--mantine-color-text)", backgroundColor: "var(--mantine-color-default)", border: "1px solid var(--mantine-color-default-border)", borderRadius: "var(--mantine-radius-sm)" },
+  "&.cm-focused": { borderColor: "var(--labstack-text)", boxShadow: "inset 0 0 0 1px var(--labstack-text)", outline: "none" },
   ".cm-scroller": { fontFamily: fonts.mono, fontSize: "var(--mantine-font-size-sm)", lineHeight: "1.6", minHeight: "160px", maxHeight: "40vh", overflow: "auto" },
   ".cm-content": { padding: "10px 0", caretColor: "var(--labstack-focus)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--labstack-focus)" },
   ".cm-gutters": { backgroundColor: "var(--mantine-color-default)", color: "var(--mantine-color-dimmed)", borderColor: "var(--labstack-border-soft)", borderRadius: "var(--mantine-radius-sm) 0 0 var(--mantine-radius-sm)" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": { backgroundColor: "var(--mantine-color-accent-light-hover)" },
-  ".cm-activeLine": { backgroundColor: "var(--mantine-color-accent-light)" },
+  "&.cm-focused .cm-activeLine": { backgroundColor: "var(--mantine-color-accent-light)" },
+  "&:not(.cm-focused) .cm-activeLine": { backgroundColor: "transparent" },
   // CodeMirror's own placeholder grey is 3.5:1 on white; comments' grey clears AA on both lines.
   ".cm-placeholder": { color: "var(--mantine-color-dimmed)", fontStyle: "italic" },
   ".cm-tooltip": { color: "var(--mantine-color-text)", backgroundColor: "var(--mantine-color-body)", border: "1px solid var(--labstack-border)", borderRadius: "var(--mantine-radius-sm)" },

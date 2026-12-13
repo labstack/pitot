@@ -92,7 +92,11 @@ function chartSeries(frame: Frame, panel: Panel) {
   return visibleSeries(series, panel);
 }
 
-function baseOption(theme: ChartTheme, unit?: string): Option {
+export function chartAxisLabel(theme: ChartTheme) {
+  return { color: theme.muted, fontFamily: theme.axisFont, fontSize: 11, hideOverlap: true };
+}
+
+export function baseOption(theme: ChartTheme, unit?: string): Option {
   return {
     animationDuration: 200,
     textStyle: { fontFamily: theme.font, color: theme.muted, fontSize: 12 },
@@ -238,7 +242,7 @@ export function timeseriesOption(panel: Panel, result: PanelResult, theme: Chart
     lineStyle: { width: 1, type: "dashed", color: theme.muted },
     itemStyle: { color: theme.muted },
   })) : [];
-  const axes = units.map((axisUnit, i) => ({ ...(panel.options?.scale === "log" ? { splitNumber: valueAxisTicks(plotHeight) } : bounds[i]), type: panel.options?.scale === "log" ? "log" : "value", position: i === 0 ? "left" : "right", offset: Math.max(0, i - 1) * 56, axisLine: { show: false }, splitLine: { show: i === 0, lineStyle: { color: theme.grid } }, axisLabel: { color: theme.muted, fontFamily: theme.axisFont, fontSize: 11, hideOverlap: true, formatter: formatAxis(axisUnit, panel.options?.scale === "log" ? undefined : bounds[i]) } }));
+  const axes = units.map((axisUnit, i) => ({ ...(panel.options?.scale === "log" ? { splitNumber: valueAxisTicks(plotHeight) } : bounds[i]), type: panel.options?.scale === "log" ? "log" : "value", position: i === 0 ? "left" : "right", offset: Math.max(0, i - 1) * 56, axisLine: { show: false }, splitLine: { show: i === 0, lineStyle: { color: theme.grid } }, axisLabel: { ...chartAxisLabel(theme), formatter: formatAxis(axisUnit, panel.options?.scale === "log" ? undefined : bounds[i]) } }));
   return layoutEndLabels({
     ...baseOption(theme, unit),
     tooltip: { ...(baseOption(theme, unit).tooltip as object), formatter: htmlTooltip((value, name) => formatValue([...current, ...previousSeries].find(s => s.name === name || `${s.name} · previous` === name)?.unit ?? panel.unit, value), true) },
@@ -246,7 +250,7 @@ export function timeseriesOption(panel: Panel, result: PanelResult, theme: Chart
     legendTopIfShown: legendLayout.top,
     endLabelWindow: Math.max(.05, ((spanMs(result.interval) ?? 0) * 1.1) / Math.max(1, (result.to_ms ?? 0) - (result.from_ms ?? 0))),
     grid: { left: 8, right: 16 + (direct ? endWidth : 0) + Math.max(0, units.length - 2) * 56, top: legendTop, bottom: visible.hidden ? 24 : 8, containLabel: true },
-    xAxis: { type: "time", min: result.from_ms, max: result.to_ms, axisLine: { lineStyle: { color: theme.grid } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { color: theme.muted, fontFamily: theme.axisFont, fontSize: 11, ...timeAxisLabels(result, size.width - (direct ? endWidth : 0) - 64) } },
+    xAxis: { type: "time", min: result.from_ms, max: result.to_ms, axisLine: { lineStyle: { color: theme.grid } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { ...chartAxisLabel(theme), ...timeAxisLabels(result, size.width - (direct ? endWidth : 0) - 64) } },
     yAxis: axes.length === 1 ? axes[0] : axes,
     series: [...lines, ...previous],
     graphic: hiddenSeriesNote(visible.hidden, theme.muted),

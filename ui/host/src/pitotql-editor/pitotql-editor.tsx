@@ -46,6 +46,13 @@ export type PitotqlEditorProps = {
 };
 
 const describe = (item: Problem | Notice) => item.message + ("hint" in item && item.hint ? ` (${item.hint})` : "");
+const problemCopy = (problem: Problem) => {
+  const [message, suggestion] = problem.message.split(/; (?=did you mean )/i);
+  const copy = suggestion && !problem.fix_its?.length ? `${message}. ${suggestion[0].toUpperCase()}${suggestion.slice(1)}` : message;
+  const text = copy.charAt(0).toUpperCase() + copy.slice(1);
+  const hint = problem.hint && !problem.fix_its?.length ? ` ${problem.hint.charAt(0).toUpperCase()}${problem.hint.slice(1)}` : "";
+  return `${text}${/[.!?]$/.test(text) ? "" : "."}${hint}`;
+};
 
 /**
  * What a fix-it leaves standing: items it touches and whole-query problems go,
@@ -181,7 +188,7 @@ export function PitotqlEditor(props: PitotqlEditorProps) {
     <div ref={host} />
     {schemaNote && listOpen && <Text size="xs" c="dimmed" mt={4} data-completion-note>Suggestions: {schemaNote}</Text>}
     {problems.length > 0 && <Stack gap={4} mt="xs" data-pitotql-problems>{problems.map((problem, index) =>
-      <Group key={index} gap={6} wrap="wrap"><Text id={`${ids}p${index}`} role="alert" size="sm" c="bad">{describe(problem)}</Text>{fixes(problem, `${ids}p${index}`)}</Group>)}</Stack>}
+      <Group key={index} gap={6} wrap="wrap"><Text id={`${ids}p${index}`} role="alert" size="sm" c="bad">{problemCopy(problem)}</Text>{fixes(problem, `${ids}p${index}`)}</Group>)}</Stack>}
     {notices.length > 0 && <Stack gap={4} mt="xs" data-pitotql-notices>{notices.map((notice, index) =>
       <Group key={index} gap={6} wrap="wrap"><Text id={`${ids}n${index}`} size="xs" c="dimmed">{notice.message}</Text>{fixes(notice, `${ids}n${index}`)}</Group>)}</Stack>}
   </div>;

@@ -1,4 +1,4 @@
-import { TraceIdCopy } from "../../trace-id-copy";
+import { shortTraceId, TraceIdCopy } from "../../trace-id-copy";
 import { statusLabel } from "./status-label";
 import { StatusBadge } from "@labstack/ui";
 import { ActionIcon, Anchor, Group, Text } from "@mantine/core";
@@ -15,17 +15,23 @@ import { RowText } from "./cell-text";
 import { seriesSlot } from "../../../../chart";
 import { plural } from "../../../../format";
 
-const traceIdStyle: CSSProperties = { display: "block", width: "17ch", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+const traceIdStyle: CSSProperties = { display: "block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
 const traceStatuses: Record<string, string> = { STATUS_CODE_ERROR: "Error", STATUS_CODE_OK: "OK", STATUS_CODE_UNSET: "Unset" };
 
 const serviceStyle: CSSProperties = { display: "block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
-function severityLabel(value: unknown): string {
+export function severityLabel(value: unknown): string {
   const raw = String(value ?? "").trim().toUpperCase().replace(/^SEVERITY_NUMBER_/, "");
   if (raw === "CRITICAL") return "FATAL";
   if (raw === "WARNING") return "WARN";
   const numeric = Number(raw);
   if (/^\d+$/.test(raw) && numeric >= 1 && numeric <= 24) return ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"][Math.floor((numeric - 1) / 4)];
   return raw.match(/^(TRACE|DEBUG|INFO|WARN|ERROR|FATAL)[2-4]?$/)?.[1] ?? "—";
+}
+
+export function LogSeverity({ value }: { value: unknown }) {
+  const label = severityLabel(value);
+  const tone = label === "ERROR" || label === "FATAL" ? "danger" : label === "WARN" ? "warning" : label === "INFO" ? "info" : "neutral";
+  return <span title={String(value ?? "UNSPECIFIED")}><StatusBadge tone={tone}>{statusLabel(label)}</StatusBadge></span>;
 }
 
 export function RowPanel(props: AnalysisProps) {
@@ -36,16 +42,16 @@ export function RowPanel(props: AnalysisProps) {
     const name = column.name;
     if (name === "trace_id" && value) {
       const target = makeDrill(props.panel, props.result, selection);
-      if (!target) return <TraceIdCopy value={String(value)}><Text inherit ff="monospace" style={traceIdStyle} title={String(value)} data-trace-id={String(value)}>{(String(value).length > 16 ? `${String(value).slice(0,16)}…` : String(value))}</Text></TraceIdCopy>;
+      if (!target) return <TraceIdCopy value={String(value)}><Text inherit ff="monospace" style={traceIdStyle} title={String(value)} data-trace-id={String(value)}>{shortTraceId(String(value))}</Text></TraceIdCopy>;
       if (props.traceLinks === "button") return <TraceIdCopy value={String(value)}><Anchor component="button" type="button" fz="inherit" style={traceIdStyle} title={String(value)} data-trace-id={String(value)} ff="monospace" onClick={event => {
         event.stopPropagation(); props.onPoint?.(selection);
-      }}>{(String(value).length > 16 ? `${String(value).slice(0,16)}…` : String(value))}</Anchor></TraceIdCopy>;
+      }}>{shortTraceId(String(value))}</Anchor></TraceIdCopy>;
       const href = drillHref(window.location.href, target);
       return <TraceIdCopy value={String(value)}><Anchor fz="inherit" style={traceIdStyle} title={String(value)} data-trace-id={String(value)} ff="monospace" href={href} onClick={event => {
         if (props.onPoint && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
           event.preventDefault(); event.stopPropagation(); props.onPoint(selection);
         }
-      }}>{(String(value).length > 16 ? `${String(value).slice(0,16)}…` : String(value))}</Anchor></TraceIdCopy>;
+      }}>{shortTraceId(String(value))}</Anchor></TraceIdCopy>;
     }
     const exclude = props.controls?.exclude;
     if (exclude && props.panel.viz === "traces" && (name === "service" || name === "operation") && value) {
@@ -58,12 +64,12 @@ export function RowPanel(props: AnalysisProps) {
     if (name === "service" && value) return props.onSelect
       ? <Anchor fz="inherit" component="button" type="button" className="dashboard-dimension-nowrap" style={serviceStyle} title={String(value)} onClick={() => props.onSelect?.(String(value))}>{String(value)}</Anchor>
       : <Text inherit className="dashboard-dimension-nowrap" style={serviceStyle} title={String(value)}>{String(value)}</Text>;
-    if (name === "health" || name === "severity" || name === "status") {
-      const severity = name === "severity" ? severityLabel(value) : undefined;
-      const bad = severity ? severity === "ERROR" || severity === "FATAL" : String(value).includes("ERROR") || value === "FATAL" || value === "CRITICAL" || value === "unhealthy";
-      const warn = severity ? severity === "WARN" : value === "degraded" || String(value).startsWith("WARN");
-      const label = severity ?? (name === "status" ? traceStatuses[String(value)] ?? String(value ?? "Unknown") : String(value ?? "Unknown"));
-      return <span title={String(value ?? "UNSPECIFIED")} style={{ display: "flex", alignItems: "center", minHeight: "1lh" }}><StatusBadge tone={bad ? "danger" : warn ? "warning" : "neutral"}>{statusLabel(label)}</StatusBadge></span>;
+    if (name === "severity") return <LogSeverity value={value} />;
+    if (name === "health" || name === "status") {
+      const bad = String(value).includes("ERROR") || value === "FATAL" || value === "CRITICAL" || value === "unhealthy";
+      const warn = value === "degraded" || String(value).startsWith("WARN");
+      const label = name === "status" ? traceStatuses[String(value)] ?? String(value ?? "Unknown") : String(value ?? "Unknown");
+      return <span title={String(value ?? "UNSPECIFIED")} style={{ display: "flex", alignItems: "center", minHeight: "1lh" }}><StatusBadge tone={bad ? "danger" : warn ? "warning" : label === "OK" ? "success" : "neutral"}>{statusLabel(label)}</StatusBadge></span>;
     }
     if (name === "body" || name === "body_template") return <RowText text={String(value ?? "")} template={name === "body_template"} highlight={props.panel.options?.highlight} />;
     if (name === "trend") {

@@ -49,6 +49,15 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); client.clear(); document.body.innerHTML = ""; vi.unstubAllGlobals(); });
 
+it("shows a save from a server five seconds ahead as happening now", async () => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse(record.updated_at) - 5000);
+  try {
+    await render();
+    expect(document.querySelector('[aria-label="Saved versions"] time')?.textContent).toBe("now");
+    expect(document.querySelector<HTMLElement>('[aria-label="Saved versions"] time')?.title).toContain("UTC");
+  } finally { now.mockRestore(); }
+});
+
 it.each(["light", "dark"] as const)("queries only while open and shows authors, messages, absolute titles and server changes with a read-only spec in %s", async theme => {
   scheme = theme;
   await render(false); expect(api.listVersions).not.toHaveBeenCalled();
@@ -60,7 +69,7 @@ it.each(["light", "dark"] as const)("queries only while open and shows authors, 
   expect(document.body.textContent).toContain("Old 2"); expect(document.body.textContent).toContain("~ Note: title");
   expect(document.body.textContent?.match(/Layout adjusted/g)).toHaveLength(1);
   expect(document.body.textContent).toContain("Dashboard: name");
-  await act(async () => button("Spec").click());
+  await act(async () => button("View JSON").click());
   expect(document.body.textContent).toContain("Historical content 2");
   expect(client.getQueryData(["dashboard", "board"])).toBeUndefined();
   expect(document.querySelector("textarea,input")).toBeNull();
