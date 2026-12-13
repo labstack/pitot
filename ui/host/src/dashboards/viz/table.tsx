@@ -160,7 +160,7 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
     : panel.viz === "log_patterns" ? ({ severity: 100, service: 140, count: 140, trend: 100 } as Record<string, number>)[name] : undefined;
   const minWidth=inspect ? undefined : panel.viz === "logs" && columns.some(c=>c.id==="body") ? fixedWidths.reduce((sum,n)=>sum+n,0)+Math.max(180,...fixedWidths) : panel.viz === "log_patterns" ? 660 : undefined;
   return <Box className="dashboard-table-box" data-viz={inspect ? "data" : panel.viz} data-single-column={columns.length === 1 || undefined}>
-    {!inspect && panel.viz === "table" && columns.length > 0 && <NativeSelect className="dashboard-table-phone-sort" size="xs" label="Sort by"
+    {!inspect && panel.viz === "table" && columns.length > 0 && rows.length > 1 && <NativeSelect className="dashboard-table-phone-sort" size="xs" label="Sort by"
       value={sorting[0] ? JSON.stringify([sorting[0].id, sorting[0].desc]) : ""}
       onChange={event => {
         const value = event.currentTarget.value;
@@ -174,10 +174,11 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
           : type === "number" ? ["highest first", "lowest first"]
           : type === "time" ? ["newest first", "oldest first"]
           : ["Z to A", "A to Z"];
-        return [
+        const choices = [
           {value: JSON.stringify([column.id, true]), label: `${column.header}, ${descending}`},
           {value: JSON.stringify([column.id, false]), label: `${column.header}, ${ascending}`},
         ];
+        return ascending === "A to Z" ? choices.reverse() : choices;
       })]} />}
 
     <Table className="dashboard-table" stickyHeader highlightOnHover style={{minWidth, ...(panel.viz === "traces" ? { width: "100%", tableLayout: "auto" } : {}) }}>

@@ -1,5 +1,5 @@
 import { PanelGrid } from "./grid";
-import { gridPixels, gridUnit, phonePanelQuery, unitsPerRow } from "./layout";
+import { gridPixels, gridUnit, unitsPerRow } from "./layout";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
@@ -24,6 +24,7 @@ const cleanups: (() => void)[] = [];
 const fetchMock = vi.fn<typeof fetch>();
 let measuredWidth = 1200;
 let reportWidth: ((width: number) => void) | undefined;
+let reportContent: ((width: number) => void) | undefined;
 const rendered = (items: Layout): Layout => items.map(item => ({ ...item, y: item.y * unitsPerRow, h: item.h * unitsPerRow }));
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 beforeEach(() => {
@@ -32,11 +33,13 @@ beforeEach(() => {
   grid.current = undefined;
   measuredWidth = 1200;
   reportWidth = undefined;
+  reportContent = undefined;
   vi.stubGlobal("ResizeObserver", class {
     constructor(private callback: ResizeObserverCallback) {}
     observe(target: Element) {
       const report = (width:number) => this.callback([{ target, contentRect: { width } } as ResizeObserverEntry], this as unknown as ResizeObserver);
       if(!target.closest("[data-panel]"))reportWidth=report;
+      if (!reportContent && target.classList.contains("dashboard-panel-intrinsic")) reportContent = report;
       if (measuredWidth > 0) report(measuredWidth);
     }
     unobserve() {}
@@ -240,38 +243,37 @@ it("ignores narrow breakpoint stop events and never dirties or saves the compact
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-it("does not reuse a resized table's uncapped phone measurement on the medium grid", async () => {
-  const phone = Object.assign(new EventTarget(), {matches: false, media: phonePanelQuery});
-  const matchMedia = window.matchMedia.bind(window);
-  vi.stubGlobal("matchMedia", (query: string) => query === phonePanelQuery ? phone : matchMedia(query));
+it("only uses a resized table's uncapped measurement while its rows are stacked", async () => {
+  let stacked = false;
   const rect = HTMLElement.prototype.getBoundingClientRect;
   const boxes = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function(this: HTMLElement) {
-    return this.classList.contains("dashboard-panel-intrinsic") ? new DOMRect(0, 0, 320, phone.matches ? 2400 : 210) : rect.call(this);
+    return this.classList.contains("dashboard-panel-intrinsic") ? new DOMRect(0, 0, 320, stacked ? 2400 : 210) : rect.call(this);
   });
   const table: DashboardSpec = {...spec, panels: [{
-    id: "table", title: "Table", viz: "table", grid: {x: 0, y: 0, w: 6, h: 3, auto_height: true},
+    id: "table", title: "Table", viz: "table", grid: {x: 0, y: 0, w: 12, h: 3, auto_height: true},
   }]};
-  const atWidth = (width: number) => act(async () => {
-    phone.matches = width < 480;
-    phone.dispatchEvent(Object.assign(new Event("change"), {matches: phone.matches}));
-    reportWidth!(width);
-  });
   try {
-    await render(true, table, false, {results: [{id: "table", status: "ok", elapsed_ms: 0, frame: {
+    const {host} = await render(true, table, false, {results: [{id: "table", status: "ok", elapsed_ms: 0, frame: {
       columns: [{name: "count", role: "measure", type: "number"}], values: [[10]], rows: 1,
     }}]});
+    const atWidth = (width: number, stack: boolean) => act(async () => {
+      stacked = stack;
+      // In the browser the table's container query controls whether the header is visible.
+      host.querySelector("thead")!.style.display = stack ? "none" : "";
+      if (stack) expect(getComputedStyle(host.querySelector("thead")!).display).toBe("none");
+      reportWidth!(width);
+      reportContent!(width);
+    });
     const old = grid.current!.layouts.lg[0];
     const resized = {...old, h: old.h + unitsPerRow};
     await act(async () => grid.current!.onResizeStop([resized], old, resized));
     expect(grid.current!.layouts.lg[0].h).toBe(resized.h);
-    await atWidth(390);
+    await atWidth(512, true);
+    expect(grid.current!.width).toBe(512);
     expect(gridPixels(grid.current!.layouts.sm[0].h)).toBeGreaterThan(2400);
-    // ResizeObserver can report the wider grid before the media query updates.
-    await act(async () => reportWidth!(900));
+    await atWidth(900, false);
     expect(grid.current!.layouts.md[0].h).toBe(3 * unitsPerRow);
-    await atWidth(900);
-    expect(grid.current!.layouts.md[0].h).toBe(3 * unitsPerRow);
-    await atWidth(1200);
+    await atWidth(1200, false);
     expect(grid.current!.layouts.lg[0].h).toBe(resized.h);
   } finally {
     boxes.mockRestore();

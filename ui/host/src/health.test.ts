@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { healthMarkColor, healthSymbol } from "../../chart";
+import { contrastRatio } from "@labstack/ui";
+import { chartTheme, healthMarkColor, healthSymbol } from "../../chart";
 import {serviceMapModel} from "../../panels/rollups";
 import {layoutServiceMapRaw} from "./dashboards/viz/service-map-layout";
 import {demoFrame} from "../tests/service-map-demo";
@@ -26,6 +27,11 @@ describe("status encoding", () => {
     for (const health of ["healthy", "degraded", "unhealthy", "unknown"]) {
       expect(healthMarkColor(health, dark)).toMatch(/^#[0-9a-f]{6}$/i);
     }
+  });
+  it("uses an opaque light Unknown mark near the graphic contrast minimum", () => {
+    const contrast = contrastRatio(healthMarkColor("unknown", false), chartTheme(false).surface);
+    expect(contrast).toBeGreaterThanOrEqual(3);
+    expect(contrast).toBeLessThan(3.4);
   });
 });
 

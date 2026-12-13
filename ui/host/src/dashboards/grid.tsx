@@ -1,6 +1,5 @@
 import { DataState, Notice, toast } from "@labstack/ui";
 import { Box, Button, Group, Modal, Text, Tooltip } from "@mantine/core";
-import { useMediaQuery } from "@mantine/hooks";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Responsive, verticalCompactor, type Layout } from "react-grid-layout";
@@ -15,7 +14,7 @@ import { explainPrompt, fixPrompt, panelContext, type ExplainContext } from "./e
 import { writeClipboard } from "../copy";
 import type { TurnOptions } from "../app-context";
 
-import { gridUnit, unitsPerRow, gridPixels, margin, defaultRows, contentRows, savedLayout, usesContentHeight, fullscreenPanelHeight, useWindowHeight, phonePanelQuery } from "./layout";
+import { gridUnit, unitsPerRow, gridPixels, margin, defaultRows, contentRows, savedLayout, usesContentHeight, fullscreenPanelHeight, useWindowHeight } from "./layout";
 
 const PanelEditor = lazy(() => import("./panel-editor"));
 
@@ -57,19 +56,21 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
   const baseline = useMemo(() => layoutOf(spec), [spec]);
   const [width, setWidth] = useState(0);
   const breakpoint = width >= 1100 ? "lg" : width >= 800 ? "md" : "sm";
-  const phone = useMediaQuery(phonePanelQuery);
-  const phoneGrid = phone && breakpoint === "sm";
-  const phoneTables = useMemo(() => new Set(phoneGrid ? spec.panels.filter(p => p.viz === "table").map(p => p.id) : []), [phoneGrid, spec]);
-  const contentPanels = useMemo(() => new Set(spec.panels.filter(p => phoneTables.has(p.id) || usesContentHeight(p)).map(p => p.id)), [phoneTables, spec]);
+  const contentPanels = useMemo(() => new Set(spec.panels.filter(usesContentHeight).map(p => p.id)), [spec]);
   const [measuredRows, setMeasuredRows] = useState(() => new Map<string, number>());
-  const [measuredPhoneRows, setMeasuredPhoneRows] = useState(() => new Map<string, number>());
-  const measure = useMemo(() => new Map(spec.panels.map(panel => [panel.id, (height: number) => {
+  const [stackedRows, setStackedRows] = useState(() => new Map<string, number>());
+  const measure = useMemo(() => new Map(spec.panels.map(panel => [panel.id, (height: number, stacked: boolean) => {
     if (!Number.isFinite(height) || height <= 0) return;
-    const phoneTable = phoneTables.has(panel.id);
-    const rows = contentRows(height, phoneTable ? Infinity : undefined);
-    const setRows = phoneTable ? setMeasuredPhoneRows : setMeasuredRows;
-    setRows(previous => previous.get(panel.id) === rows ? previous : new Map(previous).set(panel.id, rows));
-  }])), [phoneTables, spec]);
+    const rows = contentRows(height, stacked ? Infinity : undefined);
+    setStackedRows(previous => {
+      if (stacked) return previous.get(panel.id) === rows ? previous : new Map(previous).set(panel.id, rows);
+      if (!previous.has(panel.id)) return previous;
+      const next = new Map(previous);
+      next.delete(panel.id);
+      return next;
+    });
+    if (!stacked) setMeasuredRows(previous => previous.get(panel.id) === rows ? previous : new Map(previous).set(panel.id, rows));
+  }])), [spec]);
   const clearableVariables = useMemo(() => spec.variables?.filter(canClearVariable).map(v => v.name), [spec.variables]);
   const windowHeight = useWindowHeight();
   const [copyFeedback, setCopyFeedback] = useState<string>();
@@ -119,18 +120,19 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
 
   const measuredLayout = useMemo(() => {
     const items = baseline.map(item => {
-      if (phoneTables.has(item.i)) return {...item, h: measuredPhoneRows.get(item.i) ?? item.h};
+      const stacked = stackedRows.get(item.i);
+      if (stacked !== undefined) return {...item, h: stacked, maxH: undefined};
       if (!contentPanels.has(item.i) || resized.has(item.i)) return item;
       return {...item, h: measuredRows.get(item.i) ?? item.h};
     });
     if (breakpoint === "sm") return verticalCompactor.compact(items
-      .sort((a, b) => a.y - b.y || a.x - b.x).map(item => ({ ...item, x: 0, w: 12, maxH: phoneTables.has(item.i) ? undefined : item.maxH })), 12);
+      .sort((a, b) => a.y - b.y || a.x - b.x).map(item => ({ ...item, x: 0, w: 12 })), 12);
     const bands = new Map<number, number>();
     for (const item of items) bands.set(item.y, Math.max(bands.get(item.y) ?? 0, item.h));
     return verticalCompactor.compact(items.map(item => ({
       ...item, h: contentPanels.has(item.i) ? bands.get(item.y)! : item.h,
     })), 12);
-  }, [baseline, breakpoint, contentPanels, measuredPhoneRows, measuredRows, phoneTables, resized]);
+  }, [baseline, breakpoint, contentPanels, measuredRows, stackedRows, resized]);
   const layout = canEdit && draft ? draft : measuredLayout;
   const dirty = Boolean(draft);
   const withLayout = (panels: Panel[]) => {
@@ -199,7 +201,7 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     spec: { ...panel, dashboard_time: time },
   });
   const card = (panel: Panel, height: number | undefined, fullscreen = false) => <PanelCard panel={panel} title={interpolate(panel.title, vars)} result={results.get(panel.id)} loading={fetching && fetchingIds.includes(panel.id)} height={height} group={group} editing={canEdit && !fullscreen} agentAvailable={agentAvailable}
-    onHeightChange={!fullscreen && contentPanels.has(panel.id) && (!resized.has(panel.id) || phoneTables.has(panel.id)) && panel.id !== view ? measure.get(panel.id) : undefined} selectedForEdit={!fullscreen && panelEdit?.panel?.id === panel.id}
+    onHeightChange={!fullscreen && panel.id !== view && (panel.viz === "table" || contentPanels.has(panel.id) && !resized.has(panel.id)) ? measure.get(panel.id) : undefined} selectedForEdit={!fullscreen && panelEdit?.panel?.id === panel.id}
     suspended={!fullscreen && panel.id === view}
     menuRef={!fullscreen ? node => { if (node) menus.current.set(panel.id, node); else menus.current.delete(panel.id); } : fullscreenMenu}
     compare={time.compare === "previous_period"} range={panel.time?.range ?? time.range} annotations={annotations} vars={vars} onVariable={onVariable} clearableVariables={clearableVariables}

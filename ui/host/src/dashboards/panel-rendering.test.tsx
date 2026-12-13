@@ -54,6 +54,18 @@ describe("panel rendering", () => {
     const texts = (option.graphic as {type: string; style: {text: string}}[]).filter(g => g.type === "text");
     expect(texts.map(g => g.style.text)).toEqual(labels);
   });
+  it.each([
+    {warning: 1, chips: "Degraded ≥ 1%Unhealthy ≥ 5%", ends: ["0%", "10%"]},
+    {warning: .5, chips: "Degraded ≥ 0.5%Unhealthy ≥ 5.0%", ends: ["0.0%", "10.0%"]},
+  ])("uses one precision for gauge ends and a warning threshold of $warning%", async ({warning, chips, ends}) => {
+    const gauge: Panel = {...panel, viz: "gauge", unit: "percent", min: 0, max: 10,
+      thresholds: [{value: warning, status: "warn"}, {value: 5, status: "bad"}]};
+    const host = await render(<Viz panel={gauge} result={result} dark={false} height={248} group="g" />);
+    const thresholds = within(host).getByLabelText("Gauge thresholds");
+    expect(thresholds.textContent).toBe(chips);
+    const graphics = gaugeOption(gauge, 2, chartThemeFor(false)).graphic as {type: string; style: {text: string}}[];
+    expect(graphics.filter(g => g.type === "text").map(g => g.style.text)).toEqual(ends);
+  });
   it("keeps toolbox out of time chart options", () => {
     const option = timeseriesOption(panel, result, chartThemeFor(false));
     expect(option.toolbox).toBeUndefined();

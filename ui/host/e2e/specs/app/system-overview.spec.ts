@@ -150,12 +150,18 @@ test("default system overview shows all six self-observation scenarios within tw
     await expect(row.getByRole("cell", { name: state, exact: true })).toBeVisible();
   }
 
+  await page.setViewportSize({ width: 512, height: 844 });
+  const endpoints = page.locator(cardSelector("endpoints"));
+  for (const table of [endpoints, hosts]) {
+    await table.scrollIntoViewIfNeeded();
+    await expect(table.locator("thead")).toBeHidden();
+    await expect.poll(() => table.locator("[data-panel-table-scroll]").evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+  }
   await page.setViewportSize({ width: 390, height: 844 });
   await hosts.scrollIntoViewIfNeeded();
   await expect(hosts.getByRole("button", { name: "Show more columns" })).toHaveCount(0);
   await expect(full.locator('[data-field="status"]')).toBeVisible();
   await expect(full.locator('[data-field="pressure"]')).toBeVisible();
-  const endpoints = page.locator(cardSelector("endpoints"));
   await expect(endpoints.locator('td[data-field="p95"]').first()).toBeVisible();
   for (const table of [endpoints, hosts, page.locator(cardSelector("containers")), versions]) {
     await table.scrollIntoViewIfNeeded();
@@ -177,9 +183,11 @@ test("default system overview shows all six self-observation scenarios within tw
       expect.soft(["start", "left"], `${field} caption aligns with its cell start`).toContain(align);
       expect.soft(offset, `${field} value aligns with its caption`).toBeLessThanOrEqual(1);
     }
+    expect(await table.locator("tbody tr").last().evaluate(row => getComputedStyle(row).borderBottomWidth)).toBe("0px");
     await expect.poll(() => scrollport.evaluate(el => el.scrollHeight - el.clientHeight), {timeout: 3_000}).toBeLessThanOrEqual(1);
   }
   const phoneSort = hosts.getByRole("combobox", {name: "Sort by"});
+  expect(await phoneSort.locator("option").filter({hasText: /Namespace,/}).allTextContents()).toEqual(["Namespace, A to Z", "Namespace, Z to A"]);
   await phoneSort.selectOption({label: "Status, best first"});
   await expect(hostStatuses).toHaveText(["Not reporting", "Unhealthy"]);
   await phoneSort.selectOption({label: "Status, worst first"});
@@ -195,7 +203,7 @@ test("default system overview shows all six self-observation scenarios within tw
   expect(mobileLegend!.y).toBeGreaterThan(trend!.y + trend!.height);
 });
 
-test("a compact one-column table keeps a desktop header and a phone sort control", async ({page}) => {
+test("a compact one-row table keeps a desktop header and omits phone sorting", async ({page}) => {
   await page.goto(`/dashboards/${process.env.PITOT_E2E_PERFORMANCE_ID}`);
   const table = page.locator(cardSelector("traces_all"));
   const header = table.getByRole("columnheader", {name: /Count distinct/i});
@@ -204,6 +212,6 @@ test("a compact one-column table keeps a desktop header and a phone sort control
   await expect(sort).toBeHidden();
   await page.setViewportSize({width:390, height:844});
   await expect(header).toBeHidden();
-  await expect(sort).toBeVisible();
+  await expect(sort).toBeHidden();
   await expect(table.locator("tbody td")).toHaveText("1,440");
 });

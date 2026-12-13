@@ -10,7 +10,6 @@ export const gridUnit = 4;
 export const unitsPerRow = (rowHeight + margin) / gridUnit;
 export const gridPixels = (units: number) => units * gridUnit - margin;
 const maxRows = 40;
-export const phonePanelQuery = "(width < 480px)";
 // Mirrors the height tables in internal/dashboard/layout.go.
 const heightRows = { s: 3, m: 6, l: 10 };
 const minimumRows: Partial<Record<Panel["viz"], number>> = { stat: 4 };

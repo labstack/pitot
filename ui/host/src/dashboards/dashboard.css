@@ -343,6 +343,9 @@ code { font-family: var(--mantine-font-family-monospace); }
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px 12px;
     padding: 8px 0;
+  }
+
+  .dashboard-table-box[data-viz="table"] .dashboard-table tbody tr:not(:last-child) {
     border-bottom: 1px solid var(--labstack-border-soft);
   }
 

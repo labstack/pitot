@@ -11,10 +11,10 @@ export function Metric({ label, value, hint, children }: { label: string; value:
   </Box>;
 }
 
-export function HealthShape({ health, dark }: { health: string; dark: boolean }) {
+export function HealthShape({ health, dark, size = 12 }: { health: string; dark: boolean; size?: number | string }) {
   const symbol = healthSymbol(health);
   const color = healthMarkColor(health, dark);
-  return <svg aria-hidden width={12} height={12} viewBox="0 0 12 12" fill={health === "unknown" ? "none" : color} stroke={color}>
+  return <svg aria-hidden width={size} height={size} viewBox="0 0 12 12" style={{flexShrink: 0}} fill={health === "unknown" ? "none" : color} stroke={color}>
     {symbol === "diamond" ? <polygon points="6,0 12,6 6,12 0,6" />
       : symbol === "roundRect" ? <rect x={1} y={1} width={10} height={10} rx={2} /> : <circle cx={6} cy={6} r={5} />}
   </svg>;

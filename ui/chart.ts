@@ -27,7 +27,7 @@ export function statusHex(dark: boolean) {
 
 export function healthMarkColor(health: string, dark: boolean) {
   const tone = healthColor(health);
-  return tone === "gray" ? chartTheme(dark).muted : statusHex(dark)[tone];
+  return tone === "gray" ? dark ? chartTheme(true).muted : "#92929A" : statusHex(dark)[tone];
 }
 
 /** Fixed chart-order identity slots. Overflow is muted, never cycled. */
