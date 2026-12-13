@@ -1,3 +1,4 @@
+import { choosePanelView } from "../../tests/panel-view";
 import { formatTimestamp } from "../../../format";
 import { Toaster } from "@labstack/ui";
 import { within } from "@testing-library/dom";
@@ -145,9 +146,9 @@ describe("PanelGrid", () => {
 
   it("opens Data and Spec within the card with query and timing", async () => {
     const { host } = await render(); const card = host.querySelector('[data-panel="requests"]')!;
-    await act(async () => card.querySelector<HTMLButtonElement>('[data-panel-view="Data"]')!.click());
+    await choosePanelView(card, "Data");
     for (const value of [formatTimestamp(1), "SELECT 1", "Ran in 4 ms, 2 rows."]) expect(card.textContent).toContain(value);
-    await act(async () => card.querySelector<HTMLButtonElement>('[data-panel-view="Spec"]')!.click());
+    await choosePanelView(card, "Spec");
     expect(card.querySelector('pre')!.textContent).toContain('"id": "requests"');
   });
 
@@ -258,7 +259,7 @@ it("resizes the full-screen chart, renders its title once and names close button
   await act(async () => { window.dispatchEvent(new Event("resize")); });
   expect(charts.calls.at(-1)!.height).toBe(height + 200);
   await rerender({ view: undefined });
-  await act(async () => host.querySelector<HTMLButtonElement>('[data-panel="requests"] [data-panel-view="Data"]')!.click());
+  await choosePanelView(host.querySelector('[data-panel="requests"]')!, "Data");
   expect(host.querySelector('[data-panel="requests"] table')).not.toBeNull();
 });
 

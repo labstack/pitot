@@ -23,15 +23,15 @@ type vizSpec struct {
 var vizSpecs = map[string]vizSpec{
 	"service_map":    {width: 12, height: "l", query: true},
 	"health":         {width: 12, height: "m", query: true},
-	"logs":           {width: 12, height: "l", query: true},
-	"log_patterns":   {width: 12, height: "m", query: true, minBy: 1, maxBy: 1, bucket: true},
-	"traces":         {width: 12, height: "m", query: true},
-	"stat":           {width: 3, height: "s", query: true, reduces: true},
-	"gauge":          {width: 3, height: "s", query: true, reduces: true},
+	"logs":           {width: 12, query: true},
+	"log_patterns":   {width: 12, query: true, minBy: 1, maxBy: 1, bucket: true},
+	"traces":         {width: 12, query: true},
+	"stat":           {width: 3, query: true, reduces: true},
+	"gauge":          {width: 3, query: true, reduces: true},
 	"timeseries":     {width: 6, height: "m", query: true, maxBy: 1, bucket: true},
 	"bar":            {width: 6, height: "m", query: true, minBy: 1, maxBy: 2},
-	"table":          {width: 12, height: "m", query: true, maxBy: 3},
-	"text":           {width: 4, height: "s"},
+	"table":          {width: 12, query: true, maxBy: 3},
+	"text":           {width: 4},
 	"heatmap":        {width: 6, height: "m", query: true, bucket: true},
 	"histogram":      {width: 6, height: "m", query: true, maxBy: 1},
 	"scatter":        {width: 6, height: "m", query: true, minBy: 1, maxBy: 2},
@@ -284,7 +284,7 @@ func validatePanel(p *Panel, path string, vars map[string]Variable, problems *Pr
 	if p.Width < 1 || p.Width > 12 {
 		problems.add(path+".width", "width must be 1 to 12 columns")
 	}
-	if !slices.Contains([]string{"s", "m", "l"}, p.Height) {
+	if p.Height != "" && !slices.Contains([]string{"s", "m", "l"}, p.Height) {
 		problems.add(path+".height", "height must be s, m or l")
 	}
 	if utf8.RuneCountInString(p.SQL) > 8000 {

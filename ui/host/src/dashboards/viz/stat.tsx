@@ -18,14 +18,14 @@ export function StatViz({ panel, result, dark = false, compare = true, range }: 
   const points = sparkline(frame);
   const thresholdLabel = panel.thresholds?.find(t => t.status === status && value !== null && (better === "higher" ? value <= t.value : value >= t.value))?.label;
   const delta = compare && previous !== null && value !== null ? statDelta(value, previous, better, unit) : undefined;
-  return <Box h="100%" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 4 }}>
+  return <Box h="100%" style={{ display: "flex", flexDirection: "column", justifyContent: "flex-start", gap: 4 }}>
     <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs">
       <Stat surface="plain" label={null}
         value={<Text span inherit data-stat-value>{parts.map((part, i) => i % 2 ? <span key={i} className="stat-unit">{part}</span> : part)}</Text>}
         delta={delta} comparison={delta && `vs previous ${previousPeriod(range, result)}`} />
       {status && <Box data-stat-status><StatusBadge tone={status === "bad" ? "danger" : status === "warn" ? "warning" : "success"}>{thresholdLabel ?? (status === "bad" ? "Unhealthy" : status === "warn" ? "Degraded" : "Healthy")}</StatusBadge></Box>}
     </Group>
-    <Sparkline points={points} area dark={dark} height={40} />
+    {points.length > 1 && <Sparkline points={points} area dark={dark} height={32} />}
   </Box>;
 }
 

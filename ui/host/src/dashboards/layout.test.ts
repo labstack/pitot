@@ -2,11 +2,11 @@ import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { defaultRows, fragmentPanelHeight, pixels, rowHeight } from "./layout";
 
-it("uses the stat minimum for default and small fragments, preserving authored heights", () => {
+it("uses content height for un-sized stats and preserves authored heights", () => {
   const stat = { id: "stat", title: "Stat", viz: "stat" as const };
   for (const height of [undefined, "s"] as const) {
     expect(defaultRows({ ...stat, height })).toBe(4);
-    expect(fragmentPanelHeight({ ...stat, height })).toBe(pixels(4));
+    expect(fragmentPanelHeight({ ...stat, height })).toBe(height ? pixels(4) : undefined);
   }
   expect(fragmentPanelHeight({ ...stat, height: "m" })).toBe(pixels(6));
   expect(fragmentPanelHeight({ ...stat, height: "l" })).toBe(pixels(10));

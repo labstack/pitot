@@ -1,3 +1,4 @@
+import { choosePanelView } from "../../tests/panel-view";
 import {visualizations} from "../../tests/visualizations";
 import { statusInk } from "../../../panels/style";
 import { exactTimestamp, formatTimestamp } from "../../../format";
@@ -53,59 +54,15 @@ async function render(node: ReactNode) {
 }
 
 describe("visualization regressions", () => {
-  it.each(["stat", "gauge"] as const)("switches folded %s views through a checked menu radio group at 300 px", async viz => {
-    const measure = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, right: 300, top: 0, bottom: 200, width: 300, height: 200, toJSON() {} });
-    try {
-      const { host } = await render(<PanelCard panel={{ ...panel, viz }} title="Requests" result={result} loading={false} height={200} group="d" editing={false} agentAvailable onView={vi.fn()} onCopyLink={vi.fn()} onExplain={vi.fn()} />);
-      const open = async () => {
-        await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Requests menu"]')!.click());
-        await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
-      };
-      await open();
-      const choices = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
-      expect(choices().map(item => item.textContent)).toEqual(["Chart", "Data", "Spec"]);
-      expect(choices().map(item => item.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
-      expect(document.querySelector('[role="group"][aria-label="Requests view"]')?.contains(choices()[0])).toBe(true);
-      const items = [...document.querySelectorAll('[data-menu-item]')].map(item => item.textContent);
-      expect(items).toEqual(["Chart", "Data", "Spec", "View", "Explain in chat", "Copy link"]);
-      await act(async () => choices()[1].click());
-      expect(host.querySelector('[data-panel-data]')).not.toBeNull();
-      await open();
-      expect(choices().map(item => item.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
-      await act(async () => choices()[2].click());
-      expect(host.querySelector('[data-panel-spec]')).not.toBeNull();
-      await open();
-      await act(async () => choices()[0].click());
-      expect(host.querySelector('[data-panel-data]')).toBeNull();
-      expect(host.querySelector('[data-panel-spec]')).toBeNull();
-    } finally { measure.mockRestore(); }
-  });
-
   it.each(visualizations.flatMap(viz => [300, 600].map(width => ({ viz, width }))))("round trips $viz views through UI controls at $width px", async ({ viz, width }) => {
     const measure = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ width, height: 200 }));
     try {
       const { host } = await render(<PanelCard panel={{ ...panel, viz, content: "Text content" }} title="Panel" result={viz === "text" ? undefined : result} loading={false} height={200} group="d" editing={false} agentAvailable={false} onView={vi.fn()} onCopyLink={vi.fn()} onExplain={vi.fn()} />);
-      const content = viz === "text" ? "Content" : ["table", "logs", "traces", "log_patterns"].includes(viz) ? "Table" : "Chart";
-      const modes = viz === "text" ? [content, "Spec"] : [content, "Data", "Spec"];
-      const folded = width < 360 || viz === "text";
-      const controls = async () => {
-        if (folded) {
-          await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Panel menu"]')!.click());
-          await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
-        }
-        const choices = [...(folded ? document : host).querySelectorAll<HTMLButtonElement>('[data-panel-view]')];
-        expect(choices.map(item => item.textContent)).toEqual(modes);
-        return choices;
-      };
-      const choose = async (mode: string, selected: string) => {
-        const choices = await controls();
-        expect(choices.map(item => item.getAttribute(folded ? "aria-checked" : "aria-pressed"))).toEqual(modes.map(item => String(item === selected)));
-        await act(async () => choices[modes.indexOf(mode)].click());
-      };
-      for (const mode of modes.slice(1)) {
-        await choose(mode, content);
+      const modes = viz === "text" ? ["Spec"] as const : ["Data", "Spec"] as const;
+      for (const mode of modes) {
+        await choosePanelView(host, mode);
         expect(host.querySelector(mode === "Data" ? '[data-panel-data]' : '[data-panel-spec]')).not.toBeNull();
-        await choose(content, mode);
+        await choosePanelView(host, "Chart");
         expect(host.querySelector('[data-panel-data]')).toBeNull();
         expect(host.querySelector('[data-panel-spec]')).toBeNull();
         if (viz === "text") expect(host.textContent).toContain("Text content");

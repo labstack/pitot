@@ -7,10 +7,10 @@ import { frameRows } from "../../../../panels/rows";
 import { statusFor } from "../../../../panels/thresholds";
 
 const panels: Panel[] = [
-  { id: "check_states", title: "Is it reachable?", viz: "state_timeline" },
+  { id: "check_states", title: "Reachability", viz: "state_timeline" },
   { id: "service_map", title: "Services and external dependencies", viz: "service_map" },
-  { id: "hosts", title: "Is anything running out? Hosts", viz: "table" },
-  { id: "versions", title: "What changed?", viz: "table" },
+  { id: "hosts", title: "Hosts", viz: "table" },
+  { id: "versions", title: "Service versions", viz: "table" },
 ];
 
 test("default system overview shows all six self-observation scenarios within two refreshes", async ({ page }) => {

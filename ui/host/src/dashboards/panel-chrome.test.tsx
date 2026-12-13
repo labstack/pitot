@@ -1,3 +1,4 @@
+import { choosePanelView } from "../../tests/panel-view";
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { within } from "@testing-library/dom";
@@ -67,8 +68,8 @@ it.each([120,159,160,238,300])("gauge fills its measured body, readable untrunca
   expect(value.style.fontSize).toBeGreaterThanOrEqual(24);expect(value.style.text).toBe("1.74{unit|%}");
   expect(o.graphic.filter((g:any)=>g.type==="text"&&g.style.text.includes("%"))).toHaveLength(3);
 });
-it("puts the interaction hint in the subtitle and recovers the footer row",async()=>{
-  const h=await render();expect(h.querySelector('[data-panel-subtitle]')?.textContent).toBe("time series · click for exemplar traces");
+it("omits chrome for a panel with no description or notes",async()=>{
+  const h=await render();expect(h.querySelector('[data-panel-subtitle]')).toBeNull();
   expect(h.querySelector('[data-panel-hint]')).toBeNull();expect(h.querySelector('[data-panel-notes]')).toBeNull();
 });
 it.each([160,200,260])("adaptive y ticks use the plot budget at %ipx",height=>{
@@ -348,10 +349,10 @@ it.each(["stat", "gauge"] as const)("keeps a 30-character %s title readable in a
   expect(h.querySelector('[data-panel-view="Data"]')).toBeNull();
   const heading=h.querySelector<HTMLElement>('[data-panel-title]')!;
   expect(heading.textContent).toBe(title);
-  expect(heading.hasAttribute("data-truncate")).toBe(false);
+  expect(heading.title).toBe(title);
   const menu=h.querySelector<HTMLButtonElement>('[aria-label$=" menu"]')!;
   await act(async()=>menu.click());
-  const data=document.querySelector<HTMLButtonElement>('[role="menuitemradio"][data-panel-view="Data"]')!;
+  const data=document.querySelector<HTMLButtonElement>('[role="menuitem"][data-panel-view="Data"]')!;
   await act(async()=>data.click());
   await vi.waitFor(()=>expect(document.querySelector('[role="menu"]')).toBeNull());
   expect(h.querySelector("table")).not.toBeNull();
@@ -382,7 +383,7 @@ it("shows a zero count's diagnosis as a note under the 0",async()=>{
 it("shows invalid problem paths and hints without claiming execution", async () => {
  const host = await render(p, {id: p.id, status: "invalid", elapsed_ms: 0, error: "Unknown field", problems: [{path: "query.measures[0]", message: "Unknown field", hint: "Use count()"}]});
  expect(host.textContent?.match(/Unknown field/g)).toHaveLength(1); expect(host.textContent).toContain("query.measures[0]"); expect(host.textContent).toContain("Use count()");
- await act(async()=>host.querySelector<HTMLButtonElement>('[data-panel-view="Data"]')!.click());
+ await choosePanelView(host, "Data");
  expect(host.textContent).not.toContain("Ran in 0 ms");
 });
 
@@ -410,5 +411,15 @@ it("offers the empty state's range action only where it can change the panel", a
   expect(view.queryByRole("button", { name: "Widen time range" })).toBeNull();
   view = await mount({ ...p, time: { range: "1h" } }, { onWiden });
   expect(view.queryByRole("button", { name: "Widen time range" })).toBeNull();
-  expect(view.getByText("This panel keeps its own time range; edit the panel to change it.")).toBeTruthy();
+  expect(view.getByText("Edit the panel to change its time range.")).toBeTruthy();
+});
+
+it("names the filter that caused an empty result and clears it", async () => {
+  const onVariable = vi.fn();
+  const result: PanelResult = { id: "p", status: "empty", elapsed_ms: 0, diagnosis: "No spans for service checkout in this time range. Without that filter, 120 match." };
+  const host = await render(p, result, undefined, { service: "checkout" }, onVariable);
+  expect(within(host).getByText("No requests match service = checkout")).toBeTruthy();
+  expect(within(host).getByText("Without that filter, 120 match.")).toBeTruthy();
+  await act(async () => within(host).getByRole("button", { name: "Clear filter" }).click());
+  expect(onVariable).toHaveBeenCalledWith("service", "$__all");
 });

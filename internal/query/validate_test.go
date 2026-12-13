@@ -68,7 +68,7 @@ func TestNormalizeFillsDefaults(t *testing.T) {
 	if d.Panels[0].Width != 6 || d.Panels[0].Height != "m" || d.Panels[0].Query.Bucket != "auto" {
 		t.Fatalf("timeseries defaults = %+v %+v", d.Panels[0], d.Panels[0].Query)
 	}
-	if d.Panels[1].Width != 4 || d.Panels[1].Height != "s" {
+	if d.Panels[1].Width != 4 || d.Panels[1].Height != "" {
 		t.Fatalf("text defaults = %+v", d.Panels[1])
 	}
 }

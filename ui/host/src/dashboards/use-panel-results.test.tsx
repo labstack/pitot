@@ -290,7 +290,7 @@ it.each([new Error("Network disconnected"),new DOMException("Request aborted","A
       expect(host.current.fetching).toBe(false);expect(host.current.error?.message).toBe(error.message);
       for(const id of ["a","b"]){
         const card=host.node.querySelector(`[data-panel="${id}"]`)!;
-        expect(card.textContent).toContain("This panel failed");expect(card.querySelector<HTMLElement>('[data-panel-error-message]')!.title).toBe(error.message);
+        expect(card.textContent).toContain("Query failed");expect(card.querySelector<HTMLElement>('[data-panel-error-message]')!.title).toBe(error.message);
         expect(card.textContent).not.toContain("Ask Pitot to fix it");
         expect([...card.querySelectorAll("button")].some(button=>button.textContent==="Retry")).toBe(true);
       }
@@ -302,7 +302,7 @@ it.each([new Error("Network disconnected"),new DOMException("Request aborted","A
     await act(async()=>retry.click());
     await waitForHook(()=>{expect(host.current.fetching).toBe(false);expect(host.current.results.get("a")?.status).toBe("ok");expect(host.current.results.get("b")?.error).toBe(error.message);});
     expect(wire.panels).toHaveBeenCalledTimes(before+1);expect(wire.panels.mock.lastCall![0].panels).toEqual(["a"]);
-    expect(host.node.querySelector('[data-panel="a"]')!.textContent).not.toContain("This panel failed");
+    expect(host.node.querySelector('[data-panel="a"]')!.textContent).not.toContain("Query failed");
   }finally{await host.dispose();}
 });
 

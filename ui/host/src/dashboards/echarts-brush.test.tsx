@@ -1,3 +1,4 @@
+import { choosePanelView } from "../../tests/panel-view";
 import {visualizations} from "../../tests/visualizations";
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
@@ -64,24 +65,12 @@ it.each([false, true].flatMap(dark => [300, 600].map(width => ({ dark, width }))
       await act(async () => root.render(<MantineProvider forceColorScheme={dark ? "dark" : "light"}><PanelCard key={viz} {...props} /></MantineProvider>));
       // Inspection must preserve the absence of a native toolbox on restoration.
       const card = container.querySelector<HTMLElement>("[data-panel]")!;
-      const folded = width < 360 || viz === "text";
-      const choose = async (mode: string) => {
-        if (folded) {
-          await act(async () => card.querySelector<HTMLButtonElement>(`[aria-label="${viz} menu"]`)!.click());
-          await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull(), { timeout: 5000 });
-        }
-        const scope = folded ? document : card;
-        const button = Array.from(scope.querySelectorAll<HTMLButtonElement>("[data-panel-view]")).find(button => button.textContent === mode)!;
-        expect(button).toBeDefined();
-        await act(async () => button.click());
-      };
-      const primary = ["table", "logs", "traces", "log_patterns"].includes(viz) ? "Table" : "Chart";
       if (viz !== "text") {
-        await choose("Data"); expect(card.querySelector("[data-panel-data]")).not.toBeNull();
-        await choose(primary);
+        await choosePanelView(card, "Data"); expect(card.querySelector("[data-panel-data]")).not.toBeNull();
+        await choosePanelView(card, "Chart");
       }
-      await choose("Spec"); expect(card.querySelector("[data-panel-spec]")).not.toBeNull();
-      await choose(viz === "text" ? "Content" : primary);
+      await choosePanelView(card, "Spec"); expect(card.querySelector("[data-panel-spec]")).not.toBeNull();
+      await choosePanelView(card, "Chart");
       expect(card.querySelector("[data-panel-spec]")).toBeNull();
       if (viz === "text") expect(card.textContent).toContain("Notes");
     }

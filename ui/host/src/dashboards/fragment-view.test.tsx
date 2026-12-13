@@ -1,3 +1,4 @@
+import { choosePanelView } from "../../tests/panel-view";
 import { within } from "@testing-library/dom";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -17,7 +18,8 @@ it("sizes fragments with dashboard defaults and a readable map minimum", async (
   const { fragmentPanelHeight } = await import("./layout");
   expect(fragmentPanelHeight({ id: "map", title: "Map", viz: "service_map" })).toBeGreaterThanOrEqual(460);
   expect(fragmentPanelHeight({ id: "map", title: "Map", viz: "service_map", height: "s" })).toBeGreaterThanOrEqual(460);
-  expect(fragmentPanelHeight({ id: "p", title: "P", viz: "logs", height: "l" })).toBeGreaterThan(fragmentPanelHeight({ id: "p", title: "P", viz: "logs" }));
+  expect(fragmentPanelHeight({ id: "p", title: "P", viz: "logs", height: "l" })).toBe(508);
+  expect(fragmentPanelHeight({ id: "p", title: "P", viz: "logs" })).toBeUndefined();
 });
 it("shows only the panel title for one panel and no refresh for snapshot answers", async () => {
   const view = await mount(fixture());
@@ -43,8 +45,7 @@ it.each([false, true])("uses PanelCard for spec/data/empty states and never fetc
   const fetch = vi.spyOn(globalThis, "fetch"); const view = await mount(fixture(), dark);
   try {
     expect(view.el.textContent).toContain("No logs for checkout");
-    expect(view.el.querySelector('[data-panel-view="Data"]')).not.toBeNull();
-    await act(async () => (view.el.querySelector('[data-panel-view="Spec"]') as HTMLButtonElement).click());
+    await choosePanelView(view.el, "Spec");
     expect(view.el.textContent).toContain('"viz": "logs"');
     expect(fetch).not.toHaveBeenCalled();
   } finally { await view.cleanup(); fetch.mockRestore(); }
@@ -202,8 +203,7 @@ it("returns Escape from a chat full-screen view control to that panel menu acros
     await act(async()=>[...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button=>button.textContent==="View")!.click());
     const region=host.querySelector<HTMLElement>('[data-fragment-fullscreen]')!;
     expect(region).not.toBeNull();
-    const control=region.querySelector<HTMLButtonElement>('[data-panel-view="Data"]')!;
-    await act(async()=>{control.focus();control.click();});
+    await choosePanelView(region, "Data");
     await act(async()=>window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true})));
     await vi.waitFor(()=>expect(document.activeElement).toBe(menu));
     expect(host.querySelector('[data-fragment-fullscreen]')).toBeNull();expect(onMode.mock.calls.map(([mode])=>mode)).toEqual(["fullscreen","inline"]);expect(onQuery).not.toHaveBeenCalled();

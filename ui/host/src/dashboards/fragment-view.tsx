@@ -109,7 +109,7 @@ export function FragmentView({ fragment, dark, onQuery, drillClient, resolveVari
     if (selected.vars !== vars) void query(selected.vars);
     setTarget(selected.target);
   };
-  const card = (panel: Panel, cardHeight: number, fullscreen = false) => <PanelCard panel={panel} title={interpolate(panel.title, resolvedVars)} result={shown.results.find(r => r.id === panel.id)}
+  const card = (panel: Panel, cardHeight: number | undefined, fullscreen = false) => <PanelCard panel={panel} title={interpolate(panel.title, resolvedVars)} result={shown.results.find(r => r.id === panel.id)}
     suspended={!fullscreen && panel.id === view}
     menuRef={!fullscreen ? node => { if (node) menus.current.set(panel.id, node); else menus.current.delete(panel.id); } : undefined}
     group={group} height={cardHeight} loading={pending} staleAt={staleAt} editing={false} agentAvailable={false} vars={resolvedVars}

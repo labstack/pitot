@@ -155,21 +155,21 @@ it.each(['2026-10-08', '2026-10-07'])("shows a compact range label with exact UT
   expect([...view.el.querySelectorAll('button')].map(b=>b.textContent)).toEqual(['Zoom to range','Cancel']);
 });
 
-it("replaces the subtitle interaction hint without covering the legend and uses only the native point tooltip",async()=>{
+it("keeps keyboard instructions separate from the subtitle and uses only the native point tooltip",async()=>{
   const el=document.createElement("div");document.body.append(el);const root=createRoot(el);cleanups.push(()=>root.unmount());
-  const panel:Panel={id:"p",title:"Requests",viz:"timeseries",query:{from:"spans"},drill:"traces"};
+  const panel:Panel={id:"p",title:"Requests",description:"Requests over time.",viz:"timeseries",query:{from:"spans"},drill:"traces"};
   const result={id:"p",status:"ok" as const,elapsed_ms:0,from_ms:1000,to_ms:5000,interval:"1s",frame:{columns:[{name:"time",type:"time" as const,role:"time" as const},{name:"count",type:"number" as const,role:"measure" as const}],values:[[1000,2000],[1,2]],rows:2}};
   await act(async()=>root.render(<MantineProvider><PanelCard panel={panel} title="Requests" result={result} loading={false} height={288} group="g" editing={false} agentAvailable={false} onZoom={vi.fn()} onPoint={vi.fn()}/></MantineProvider>));
   const subtitle=el.querySelector<HTMLElement>('[data-panel-subtitle]')!;
-  expect(subtitle.textContent).toContain('click for exemplar traces');
+  expect(subtitle.textContent).toBe('Requests over time.');
   const plot=el.querySelector<HTMLElement>('[data-chart-plot]')!;await act(async()=>plot.focus());
   const hint=el.querySelector<HTMLElement>('[data-chart-hint]')!;
-  expect(subtitle.contains(hint)).toBe(true);expect(hint.textContent).toBe('←→ points · ↑↓ series · ↵ drill · ⇧←→ range');
+  expect(subtitle.contains(hint)).toBe(false);expect(hint.textContent).toBe('←→ points · ↑↓ series · ↵ drill · ⇧←→ range');
   expect(document.getElementById(plot.getAttribute('aria-describedby')!)?.textContent).toBe('←→ points · ↑↓ series · Enter drill · Shift+←→ range');
   expect(plot.querySelector('[data-chart-hint]')).toBeNull();expect(plot.querySelector('[data-chart-readout]')).toBeNull();
   await key(plot,'ArrowRight');expect(chart.dispatchAction).toHaveBeenCalledWith({type:'showTip',seriesIndex:0,dataIndex:1});
   expect(plot.querySelector('[aria-live]')?.textContent).toContain(`${formatChartTimestamp(2000)} – ${formatChartTimestamp(3000)}`);
-  await act(async()=>plot.blur());expect(subtitle.textContent).toContain('click for exemplar traces');expect(el.querySelector('[data-chart-hint]')).toBeNull();
+  await act(async()=>plot.blur());expect(subtitle.textContent).toBe('Requests over time.');expect(el.querySelector('[data-chart-hint]')).toBeNull();
 });
 it("reserves the measured range bar height below axis labels only while pending, including wrapping and resize",async()=>{
   const observers:{callback:ResizeObserverCallback;elements:Element[]}[]=[];

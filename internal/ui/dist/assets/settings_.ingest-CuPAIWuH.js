@@ -1,0 +1,1 @@
+import{t as e}from"./settings-DtfvL0UH.js";var t=e;export{t as component};

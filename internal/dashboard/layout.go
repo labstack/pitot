@@ -93,7 +93,14 @@ func packMissing(panels []query.Panel) []int {
 		}
 		h = max(h, minimumRows[panels[i].Viz])
 		x, y := firstFit(placed, w, h)
-		g := query.Grid{X: x, Y: y, W: w, H: h}
+		autoHeight := false
+		if panels[i].Height == "" {
+			switch panels[i].Viz {
+			case "stat", "gauge", "table", "logs", "traces", "log_patterns", "text":
+				autoHeight = true
+			}
+		}
+		g := query.Grid{X: x, Y: y, W: w, H: h, AutoHeight: autoHeight}
 		panels[i].Grid = &g
 		packed = append(packed, i)
 		placed = append(placed, g)

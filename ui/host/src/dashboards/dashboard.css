@@ -1,6 +1,36 @@
 /* Shared panel and dashboard integration rules. */
-.dashboard-grid {
-  min-height: 420px;
+.dashboard-panel-editing {
+  outline: 1px dashed var(--labstack-focus);
+  outline-offset: -1px;
+}
+
+[data-panel-edit-selected] {
+  outline: 2px solid var(--labstack-focus);
+  outline-offset: -2px;
+}
+
+.panel-drag {
+  display: flex;
+  cursor: grab;
+  flex-shrink: 0;
+  color: var(--mantine-color-dimmed);
+}
+
+.dashboard-chart-hint {
+  position: absolute;
+  inset: auto 16px 2px;
+  pointer-events: none;
+  color: var(--mantine-color-dimmed);
+  background: var(--mantine-color-default);
+}
+
+.dashboard-health-metric + .dashboard-health-metric {
+  border-inline-start: 1px solid var(--labstack-border-soft);
+  padding-inline-start: var(--mantine-spacing-sm);
+}
+
+.dashboard-table td[data-field] {
+  font-variant-numeric: tabular-nums;
 }
 
 .dashboard-table {
@@ -36,14 +66,8 @@
   opacity: 0.14;
 }
 
-.react-grid-item > .react-resizable-handle {
-  opacity: 0;
-  transition: opacity 150ms ease;
-}
-
-.react-grid-item:hover > .react-resizable-handle,
-.react-grid-item:focus-within > .react-resizable-handle {
-  opacity: 0.55;
+.dashboard-grid-editing .react-grid-item > .react-resizable-handle {
+  opacity: 0.7;
 }
 
 /* Remove when Canon ships the shared code font rule. */

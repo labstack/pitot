@@ -1,3 +1,4 @@
+import { choosePanelView } from "../../tests/panel-view";
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -19,51 +20,18 @@ async function render(p = panel, dark = false) {
   await act(async () => root.render(<MantineProvider forceColorScheme={dark ? "dark" : "light"}><PanelCard panel={p} title={p.title} result={result} loading={false} height={300} group="g" editing={false} agentAvailable={false} onView={vi.fn()} onCopyLink={vi.fn()} onExplain={vi.fn()} /></MantineProvider>));
   return host;
 }
-describe("headline panel views", () => {
-  it.each([false,true])("moves views to a checked menu at 300px without truncating the subtitle (%s)",async dark=>{
-    const observer=globalThis.ResizeObserver;
-    vi.stubGlobal("ResizeObserver",class {constructor(private callback:ResizeObserverCallback){}observe(target:Element){this.callback([{target,contentRect:{width:300}} as ResizeObserverEntry],this as unknown as ResizeObserver);}disconnect(){}unobserve(){}});
-    try {
-      const host=await render({...panel,viz:"stat"},dark);
-      expect(host.querySelector('[role="group"][aria-label="Latency view"]')).toBeNull();
-      const subtitle=host.querySelector<HTMLElement>('[data-panel-subtitle]')!;
-      expect(subtitle.textContent).toBe("stat");expect(subtitle.dataset.truncate).toBeUndefined();
-      const menu=host.querySelector<HTMLButtonElement>('[aria-label="Latency menu"]')!;
-      await act(async()=>menu.click());
-      const items=()=>[...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
-      expect(items().map(n=>n.textContent)).toEqual(["Chart","Data","Spec"]);
-      expect(items().find(n=>n.textContent==="Chart")?.getAttribute("aria-checked")).toBe("true");
-      await act(async()=>items().find(n=>n.textContent==="Data")!.click());expect(host.querySelector("table")).not.toBeNull();
-      await act(async()=>menu.click());expect(items().find(n=>n.textContent==="Data")?.getAttribute("aria-checked")).toBe("true");
-      await act(async()=>items().find(n=>n.textContent==="Spec")!.click());expect(host.querySelector("pre")).not.toBeNull();
-    } finally {vi.stubGlobal("ResizeObserver",observer);}
-  });
-  it.each([false, true])("provides subtitle, accessible Chart/Data/Spec, syntax tokens and 16px body padding (%s)", async dark => {
-    const host = await render(panel, dark);
-    expect(host.querySelector('[data-panel-subtitle]')?.textContent).toBe("time series · click for exemplar traces");
-    expect((host.querySelector('[data-panel-title]') as HTMLElement).style.fontSize).toBe("var(--mantine-font-size-sm)");
-    expect((host.querySelector('[data-panel-body]') as HTMLElement).style.padding).toBe("16px");
-    expect(host.textContent).toContain("click for exemplar traces");
-    const button = (view: string) => host.querySelector<HTMLButtonElement>(`[data-panel-view="${view}"]`)!;
-    await act(async () => button("Data").click());
-    expect(host.querySelector("table")?.textContent).toContain("500 ms");
-    expect(host.textContent).toContain("SELECT 1");
-    expect(button("Data").getAttribute("aria-pressed")).toBe("true");
-    await act(async () => button("Spec").click());
-    expect(JSON.parse(host.querySelector("pre")!.textContent!)).toEqual(panel);
-    expect(host.querySelector('[data-json-token="key"]')).not.toBeNull();
-    expect(host.querySelector('[data-json-token="string"]')).not.toBeNull();
-    expect(host.querySelector("pre")?.getAttribute("contenteditable")).toBeNull();
-    await act(async () => button("Chart").click()); expect(host.querySelector('[role="img"]')).not.toBeNull();
-  });
-  it.each([
-    [{ ...panel, viz: "bar", click: { set_variable: "route" }, drill: undefined }, "click to filter by route"],
-    [{ ...panel, viz: "table", sql: "SELECT 1", query: undefined }, "click for exemplar traces"],
-    [{ ...panel, viz: "logs", query: { from: "logs" }, drill: undefined }, ""],
-  ] as [Panel, string][])("uses the interaction hint for %s", async (p, hint) => {
-    const host = await render(p); expect(host.querySelector('[data-panel-hint]')).toBeNull(); if(hint) expect(host.querySelector('[data-panel-subtitle]')?.textContent).toContain(hint);
-    if (p.sql) expect(host.querySelector('[data-panel-subtitle]')?.textContent).toBe("table · click for exemplar traces");
-  });
+it.each([false, true])("uses the same menu to open data, copy the spec and return to the chart (%s)", async dark => {
+  const authored = { ...panel, grid: { x: 0, y: 0, w: 6, h: 4 } };
+  const host = await render(authored, dark);
+  expect((host.querySelector('[data-panel-title]') as HTMLElement).style.fontSize).toBe("var(--mantine-font-size-md)");
+  await choosePanelView(host, "Data");
+  expect(host.querySelector("table")?.textContent).toContain("500 ms");
+  expect(host.textContent).toContain("SELECT 1");
+  await choosePanelView(host, "Spec");
+  expect(JSON.parse(host.querySelector("pre")!.textContent!)).toEqual(panel);
+  expect(host.querySelector('[data-panel-spec] button')).not.toBeNull();
+  await choosePanelView(host, "Chart");
+  expect(host.querySelector('[role="img"]')).not.toBeNull();
 });
 
 describe("headline panel values", () => {
@@ -87,7 +55,7 @@ describe("headline panel values", () => {
     expect(host.querySelector("[data-stat-delta]")?.textContent).toBe("+194%");
     expect(host.textContent).toContain("vs previous hour");
     expect(host.textContent).toContain("Worsened");
-    const svg = host.querySelector("svg[data-sparkline], svg:has([data-sparkline-area])")!; expect(svg.getAttribute("height")).toBe("40");
+    const svg = host.querySelector("svg[data-sparkline], svg:has([data-sparkline-area])")!; expect(svg.getAttribute("height")).toBe("32");
     expect(svg.querySelector('[data-sparkline-area]')?.getAttribute("fill")).toBe(seriesSlot(0, dark));
     expect(svg.querySelector('[data-sparkline-area]')?.getAttribute("opacity")).toBe("0.18");
     expect(svg.querySelector('[data-sparkline-line]')?.getAttribute("stroke")).toBe(seriesSlot(0, dark));

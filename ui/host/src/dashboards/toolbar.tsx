@@ -49,15 +49,17 @@ export function RangeMenu({ time, onRange, onAbsolute, inHeader = false }: { tim
   return host ? createPortal(menu, host) : menu;
 }
 
-export function Toolbar({ time, refresh, compare, editing, fetching, updatedAt, onRange, onAbsolute, onZoomOut, onRefresh, onRefreshNow, onCompare, onEdit, onHistory, onDuplicate, selecting = false, variables }: {
+export function Toolbar({ time, refresh, compare, editing, fetching, updatedAt, onRange, onAbsolute, onZoomOut, onRefresh, onRefreshNow, onCompare, onEdit, onHistory, onDuplicate, selecting = false, hasPanels = true, variables }: {
   time: DashboardTime; refresh: string; compare: boolean; editing: boolean; fetching: boolean; updatedAt: number | null;
   onRange(range: string): void; onAbsolute(from: string, to: string): void; onZoomOut(): void; onRefresh(refresh: string): void; onRefreshNow(): void; onCompare(on: boolean): void; onEdit(): void; onHistory(): void;
   onDuplicate?(): void;
   selecting?: boolean;
+  hasPanels?: boolean;
   variables?: ReactNode;
 }) {
   const refreshButton = <Button variant="default" size="sm" px={10} aria-label="Refresh now" loading={fetching} onClick={onRefreshNow}><ArrowClockwise size={iconSize.action} /></Button>;
   return <Group gap="xs" wrap="wrap" role="group" aria-label="Dashboard controls">
+    {hasPanels && <>
     <RangeMenu inHeader time={time} onRange={onRange} onAbsolute={onAbsolute} />
     <Tooltip label="Zoom out"><Button variant="default" size="sm" px={10} aria-label="Zoom out" onClick={onZoomOut}><MagnifyingGlassMinus size={iconSize.action} /></Button></Tooltip>
     <Button.Group data-refresh-controls>
@@ -73,20 +75,23 @@ export function Toolbar({ time, refresh, compare, editing, fetching, updatedAt, 
       </Menu>
     </Button.Group>
     <Switch visibleFrom="sm" size="sm" label="Compare with previous period" checked={compare} onChange={(e) => onCompare(e.currentTarget.checked)} />
-    <Button visibleFrom="sm" variant={editing ? "filled" : "default"} size="sm" leftSection={<PencilSimple />} onClick={onEdit}>{editing ? "Done" : "Edit layout"}</Button>
+    <Button visibleFrom="sm" variant={editing ? "filled" : "default"} size="sm" leftSection={<PencilSimple />} onClick={onEdit}>{editing ? "Cancel layout edit" : "Edit layout"}</Button>
+    </>}
     <Button visibleFrom="sm" variant="default" size="sm" leftSection={<ClockCounterClockwise />} onClick={onHistory}>History</Button>
     <Menu position="bottom-end" withinPortal>
       <Menu.Target>
         <ActionIcon hiddenFrom="sm" variant="default" size="input-sm" aria-label="More dashboard controls"><DotsThree size={iconSize.action} /></ActionIcon>
       </Menu.Target>
       <Menu.Dropdown>
+        {hasPanels && <>
         <Menu.CheckboxItem checked={compare} onChange={onCompare} closeMenuOnClick>Compare with previous period</Menu.CheckboxItem>
-        <Menu.Item leftSection={<PencilSimple />} onClick={onEdit}>{editing ? "Done editing" : "Edit layout"}</Menu.Item>
+        <Menu.Item leftSection={<PencilSimple />} onClick={onEdit}>{editing ? "Cancel layout edit" : "Edit layout"}</Menu.Item>
+        </>}
         <Menu.Item leftSection={<ClockCounterClockwise />} onClick={onHistory}>History</Menu.Item>
         {onDuplicate && <Menu.Item leftSection={<Copy />} onClick={onDuplicate}>Duplicate dashboard</Menu.Item>}
       </Menu.Dropdown>
     </Menu>
-    {variables}
+    {hasPanels && variables}
     {selecting && <Text data-range-paused size="sm" c="dimmed" role="status">Paused while selecting</Text>}
   </Group>;
 }

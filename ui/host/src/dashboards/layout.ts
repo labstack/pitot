@@ -17,4 +17,11 @@ export function useWindowHeight() {
   }, []);
   return height;
 }
-export const fragmentPanelHeight = (panel: Panel) => Math.max(panel.viz === "service_map" ? 460 : 0, pixels(panel.grid?.h ?? defaultRows(panel)));
+const contentSized = new Set<Panel["viz"]>(["stat", "gauge", "table", "logs", "traces", "log_patterns", "text"]);
+
+export const usesContentHeight = (panel: Panel) => contentSized.has(panel.viz) && (panel.grid ? Boolean(panel.grid.auto_height) : !panel.height);
+
+export const contentRows = (height: number) => Math.min(40, Math.max(1, Math.ceil((height + margin) / (rowHeight + margin))));
+
+export const fragmentPanelHeight = (panel: Panel) => usesContentHeight(panel) ? undefined
+  : Math.max(panel.viz === "service_map" ? 460 : 0, pixels(panel.grid?.h ?? defaultRows(panel)));

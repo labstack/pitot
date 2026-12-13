@@ -1,3 +1,4 @@
+import { choosePanelView } from "../../tests/panel-view";
 import {describe,expect,it,beforeEach,afterEach,vi} from "vitest";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -175,7 +176,7 @@ it("uses accessible gap-preserving stat trends while retaining whole-window tota
  const {host}=await render(<StatViz panel={{...panel,viz:"stat"}} result={{...result,frame,previous:{...frame,totals:[null,21]}}}/>);
  expect(host.textContent).toContain("42");expect(host.textContent).toContain("+100%");
  expect(host.querySelector('svg[role="img"]')?.getAttribute("aria-label")).toBe("Value over this panel's time range");
- expect(host.querySelector("[data-sparkline-line]")?.getAttribute("d")).toBe("M0.0,38.0M200.0,2.0");
+ expect(host.querySelector("[data-sparkline-line]")?.getAttribute("d")).toBe("M0.0,30.0M200.0,2.0");
 });
 
 it("threads service and trace actions from the grid and keeps Data available",async()=>{
@@ -185,7 +186,7 @@ it("threads service and trace actions from the grid and keeps Data available",as
  expect(onVariable.mock.calls).toEqual([["service","checkout"]]);
  await act(async()=>host.querySelector<HTMLAnchorElement>("tbody tr a")!.click());
  expect(onPoint).toHaveBeenCalledWith(formattedPanel,expect.objectContaining({trace_id:"abc"}));
- await act(async()=>host.querySelector<HTMLButtonElement>('[data-panel-view="Data"]')!.click());
+ await choosePanelView(host, "Data");
 
  await vi.waitFor(()=>expect(document.querySelector('[data-panel-data] table')).not.toBeNull());
  expect(document.querySelectorAll('[data-panel-data] tbody tr')).toHaveLength(2);

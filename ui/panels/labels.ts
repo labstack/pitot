@@ -1,6 +1,6 @@
 import type { Column, Panel } from "./types";
 
-const abbreviations = new Set(["id", "http", "https", "rpc", "grpc", "cpu", "sql", "url", "uri", "ip", "io", "db", "gc", "tls", "api"]);
+const abbreviations = new Set(["id", "http", "https", "rpc", "grpc", "cpu", "sql", "url", "uri", "ip", "io", "db", "gc", "tls", "api", "sdk", "os", "dns", "tcp", "udp", "ram", "pid", "uuid", "gpu", "otlp"]);
 const units: Record<string, string> = { ms: "ms", ns: "ns", s: "s", us: "µs", bytes: "bytes", percent: "%", ratio: "ratio", per_second: "/s", per_minute: "/min" };
 
 const productNames: Record<string, string> = { body_template: "message template", calls: "requests", spans: "requests", parquet_index: "traces" };
@@ -17,6 +17,7 @@ export function displayLabel(column: Column | string, panel?: Panel, { withUnit 
   // Unaliased structured measures and common column suffixes share the same
   // wording; no SQL expressions are needed to understand a chart's labels.
   label = label.replace(/^(\w+)\(([^()]*)\)$/, (_match, fn: string, field: string) => [fn, field].filter(Boolean).join("_"));
+  label = label.replace(/^attributes\[['"](.*?)['"]\]$/, "$1").split(".").at(-1) ?? label;
   const suffix = label.match(/_(ms|ns|us|s|bytes|percent)$/i);
   if (suffix) label = label.slice(0, -suffix[0].length);
   const unit = explicitUnit ?? suffix?.[1]?.toLowerCase();
