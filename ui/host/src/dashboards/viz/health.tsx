@@ -62,7 +62,7 @@ export function HealthViz({ panel, result, dark, onSelect, onPoint, onVariable, 
         <Progress.Section value={data.counts.unhealthy / total * 100} color="bad" aria-label="Unhealthy" />
         {data.counts.unknown > 0 && <Progress.Section value={data.counts.unknown / total * 100} color="gray" aria-label="Unknown" />}
       </Progress.Root>
-      <Group mt={2} gap="md">
+      <Group mt={2} gap="sm" style={{ rowGap: 4 }}>
         {(["healthy", "degraded", "unhealthy", "unknown"] as const).filter(health => health !== "unknown" || data.counts.unknown > 0).map(health => <Group key={health} gap={6}>
           <HealthShape health={health} /><Text c="dimmed" size="xs">{`${data.counts[health]} ${health}`}</Text>
         </Group>)}

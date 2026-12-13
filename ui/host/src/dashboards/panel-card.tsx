@@ -6,7 +6,7 @@ import { ALL, type Panel, type Selection, type VarValue } from "../../../panels/
 import { useMergedRef } from "@mantine/hooks";
 import { ActionIcon, Badge, Box, Button, Collapse, Group, Loader, Menu, Paper, Text, Tooltip, useComputedColorScheme } from "@mantine/core";
 import { Timestamp } from "../timestamp";
-import { ArrowsOut, ArrowCounterClockwise, CaretDown, ChartLine, ChatCircleText, Code, CopySimple, DotsSixVertical, DotsThree, Info, Link, PencilSimple, Table, Trash, WarningCircle } from "@phosphor-icons/react";
+import { ArrowsOut, ArrowCounterClockwise, CaretDown, CaretRight, ChartLine, ChatCircleText, Code, CopySimple, DotsSixVertical, DotsThree, Info, Link, PencilSimple, Table, Trash, WarningCircle } from "@phosphor-icons/react";
 import { iconSize } from "../icons";
 import type { PanelDisplayResult } from "./panel-result";
 import type { AnnotationsResponse } from "../../../panels/annotations";
@@ -141,7 +141,7 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
       const cardRect = parent.getBoundingClientRect();
       const bodyRect = el.getBoundingClientRect();
       const bottom = Math.max(0, cardRect.bottom - bodyRect.bottom);
-      const top = bodyRect.top - cardRect.top;
+      const top = bodyRect.top - cardRect.top - parent.clientTop;
       const height = el.clientHeight;
       const moreColumns = tableView && el.scrollWidth - el.clientWidth - el.scrollLeft > 1;
       // At the start of a wide table, keep the fade between whole columns.
@@ -150,7 +150,7 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
         ? Array.from(el.querySelectorAll('.dashboard-table-box[data-viz="table"] thead th'), th => th.getBoundingClientRect())
           .find(th => th.left < bodyRect.right && th.right > bodyRect.right)
         : undefined;
-      const width = cutColumn && cutColumn.left > bodyRect.left ? Math.ceil(bodyRect.right - cutColumn.left) + 12 : undefined;
+      const width = cutColumn && cutColumn.left > bodyRect.left ? Math.ceil(bodyRect.right - cutColumn.left) : undefined;
       setHorizontalFade(old => moreColumns ? (old?.top === top && old.height === height && old.width === width ? old : { top, height, width }) : undefined);
       const overflowing=el.scrollHeight>el.clientHeight;
       setFade(old=>overflowing?(old?.bottom===bottom?old:{bottom}):undefined);
@@ -245,7 +245,17 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
       {notes.map(text => <Text key={text} data-panel-note fz="xs" c="dimmed" role="status" style={{ overflowWrap: "anywhere" }}>{text === note ? formatPanelNote(text) : text}</Text>)}
     </Box>}
     {refreshDescription && <span id={refreshDescriptionId} hidden>{refreshDescription}</span>}
-    {horizontalFade && <Box aria-hidden="true" className="dashboard-table-scroll-fade" data-column-edge={horizontalFade.width ? true : undefined} style={horizontalFade} />}
+    {horizontalFade && <>
+      <Box aria-hidden="true" className="dashboard-table-scroll-fade" data-column-edge={horizontalFade.width ? true : undefined}
+        style={{ top: horizontalFade.top, height: horizontalFade.height, width: horizontalFade.width ? horizontalFade.width + 28 : undefined }} />
+      {horizontalFade.width && <ActionIcon visibleFrom="sm" className="dashboard-table-more-columns" size="xs" variant="default"
+        style={{ top: horizontalFade.top + 8 }} aria-label="Show more columns" onClick={() => {
+          const scrollport = body.current;
+          if (!scrollport) return;
+          scrollport.focus({ preventScroll: true });
+          scrollport.scrollLeft = scrollport.scrollWidth;
+        }}><CaretRight size={iconSize.inline} /></ActionIcon>}
+    </>}
     {fade&&<Box data-panel-scroll-fade aria-hidden="true" style={{position:"absolute",left:16,right:16,bottom:fade.bottom,height:16,pointerEvents:"none",zIndex:1,background:"linear-gradient(to bottom, transparent, var(--mantine-color-default))"}}/>}
   </Paper>;
 }

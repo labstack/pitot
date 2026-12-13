@@ -16,7 +16,7 @@ export function GaugeViz({ panel, title = panel.title, result, dark }: { panel: 
   const optionForSize = useMemo(() => (size: ChartSize) => gaugeOption({ ...panel, better }, value, chartThemeFor(dark), unit, size, { showValue: false }), [panel, better, value, dark, unit]);
   const option = useMemo(() => optionForSize({ width: 270, height: meterHeight }), [optionForSize]);
   return <Stack gap={4} justify="flex-start" style={{minHeight:0, flex:1, overflow:"auto"}}>
-    <Text data-gauge-value pl={4} variant="numeral" fz="var(--mantine-h1-font-size)" fw={600} lh={1.15}>
+    <Text data-gauge-value variant="numeral" fz="var(--mantine-h1-font-size)" fw={600} lh={1.15}>
       {formatHeadlineParts(unit, value).map((part, i) => i % 2 ? <span key={i} className="stat-unit">{part}</span> : part)}
     </Text>
     <Box style={{ flexShrink: 0 }}><EChartCanvas option={option} optionForSize={optionForSize} height={meterHeight} label={`${title}: gauge`} /></Box>

@@ -1,5 +1,5 @@
 import { DataState, Notice, toast } from "@labstack/ui";
-import { Box, Button, Group, Modal, Text } from "@mantine/core";
+import { Box, Button, Group, Modal, Text, Tooltip } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Responsive, verticalCompactor, type Layout } from "react-grid-layout";
@@ -220,7 +220,10 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
   const editActions = editing && spec.panels.length > 0 ? <>
     {canManage && dashboardId && <Button size="sm" variant="default" onClick={event => { editReturnFocus.current = event.currentTarget; setPanelEdit({ spec, version }); }}>Add panel</Button>}
     <Button size="sm" variant="subtle" onClick={onEditExit}>Cancel</Button>
-    <Button className="dashboard-save-layout" size="sm" disabled={!dirty || !canEdit} loading={save.isPending} onClick={() => save.mutate()}>Save layout</Button>
+    <Tooltip label="No layout changes" disabled={dirty}>
+      <span><Button className="dashboard-save-layout" size="sm" disabled={!dirty || !canEdit} aria-description={!dirty ? "No layout changes" : undefined}
+        loading={save.isPending} onClick={() => save.mutate()}>Save layout</Button></span>
+    </Tooltip>
   </> : null;
   return <div ref={container} style={{ minWidth: 0 }}>
     {toolbar ? toolbar(editActions) : editActions && <Group mb="sm">{editActions}</Group>}

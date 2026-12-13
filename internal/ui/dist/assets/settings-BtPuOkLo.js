@@ -1,1 +1,0 @@
-import{n as e}from"./settings-BGXP0rvu.js";var t=e;export{t as component};

@@ -54,6 +54,8 @@ test("paints resize grips above the cards in layout edit mode", async ({ page, r
   const save = page.getByRole("button", { name: "Save layout" });
   await expect(save).toBeDisabled();
   await expect(save).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await save.locator("..").hover();
+  await expect(page.getByRole("tooltip")).toHaveText("No layout changes");
   const history = page.getByRole("button", { name: "History", exact: true });
   expect(await save.evaluate((el, history) => Boolean(history.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING), await history.elementHandle())).toBe(true);
   const handle = page.locator(`.react-grid-item[data-panel="${panel.id}"] > .react-resizable-handle`);
@@ -99,6 +101,12 @@ test("scrolls the complete CopyCode spec inside the card", async ({ page, reques
   await chooseView(page, card, "Spec");
   const code = card.getByRole("region", { name: "Panel spec" });
   await expect(card.getByRole("button", { name: "Copy spec" })).toBeVisible();
+  const unusedSpace = await code.evaluate(el => {
+    const body = el.closest("[data-panel-body]")!;
+    const padding = parseFloat(getComputedStyle(body).paddingBottom);
+    return body.getBoundingClientRect().bottom - padding - el.getBoundingClientRect().bottom;
+  });
+  expect(unusedSpace).toBeLessThanOrEqual(1);
   await code.focus();
   await code.press("End");
   await expect.poll(() => code.evaluate(el => {
