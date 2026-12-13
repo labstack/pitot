@@ -59,9 +59,41 @@ describe("AlertsPage", () => {
   it.each([false, true])("keeps section headings directly below the page title with empty rules=%s", async empty => {
     if (empty) rules=[];
     const {ui, wait}=await render();
-    await wait(()=>expect(ui.getByRole("heading", {name:"Rules", level:2})).toBeTruthy());
+    await wait(() => expect(ui.getByRole("heading", {name:"Rules", level:2})).toBeTruthy());
     expect(ui.getByRole("heading", {name:"Alerts", level:1})).toBeTruthy();
-    expect(ui.getByRole("heading", {name:"History", level:2})).toBeTruthy();
+    if (empty) {
+      await wait(() => expect(ui.getByText("No rules yet")).toBeTruthy());
+      expect(ui.queryByRole("heading", {name:"History", level:2})).toBeNull();
+      expect(ui.getAllByRole("button", {name:"New rule"})).toHaveLength(1);
+    } else {
+      await wait(() => expect(ui.getByRole("heading", {name:"History", level:2})).toBeTruthy());
+    }
+  });
+
+  it("shows labeled rule details and actions in a stacked list on phones", async () => {
+    vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: media.includes("48em"), addEventListener() {}, removeEventListener() {} }));
+    const { ui } = await render();
+    const list = within(await ui.findByRole("list", { name: "Alert rules" }));
+    const item = within(list.getByRole("listitem"));
+    expect(item.getByText("Expression")).toBeTruthy();
+    expect(item.getByText(rule.expression)).toBeTruthy();
+    expect(item.getByRole("button", { name: "Checkout errors actions" })).toBeTruthy();
+    expect(ui.queryByRole("table", { name: "Alert rules" })).toBeNull();
+    const history = within(await ui.findByRole("list", { name: "Alert history" }));
+    expect(within(history.getByRole("listitem")).getByText("Delivery")).toBeTruthy();
+  });
+
+  it("explains why Create rule is disabled", async () => {
+    const { ui, input } = await render();
+    await act(async () => (await ui.findByRole("button", { name: "New rule" })).click());
+    const create = ui.getByRole<HTMLButtonElement>("button", { name: "Create rule" });
+    expect(create.disabled).toBe(true);
+    const reason = () => document.getElementById(create.getAttribute("aria-describedby") ?? "")?.textContent;
+    expect(reason()).toBe("Enter a name and expression.");
+    await input("Name", "Errors");
+    expect(reason()).toBe("Enter an expression.");
+    await input("Expression", "p95 > 500");
+    expect(create.disabled).toBe(false);
   });
 
   it("opens what each rule watches in Explore", async () => {
@@ -81,17 +113,17 @@ describe("AlertsPage", () => {
     rules = exploreCases.map(({ namespace, service, expression }, i) => ({ ...rule, id: `r${i}`, namespace, service, expression }));
     rules.push({ ...rule, id: "outbound-only", name: "Outbound errors", expression: "call_error_rate > 0.1" });
     const { ui, wait } = await render();
-    await wait(() => expect(ui.getAllByRole("button", { name: "Open in Explore" })).toHaveLength(exploreCases.length));
-    expect(within(ui.getByRole("row", { name: /Outbound errors/ })).queryByRole("button", { name: "Open in Explore" })).toBeNull();
-    expect(ui.getByText(/a rule's 0\.05 is 5 there/)).toBeTruthy();
-    for (const button of ui.getAllByRole("button", { name: "Open in Explore" })) await act(async () => button.click());
+    await wait(() => expect(ui.getAllByRole("link", { name: "Open in Explore" })).toHaveLength(exploreCases.length));
+    expect(within(ui.getByRole("row", { name: /Outbound errors/ })).queryByRole("link", { name: "Open in Explore" })).toBeNull();
+    expect(ui.getAllByTitle(/appears as 5% in Explore/)).toHaveLength(exploreCases.length);
+    for (const button of ui.getAllByRole("link", { name: "Open in Explore" })) await act(async () => button.click());
     expect(onExplore.mock.calls.map(([q]) => q)).toEqual(exploreCases.map(c => c.text));
   });
 
   it("lists rules with their firing alerts and the history", async () => {
     const { ui, wait } = await render();
     await wait(() => expect(ui.getAllByText("Checkout errors").length).toBeGreaterThan(0));
-    expect(ui.getByText("Firing · acme/checkout")).toBeTruthy();
+    expect(ui.getAllByText("Firing")[0]).toBeTruthy();
     expect(ui.getByText("error_rate > 0.05")).toBeTruthy();
     expect(ui.getByText("9%")).toBeTruthy();
     expect(ui.getAllByRole("cell", { name: "acme" })).toHaveLength(2);
@@ -99,10 +131,10 @@ describe("AlertsPage", () => {
 
   it("keeps state badges whole, lets the keyboard scroll the history, and does not tint rows under dimmed text", async () => {
     const { ui, wait } = await render();
-    await wait(() => expect(ui.getByText("Firing · acme/checkout")).toBeTruthy());
+    await wait(() => expect(ui.getAllByText("Firing")[0]).toBeTruthy());
     // A narrow screen squeezes the table's columns; the state badge keeps one
     // line and its width instead of wrapping or shrinking to "Firing · che…".
-    const label = ui.getByText("Firing · acme/checkout").closest<HTMLElement>(".mantine-Badge-label")!;
+    const label = ui.getAllByText("Firing")[0].closest<HTMLElement>(".mantine-Badge-label")!;
     expect(label.style.whiteSpace).toBe("nowrap");
     expect(label.closest<HTMLElement>(".mantine-Badge-root")!.style.flexShrink).toBe("0");
     const history = ui.getByRole("region", { name: "Alert history" });
@@ -182,12 +214,13 @@ describe("AlertsPage", () => {
 
   it("tests and deletes a rule", async () => {
     const { ui, wait } = await render();
-    await wait(() => expect(ui.getByRole("button", { name: "Checkout errors actions" })).toBeTruthy());
-    await act(async () => ui.getByRole("button", { name: "Checkout errors actions" }).click());
+    const actions = await ui.findByRole("button", { name: "Checkout errors actions" });
+    await act(async () => { actions.focus(); actions.click(); });
     await act(async () => ui.getByRole("menuitem", { name: "Test against current data", hidden: true }).click());
     await wait(() => expect(ui.getByText("Would fire")).toBeTruthy());
+    await act(async () => ui.getByRole("button", { name: "Close test" }).focus());
     expect(ui.getByText("error_rate 9.25%")).toBeTruthy();
-    expect(ui.getByText("acme/checkout")).toBeTruthy();
+    expect(within(ui.getByRole("dialog")).getByText("acme/checkout")).toBeTruthy();
     await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
     await wait(() => expect(document.activeElement).toBe(ui.getByRole("button", { name: "Checkout errors actions" })));
     await act(async () => ui.getByRole("button", { name: "Checkout errors actions" }).click());
@@ -202,12 +235,15 @@ describe("AlertsPage", () => {
     const opener = ui.getByRole("button", { name: "New rule" });
     opener.focus();
     await act(async () => opener.click());
+    await wait(() => expect(document.activeElement).toBe(ui.getByRole("textbox", { name: /^Name/ })));
     await act(async () => ui.getByRole("button", { name: "Cancel" }).click());
     await wait(() => expect(document.activeElement).toBe(opener));
-    await act(async () => ui.getByRole("button", { name: "Checkout errors actions" }).click());
+    const actions = ui.getByRole("button", { name: "Checkout errors actions" });
+    await act(async () => { actions.focus(); actions.click(); });
     await act(async () => ui.getByRole("menuitem", { name: "Delete", hidden: true }).click());
+    await wait(() => expect(document.activeElement).toBe(ui.getByRole("button", { name: "Cancel" })));
     await act(async () => ui.getByRole("button", { name: "Cancel" }).click());
-    await wait(() => expect(document.activeElement).toBe(ui.getByRole("button", { name: "Checkout errors actions" })));
+    await wait(() => expect(document.activeElement).toBe(actions));
   });
 
   it("asks before discarding a filled rule draft on Cancel or Escape", async () => {
@@ -235,7 +271,8 @@ describe("AlertsPage", () => {
 
   it("suggests namespaces and discovers services within the selected namespace", async () => {
     const { ui, wait, input } = await render();
-    await act(async () => ui.getByRole("button", { name: "New rule" }).click());
+    const create = await ui.findByRole("button", { name: "New rule" });
+    await act(async () => create.click());
     await act(async () => ui.getByRole("combobox", { name: "Namespace" }).focus());
     await input("Namespace", "ac");
     await wait(() => expect(ui.getByRole("option", { name: "acme", hidden: true })).toBeTruthy());
@@ -279,6 +316,10 @@ describe("AlertsPage", () => {
     await input("Expression", "error_rate > 5");
     await wait(() => expect(ui.getByText(/No telemetry from checkuot in the last hour/)).toBeTruthy());
     expect(ui.getByText(/error_rate runs from 0 to 1/)).toBeTruthy();
+    const description = (field: string) => ui.getByLabelText(new RegExp(`^${field}\\b`), { selector: "input, textarea" })
+      .getAttribute("aria-describedby")?.split(/\s+/).map(id => document.getElementById(id)?.textContent).join(" ");
+    expect(description("Expression")).toContain("error_rate runs from 0 to 1");
+    expect(description("Service")).toContain("No telemetry from checkuot in the last hour");
     expect(ui.getByRole<HTMLButtonElement>("button", { name: "Create rule" }).disabled).toBe(false);
   });
 

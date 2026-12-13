@@ -28,7 +28,7 @@ export const Loading: Story = { parameters: { scenario: { dashboard: "loading" }
   await expect(grid.querySelector('[data-skeleton-shape="table"]')).toBeVisible();
 } };
 export const Empty: Story = { parameters: { scenario: { dashboard: "empty" } }, play: async ({ canvas }) => { await expect(await canvas.findByRole("heading", { name: "Commerce health" })).toBeVisible(); } };
-export const Error: Story = { parameters: { scenario: { dashboard: "error" } }, play: async ({ canvas }) => { await expect(await canvas.findByRole("heading", { name: "This dashboard isn't here" })).toBeVisible(); } };
+export const Error: Story = { parameters: { scenario: { dashboard: "error" } }, play: async ({ canvas }) => { await expect(await canvas.findByRole("heading", { name: "Dashboard not found" })).toBeVisible(); } };
 
 export const InvalidPanel: Story = { parameters: { scenario: { dashboard: "invalid" } }, play: async ({ canvas, userEvent }) => {
   await expect(await canvas.findByText("This panel is invalid")).toBeVisible();

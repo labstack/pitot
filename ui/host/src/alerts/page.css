@@ -1,0 +1,27 @@
+.alert-rule-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alert-rule-details {
+  display: grid;
+  gap: var(--mantine-spacing-xs);
+  margin: var(--mantine-spacing-sm) 0 0;
+}
+
+.alert-rule-details dt {
+  flex: 0 0 6rem;
+}
+
+.alert-rule-details dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.alert-expression {
+  overflow-x: auto;
+  overflow-wrap: normal;
+  max-width: 100%;
+  white-space: pre-wrap;
+}

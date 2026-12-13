@@ -1,15 +1,17 @@
 import { LoadingSkeleton } from "./loading-skeleton";
 import { Timestamp } from "./timestamp";
-import { BreadcrumbNav, ConfirmDialog, DataState, KeyValueList, Notice, PageHeader } from "@labstack/ui";
-import { Anchor, Box, Button, Code, Group, Paper, Stack, Text, Title } from "@mantine/core";
+import { BreadcrumbNav, ConfirmDialog, DataState, KeyValueList, NavItem, Notice, PageHeader } from "@labstack/ui";
+import { Anchor, Box, Button, Group, Paper, Stack, Text } from "@mantine/core";
+import { useHash } from "@mantine/hooks";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { getJSON } from "./api";
 import { usePitotApp } from "./app-context";
-import { authorizedFetch, useRuntimeStatus } from "./auth";
-import { ConnectTelemetry } from "./connect-telemetry";
+import { authorizedFetch, useRuntimeStatus, useViewer } from "./auth";
+import { ConnectTelemetry, IngestTokens, IngestTokensSummary } from "./connect-telemetry";
 import { docs } from "../../links";
+import "./settings.css";
 
 type OAuthConnection = {
   client_id: string;
@@ -42,11 +44,7 @@ function ConnectedAgents() {
     },
   });
 
-  return <Stack gap="sm">
-    <Box>
-      <Title order={2}>Connected agents</Title>
-      <Text c="dimmed" size="sm" mt={2}>Agents you have authorized to access Pitot through MCP.</Text>
-    </Box>
+  return <SettingsSection id="connected-agents" title="Connected agents" description="Agents you have authorized to access Pitot through MCP.">
     <Paper withBorder radius="md" p="lg">
       {!agents.data
         ? agents.isLoading
@@ -61,7 +59,7 @@ function ConnectedAgents() {
               {agents.data.connections.map((agent) => <Group key={agent.client_id} justify="space-between" align="center">
                 <Box style={{ minWidth: 0, overflowWrap: "anywhere" }}>
                   <Text size="sm" fw={600}>{agent.client_name}</Text>
-                  <KeyValueList items={[{ label: "Connected", value: <Timestamp value={agent.connected_at} /> }]} />
+                  <KeyValueList layout="columns" labelWidth="max-content" items={[{ label: "Connected", value: <Timestamp value={agent.connected_at} /> }]} />
                 </Box>
                 <Button variant="default" size="sm" onClick={() => { disconnect.reset(); setSelected(agent); }} disabled={disconnect.isPending}>Disconnect</Button>
               </Group>)}
@@ -71,61 +69,71 @@ function ConnectedAgents() {
     <ConfirmDialog opened={selected !== null} onClose={() => { disconnect.reset(); setSelected(null); }} title={`Disconnect ${selected?.client_name ?? "agent"}?`} confirmLabel="Disconnect agent" tone="danger" pending={disconnect.isPending ? "confirm" : null} error={disconnect.isError ? "Pitot could not disconnect this agent. Try again." : undefined} onConfirm={() => selected && disconnect.mutate(selected)}>
       {selected?.client_name} loses access immediately. Your other agents and browser session stay connected. You can authorize the agent again to reconnect.
     </ConfirmDialog>
-  </Stack>;
+  </SettingsSection>;
 }
 
-const localAdministration = "Administrators can still change an email or display name, suspend or reactivate an account, and delete an account.";
 const accountOwnershipNotice = {
-  identity_provider_roles: { tone: "info", title: "Managed by your identity provider", reason: `Your identity provider creates accounts at first sign-in and assigns roles, so Pitot refuses both here. ${localAdministration}` },
-  identity_provider_roles_no_provisioning: { tone: "warning", title: "New people cannot be added", reason: `Your identity provider assigns roles, so Pitot refuses creating accounts and changing roles here, and this workspace does not create accounts at sign-in. People without an account stay out until automatic provisioning with an allow-list or SCIM is configured. ${localAdministration}` },
-  identity_provider_directory: { tone: "info", title: "Managed by your identity provider", reason: "Your identity provider owns accounts through SCIM. Pitot refuses creating or deleting an account and changing its role, status, or email here. Display names can still be edited." },
+  identity_provider_roles: { tone: "info", title: "Your identity provider assigns roles", reason: "Change roles in your identity provider. Accounts are created at first sign-in." },
+  identity_provider_roles_no_provisioning: { tone: "warning", title: "New users need an account before signing in", reason: "Ask your administrator to set up account provisioning." },
+  identity_provider_directory: { tone: "info", title: "Your identity provider manages accounts", reason: "Change accounts and roles in your identity provider." },
 } as const;
 
-/** Pitot has no screen that changes other users, so this is where a person
- *  learns why those changes are refused. The mode comes from the server, which
- *  enforces it; local administration shows nothing. */
-function AccountOwnership() {
-  const { account_ownership: ownership } = useRuntimeStatus();
-  if (ownership === "local") return null;
-  return <Stack gap="sm">
-    <Title order={2}>User accounts</Title>
-    <Notice tone={accountOwnershipNotice[ownership].tone} title={accountOwnershipNotice[ownership].title}>
-      {accountOwnershipNotice[ownership].reason} <Anchor href={docs.authentication} target="_blank" rel="noopener noreferrer" underline="always">Authentication</Anchor> covers what stays in Pitot.
-    </Notice>
+function SettingsSection({ id, title, description, children }: { id: string; title: string; description?: ReactNode; children: ReactNode }) {
+  return <Stack component="section" id={id} tabIndex={-1} className="settings-section" gap="sm">
+    <PageHeader order={2} title={title} description={description} />
+    {children}
   </Stack>;
 }
 
 export default function Settings() {
   const { agentAvailable } = usePitotApp();
+  const [hash] = useHash();
+  const currentSection = hash || "#telemetry";
+  const { account_ownership: ownership } = useRuntimeStatus();
+  const canManage = useViewer().role === "admin";
+  const account = ownership === "local" ? undefined : accountOwnershipNotice[ownership];
 
-  return <Box w="100%" px={{ base: "md", sm: "xl" }} pt="lg" pb="xl">
-    <Stack gap="xl">
-      <PageHeader title="Settings" description="Manage telemetry connections and authorized agents." />
-      <ConnectTelemetry />
-      {!agentAvailable && <Stack gap="sm">
-        <Title order={2}>Chat is disabled</Title>
-        <Paper withBorder radius="md" p="lg">
-          <Stack gap="sm">
-            <Text size="sm">To enable chat on a self-hosted instance, set <Code>PITOT_AI_PROVIDER</Code> to <Code>anthropic</Code> with <Code>ANTHROPIC_API_KEY</Code>, or <Code>openai</Code> with <Code>OPENAI_API_KEY</Code>, then restart Pitot.</Text>
-            <Text size="sm">You can also <Anchor href={docs.connect} target="_blank" rel="noopener noreferrer" underline="always">connect an MCP client</Anchor> such as Claude, Codex, or ChatGPT to use your own AI.</Text>
-          </Stack>
-        </Paper>
-      </Stack>}
-      <AccountOwnership />
-      <ConnectedAgents />
-    </Stack>
-  </Box>;
+  return <Stack px={{ base: "md", sm: "xl" }} pt="lg" pb="xl" gap="xl">
+    <PageHeader title="Settings" description="Manage telemetry connections and authorized agents." />
+    <Box className="settings-layout">
+      <Stack component="nav" aria-label="Settings sections" className="settings-navigation" gap={4}>
+        <NavItem label="Telemetry" href="#telemetry" active={currentSection === "#telemetry"} current="location" />
+        <NavItem label="Ingest tokens" renderRoot={props => <Link {...props} to="/settings/ingest" />} />
+        {!agentAvailable && <NavItem label="Chat" href="#chat" active={currentSection === "#chat"} current="location" />}
+        {account && <NavItem label="User accounts" href="#user-accounts" active={currentSection === "#user-accounts"} current="location" />}
+        <NavItem label="Connected agents" href="#connected-agents" active={currentSection === "#connected-agents"} current="location" />
+      </Stack>
+      <Stack gap="xl" className="settings-content">
+        <SettingsSection id="telemetry" title="Connect telemetry" description={<>Point an OpenTelemetry collector or SDK at this workspace. See <Anchor href={docs.ingest} underline="always">Sending telemetry</Anchor> for setup instructions.</>}>
+          <ConnectTelemetry />
+        </SettingsSection>
+        <SettingsSection id="ingest-tokens" title="Ingest tokens">
+          <IngestTokensSummary />
+        </SettingsSection>
+        {!agentAvailable && <SettingsSection id="chat" title="Chat">
+          <Notice title="Chat is off" tone="info">
+            <Anchor href={docs.chat} underline="always">Set up chat</Anchor> on your server, or <Anchor href={docs.connect} underline="always">connect an agent over MCP</Anchor>.
+          </Notice>
+        </SettingsSection>}
+        {account && <SettingsSection id="user-accounts" title="User accounts">
+          <Notice tone={account.tone} title={account.title}>
+            {ownership === "identity_provider_roles_no_provisioning" && canManage
+              ? <><Anchor href={docs.authentication} underline="always">Set up account provisioning</Anchor> to let new users sign in.</>
+              : account.reason}
+          </Notice>
+        </SettingsSection>}
+        <ConnectedAgents />
+      </Stack>
+    </Box>
+  </Stack>;
 }
 
-/** The ingest token page. Its URL, /settings/ingest, is stable and doubles as a
- *  sign-in return path, so a sign-in link can land on it directly. */
+/** /settings/ingest also serves as a sign-in return path. */
 export function IngestSettings() {
-  return <Box w="100%" px={{ base: "md", sm: "xl" }} pt="lg" pb="xl">
-    <Stack gap="xl">
-      <BreadcrumbNav items={[{ label: "Settings", href: "/settings" }, { label: "Ingest tokens" }]}
-        renderLink={({ href }, children) => <Anchor component={Link} to={href} inherit>{children}</Anchor>} />
-      <PageHeader title="Ingest tokens" description="Create and revoke the tokens Collectors use to send telemetry." />
-      <ConnectTelemetry />
-    </Stack>
-  </Box>;
+  return <Stack px={{ base: "md", sm: "xl" }} pt="lg" pb="xl" gap="lg">
+    <BreadcrumbNav items={[{ label: "Settings", href: "/settings" }, { label: "Ingest tokens" }]}
+      renderLink={({ href }, children) => <Anchor component={Link} to={href} inherit>{children}</Anchor>} />
+    <PageHeader title="Ingest tokens" description="Create and revoke the tokens your collectors use to send telemetry." />
+    <Stack className="settings-content" gap="sm"><IngestTokens /></Stack>
+  </Stack>;
 }

@@ -1,0 +1,1 @@
+import{Mr as e,Pn as t,dr as n}from"./index-_Nc1d0rV.js";var r=e();function i({labels:e}){return e.length?(0,r.jsx)(n,{gap:`xs`,"data-edit-chips":!0,children:e.map((e,n)=>(0,r.jsx)(`span`,{title:e,children:(0,r.jsx)(t,{tone:`neutral`,children:e})},n))}):null}export{i as t};

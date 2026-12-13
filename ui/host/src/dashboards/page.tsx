@@ -1,9 +1,10 @@
 import { DashboardSkeleton } from "./dashboard-skeleton";
 import { LiveDataMeta } from "../live-data-meta";
 import { DataState, Notice, PageHeader } from "@labstack/ui";
-import { Anchor, Box, Button, Center, Group, Stack, Title } from "@mantine/core";
+import { Anchor, Box, Button, Group, Stack, Title } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
-import { Copy } from "@phosphor-icons/react";
+import { Copy, LinkBreak } from "@phosphor-icons/react";
+import { iconSize } from "../icons";
 import { Timestamp } from "../timestamp";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { followLink } from "../navigation";
@@ -45,17 +46,28 @@ export function DashboardPage({ dashboardId, search, onSearch, onOpen }: { dashb
   const record = useQuery({ queryKey: dashboardKey(dashboardId), queryFn: ({ signal }) => getDashboard(dashboardId, signal), retry: (count, error) => !(error instanceof ApiError && error.code === "not_found") && count < 2 });
 
   if (record.isLoading) return <Box component="section" aria-label="Dashboard" maw={1600} mx="auto" px={{ base: "md", sm: "xl" }} pt="lg" pb="xl"><DataState state="loading" loadingLabel="Loading dashboard" skeleton={<DashboardSkeleton />} /></Box>;
-  if (record.error instanceof ApiError && record.error.code === "not_found") {
-    return <Center mih="50vh"><Stack align="center" gap="xs">
-      <PageHeader title="Dashboard" description="Monitor your services and investigate changes." />
-      <DataState state="empty" empty={{
-        title: <Title order={2} fz="lg">This dashboard isn&apos;t here</Title>,
-        description: "The link may be out of date, or the dashboard may have been deleted.",
-        action: list.data?.length ? <Button variant="default" size="sm" onClick={() => onOpen((list.data!.find((d) => d.is_default) ?? list.data![0]).id, true)}>Open your default dashboard</Button> : undefined,
-      }} />
-    </Stack></Center>;
+  const missing = record.error instanceof ApiError && record.error.code === "not_found";
+  if (missing || record.error || !record.data) {
+    const available = list.data?.filter(board => board.id !== dashboardId);
+    const fallback = available?.find(board => board.is_default) ?? available?.[0];
+    const dashboard = list.data?.find(board => board.id === dashboardId);
+    const cause = record.error instanceof ApiError
+      ? record.error.status === 403 ? "You don't have access to this dashboard." : "The server couldn't load it."
+      : "Pitot couldn't reach the server.";
+    return <Box maw={1600} mx="auto" px={{ base: "md", sm: "xl" }} pt="lg" pb="xl" className="dashboard-page-failure">
+      {missing ? <DataState variant="page" state="empty" empty={{
+        title: "Dashboard not found",
+        icon: <LinkBreak size={iconSize.action} />,
+        description: "The link may be out of date, or someone may have deleted the dashboard.",
+        action: fallback ? <Button onClick={() => onOpen(fallback.id, true)}>{fallback.is_default ? "Open your default dashboard" : "Open another dashboard"}</Button>
+          : <Button component="a" href="/dashboards">Browse dashboards</Button>,
+      }} /> : <DataState variant="page" state="error" error={{
+        title: "Couldn't load this dashboard",
+        message: dashboard ? <>{dashboard.name}. {cause}</> : cause,
+        onRetry: () => void record.refetch(),
+      }} />}
+    </Box>;
   }
-  if (record.error || !record.data) return <Stack p="lg"><PageHeader title="Dashboard" description="Monitor your services and investigate changes." /><DataState state="error" error={{message: "Your dashboard is unavailable.", onRetry: () => void record.refetch()}} /></Stack>;
   const sourceThreadId = agentAvailable ? list.data?.find(board => board.id === dashboardId)?.origin?.thread_id : undefined;
   const sourceChat = sourceThreadId && <Anchor size="xs" href={`/chat/${encodeURIComponent(sourceThreadId)}`}
     onClick={followLink(() => selectThread(sourceThreadId))}>Open source chat</Anchor>;

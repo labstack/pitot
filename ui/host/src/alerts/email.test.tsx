@@ -88,7 +88,8 @@ describe("alert rule email", () => {
     options = unavailable;
     const { ui, wait, openNew } = await render();
     await openNew();
-    await wait(() => ui.getByText(smtpMessage));
+    await wait(() => ui.getByText("Email isn't set up. Ask your server administrator to set it up."));
+    expect(ui.queryByText(smtpMessage)).toBeNull();
     expect(field(ui).disabled).toBe(true);
   });
 
@@ -105,11 +106,11 @@ describe("alert rule email", () => {
 
   it.each([
     ["failed", "Email failed", "1 of 1 recipients failed: 550 no such user"],
-    ["unavailable", "Email unavailable", smtpMessage],
+    ["unavailable", "Email unavailable", "Ask your server administrator to set up email."],
     ["suppressed", "Email suppressed", "1 of 1 recipients suppressed: Over the limit of 30 emails per hour to this address"],
     ["retrying", "Email retrying", "Attempt 1 of 5 failed: 451"],
   ])("shows a %s email on the rule", async (status, label, detail) => {
-    rules = [{ ...rule, email_recipients: ["a@example.com"], email_status: status, email_status_detail: detail }];
+    rules = [{ ...rule, email_recipients: ["a@example.com"], email_status: status, email_status_detail: status === "unavailable" ? smtpMessage : detail }];
     const { ui, wait } = await render();
     await wait(() => ui.getByText(label));
     ui.getByText(detail);

@@ -64,7 +64,7 @@ it.each(["Close", "Escape", "app"])("negotiates a viewport overlay and restores 
  const view=await mount();
  try {
   const frame=view.container.querySelector("iframe")!;await act(async()=>frame.dispatchEvent(new Event("load")));
-  expect(mcp.contexts[0]).toEqual({hostContext:{theme:"light",displayMode:"inline",availableDisplayModes:["inline","fullscreen"]}});
+  expect(mcp.contexts[0]).toEqual({hostContext:{userAgent:"Pitot chat",theme:"light",displayMode:"inline",availableDisplayModes:["inline","fullscreen"]}});
   const bridge=mcp.bridges[0] as unknown as {onrequestdisplaymode(params:{mode:string}):Promise<{mode:string}>};
   // Stable Apps mode negotiation advertises exactly the modes implemented.
   expect(await bridge.onrequestdisplaymode({mode:"pip"})).toEqual({mode:"inline"});

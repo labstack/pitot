@@ -407,8 +407,25 @@ describe("DashboardPage", () => {
   });
 
   it("answers a missing dashboard instead of showing another", async () => {
-    const { host } = await render({}, "missing");
-    await vi.waitFor(() => expect(within(host).getByRole("heading", {name: "This dashboard isn't here", level: 2})).toBeTruthy(), { interval: 5, timeout: 3000 });
+    const { host, onOpen } = await render({}, "missing");
+    const ui = within(host);
+    expect(await ui.findByRole("heading", { name: "Dashboard not found", level: 1 })).toBeTruthy();
+    await act(async () => (await ui.findByRole("button", { name: "Open your default dashboard" })).click());
+    expect(onOpen).toHaveBeenCalledWith("d1", true);
+  });
+
+  it("retries a dashboard after the server fails to load it", async () => {
+    const success = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => String(input) === "/api/dashboards/d1"
+      ? json({ code: "internal", message: "database failure" }, 500)
+      : success(input, init));
+    const { host } = await render({}, "d1");
+    const ui = within(host);
+    expect(await ui.findByRole("heading", { name: "Couldn't load this dashboard", level: 1 })).toBeTruthy();
+    expect(ui.getByText(/server couldn't load/i)).toBeTruthy();
+    fetchMock.mockImplementation(success);
+    await act(async () => ui.getByRole("button", { name: "Try again" }).click());
+    expect(await ui.findByRole("heading", { name: "Checkout", level: 1 })).toBeTruthy();
   });
 
   it("lists the default first and sorts remaining dashboards by update time", async () => {

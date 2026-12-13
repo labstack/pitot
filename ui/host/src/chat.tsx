@@ -1,6 +1,6 @@
 import { DataState, Notice, PageHeader, defaultContentWidths } from "@labstack/ui";
 import type { Message } from "@ag-ui/client";
-import { ActionIcon, Box, Button, Container, Group, Paper, Stack, Table, Text, Textarea, Title, Tooltip, Typography, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Box, Button, Container, Group, Paper, Stack, Table, Text, Textarea, Title, Tooltip, Typography, UnstyledButton, VisuallyHidden } from "@mantine/core";
 import { PaperPlaneTilt, Stop, CaretDown, CaretRight, ArrowDown } from "@phosphor-icons/react";
 import { iconSize } from "./icons";
 import { lazy, Suspense, useEffect, useState, type ComponentProps, type ReactNode } from "react";
@@ -121,7 +121,6 @@ function ChatAppView({ view }: { view: AppView }) {
   useEffect(() => setExpanded(view.expanded), [view.expanded]);
   const fragment = view.content.tool_result;
   const title = fragmentTitle(fragment);
-  const viz = [...new Set(fragment.dashboard.panels.map(panel => panel.viz === "timeseries" ? "time series" : panel.viz.replaceAll("_", " ")))].join(", ");
   const rows = fragment.results.reduce((count, result) => count + (result.frame?.rows ?? 0), 0);
   const counts=new Map<string,number>();
   for(const result of fragment.results) if(result.status!=="ok") counts.set(result.status,(counts.get(result.status)??0)+1);
@@ -129,10 +128,10 @@ function ChatAppView({ view }: { view: AppView }) {
   const status = fragment.dashboard.panels.length>1
     ? Array.from(counts,([status,count])=>`${count} ${status}`).join(" · ")
     : counts.size ? [...counts.keys()].join(", ") : plural(rows, "row");
-  return <Paper data-chat-app data-chat-anchor withBorder radius="md" style={{ overflow: "hidden" }}>
-    <UnstyledButton className="chat-app-toggle" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><span className="chat-app-chevron" aria-hidden="true">{expanded ? <CaretDown /> : <CaretRight />}</span><span className="chat-app-summary">{[title, viz, status].filter(Boolean).join(" · ")}</span></UnstyledButton>
+  return <Box data-chat-app data-chat-anchor>
+    <UnstyledButton className="chat-app-toggle" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><span className="chat-app-chevron" aria-hidden="true">{expanded ? <CaretDown /> : <CaretRight />}</span><span className="chat-app-summary">{[title, status].filter(Boolean).join(" · ")}</span></UnstyledButton>
     {expanded && <Suspense fallback={<DataState state="loading" loadingLabel="Preparing view…" />}><MCPAppFrame content={view.content} /></Suspense>}
-  </Paper>;
+  </Box>;
 }
 
 const suggestions = [
@@ -146,6 +145,7 @@ export function ChatPage() {
   const { agentAvailable, messages, messageTimes, ready, running, activity, stopped, error, threadMissing, send, retry, reloadThread, newThread } = usePitotApp();
   const receipts = useDashboardReceipts(messages);
   const lastSent = messages.filter((message) => message.role === "user").at(-1)?.id;
+  const latestReceipt = [...receipts.keys()].at(-1);
   const { scrollRef, contentRef, turnRef, showJump, jumpToLatest } = useTurnAnchor<HTMLDivElement, HTMLDivElement>(lastSent);
   if (!agentAvailable) return <Container size="sm" py={96}><Paper withBorder radius="md" p={{ base: "xl", sm: 40 }}><Stack gap="md"><Text c="dimmed" fw={500} size="xs">Optional capability</Text><PageHeader title="Chat" description="Chat is not configured" /><Text c="dimmed">Add an AI provider key to enable chat. Telemetry ingest, dashboards, traces, logs, and metrics remain available without it.</Text><Button component="a" href="/dashboards" variant="light" mt="sm">Open dashboards</Button></Stack></Paper></Container>;
   const appViews = chatAppViews(messages);
@@ -174,10 +174,10 @@ export function ChatPage() {
     ? <ToolFailures key={message.id} failures={failures.get(message.id)!} />
     : <Box key={message.id}>
       <ChatMessage message={message} time={messageTimes[message.id]} appView={appViews.views.get(message.id)} />
-      {receipts.has(message.id) && <Box mt="sm"><DashboardReceiptView receipt={receipts.get(message.id)!} running={running && message.id === lastSent} awaitingAnswer={!hasFinalText} activity={activity} /></Box>}
+      {receipts.has(message.id) && <Box mt="sm"><DashboardReceiptView receipt={receipts.get(message.id)!} running={running && message.id === lastSent} awaitingAnswer={!hasFinalText} activity={activity} onFix={message.id === latestReceipt ? prompt => void send(prompt) : undefined} disableFix={running} /></Box>}
     </Box>;
   return <Box className="chat-pane">
-    <Container size={880} w="100%" px={{ base: "md", sm: "xl" }} py="md"><PageHeader title="Chat" description="Investigate your telemetry with Pitot." /></Container>
+    {(visibleMessages.length > 0 || !ready || threadMissing) && <VisuallyHidden component="h1">Conversation</VisuallyHidden>}
     {/* A scroll region has to be reachable without a mouse. Chrome makes a
         scroller focusable only when it holds no focusable children, and this
         one holds copy buttons and links, so it says so itself. */}
@@ -247,7 +247,7 @@ function Composer() {
 function Welcome({ onSelect }: { onSelect: (text: string) => Promise<void> }) {
   return <Stack align="center" gap="md" pt={{ base: 32, sm: 88 }} pb="xl" ta="center">
     <BrandMark size="large" />
-    <Title order={2} maw={560}>What do you want to know about your system?</Title>
+    <Title order={1} maw={560}>What do you want to know about your system?</Title>
     <Group justify="center" gap="xs" mt="xs" maw={defaultContentWidths.prose}>
       {suggestions.map((suggestion) => <Button key={suggestion} variant="default" size="sm" onClick={() => void onSelect(suggestion)}>{suggestion}</Button>)}
     </Group>

@@ -1,6 +1,8 @@
 import type { Result, TraceDetail } from "../contracts";
 import type { DashboardSpec, PanelResult, VarValue } from "./types";
 
+export const PITOT_CHAT_HOST = "Pitot chat";
+
 export type PanelFragment = {
   view: { kind: "preset" | "query"; key: string };
   dashboard: DashboardSpec;

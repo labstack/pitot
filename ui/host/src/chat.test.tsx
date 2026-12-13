@@ -325,7 +325,7 @@ it("aligns collapsed and expanded summaries with a leading chevron and singular/
     expect(toggle.classList.contains("chat-app-toggle")).toBe(true);
     expect(toggle.firstElementChild?.classList.contains("chat-app-chevron")).toBe(true);
     expect(toggle.lastElementChild?.classList.contains("chat-app-summary")).toBe(true);
-    expect(toggle.textContent).toContain("Discovery · logs · 1 row"); expect(toggle.textContent).not.toContain("1 rows");
+    expect(toggle.textContent).toContain("Discovery · 1 row"); expect(toggle.textContent).not.toContain("1 rows");
     expect(document.querySelector('button[aria-expanded="true"]')?.textContent).toContain("2 rows");
   } finally { await act(async () => root.unmount()); }
 });
@@ -372,7 +372,7 @@ it("collapses earlier views, dedupes within a turn, expands accessibly and resto
   let root = await mount(value({ messages }));
   await vi.waitFor(() => expect(document.querySelectorAll("[data-app-frame]")).toHaveLength(1));
   const summary = document.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!;
-  expect(summary.textContent).toContain("Discovery · logs · 0 rows");
+  expect(summary.textContent).toContain("Discovery · 0 rows");
   expect(document.querySelectorAll("[data-chat-app]")).toHaveLength(2);
   await act(async () => summary.click());
   expect(summary.getAttribute("aria-expanded")).toBe("true");
@@ -619,7 +619,7 @@ it.each([
  const toggle=button(draft?'1 draft rejected':'1 step failed')!;
  expect(toggle.getAttribute('aria-expanded')).toBe('false');expect(document.body.textContent).not.toContain('Rejected request');
  await act(async()=>toggle.click());expect(document.body.textContent).toContain('Rejected request');
- expect(document.body.textContent).toContain(save?'Saved v2':'Save failed · dashboard was not saved');
+ expect(document.body.textContent).toContain(save ? 'Saved v2' : "Couldn't save the dashboard.");
  }finally{await act(async()=>root.unmount());vi.unstubAllGlobals();document.body.innerHTML='';}
 });
 
@@ -692,11 +692,11 @@ it.each([false,true])("renders no empty transcript slots after a finished run (r
  expect(document.querySelectorAll('.chat-message-meta').length).toBe(1); // final answer copy only; unstamped user has no meta slot
  }finally{await act(async()=>root.unmount());vi.unstubAllGlobals();document.body.innerHTML='';}
 });
-it('labels in-flight stages as progress and reserves attention for ended runs',async()=>{
+it('shows progress while the dashboard builds and reports an unfinished save',async()=>{
  const {root,emit,close}=await mountStreamChat();
  try{await emit({type:'RUN_STARTED',threadId:'thread-stream',runId:'run'});await emit({type:'TOOL_CALL_START',toolCallId:'pending',toolCallName:'create_dashboard',parentMessageId:'step'});await emit({type:'TOOL_CALL_ARGS',toolCallId:'pending',delta:'{}'});await emit({type:'TOOL_CALL_END',toolCallId:'pending'});
  expect(document.querySelector('[data-receipt-attention]')).toBeNull();expect(document.querySelector('[data-build-running]')).not.toBeNull();
- await emit({type:'RUN_FINISHED',threadId:'thread-stream',runId:'run'});await close();await vi.waitFor(()=>expect(document.querySelector('[data-build-running]')).toBeNull());expect(document.querySelector('[data-receipt-attention]')?.textContent).toContain('Save: incomplete');
+ await emit({type:'RUN_FINISHED',threadId:'thread-stream',runId:'run'});await close();await vi.waitFor(()=>expect(document.querySelector('[data-build-running]')).toBeNull());expect(document.querySelector('[data-receipt-attention]')?.textContent).toContain("The dashboard wasn't saved.");
  }finally{await act(async()=>root.unmount());vi.unstubAllGlobals();document.body.innerHTML='';}
 });
 it('renders nothing for an empty final-answer slot after the run',async()=>{
@@ -708,7 +708,7 @@ it('renders nothing for an empty final-answer slot after the run',async()=>{
 it.each(['create_dashboard','edit_dashboard','restore_dashboard_version'])('keeps an interrupted %s out of chat error groups',async name=>{
  const messages=[user(),call('save',name),result('save',{error:{code:'interrupted',message:'Tool execution was interrupted. The save may have completed.'}},'interrupted')];
  const {root}=await mountStreamChat(messages,false);
- try{expect(document.body.textContent).toContain('Save interrupted · outcome unknown');expect(document.body.textContent).not.toMatch(/tool calls? failed|Save failed|not saved/);}
+ try{expect(document.body.textContent).toContain('The save was interrupted. It may still have completed.');expect(document.body.textContent).not.toMatch(/tool calls? failed|Save failed|not saved/);}
  finally{await act(async()=>root.unmount());vi.unstubAllGlobals();document.body.innerHTML='';}
 });
 
@@ -748,6 +748,6 @@ it("labels a structural answer-only refusal as read-only instead of save or tool
 it("normalizes answer headings below the page title without skipping levels", async () => {
  const root=await mount(value({messages:[{id:"headings",role:"assistant",content:"### Latency by service\n\n###### Slow endpoints\n\n# Summary\n\n### Next steps\n\n## Details"}]}));
  try {const headings=[...document.querySelectorAll("h1,h2,h3,h4,h5,h6")];
- expect(headings.map(h=>[h.tagName,h.textContent])).toEqual([["H1","Chat"],["H2","Latency by service"],["H3","Slow endpoints"],["H2","Summary"],["H3","Next steps"],["H3","Details"]]);
+ expect(headings.map(h=>[h.tagName,h.textContent])).toEqual([["H1","Conversation"],["H2","Latency by service"],["H3","Slow endpoints"],["H2","Summary"],["H3","Next steps"],["H3","Details"]]);
  } finally {await act(async()=>root.unmount());document.body.innerHTML="";}
 });

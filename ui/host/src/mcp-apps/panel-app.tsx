@@ -10,6 +10,7 @@ import { FragmentView } from "../dashboards/fragment-view";
 import { appTransport } from "./transport";
 import { usePanelApp } from "./use-panel-app";
 import { observeContentSize } from "./size-reporter";
+import { PITOT_CHAT_HOST } from "../../../panels/fragment";
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 export function PanelApp() {
   const { app, fragment, host, error, toolError } = usePanelApp();
@@ -26,7 +27,7 @@ export function PanelApp() {
     <IconContext.Provider value={iconDefaults}><QueryClientProvider client={queryClient}><div ref={wrapper} role="main" aria-label="Pitot analysis view" data-app-content>
       {fragment && transport && host ? <>
         {failure && <Box m="md"><DataState state="error" error={{ message: failure }} /></Box>}
-        <FragmentView fragment={fragment} dark={dark} onQuery={transport.query} drillClient={transport.drill} resolveVariables={transport.resolveVariables} hostDisplayMode={host.displayMode ?? "inline"}
+        <FragmentView fragment={fragment} dark={dark} onQuery={transport.query} drillClient={transport.drill} resolveVariables={transport.resolveVariables} hostDisplayMode={host.displayMode ?? "inline"} inChat={host.userAgent === PITOT_CHAT_HOST}
           onDisplayMode={host.availableDisplayModes?.includes("fullscreen") ? async mode => (await app!.requestDisplayMode({ mode })).mode === mode : undefined} />
       </> : failure ? <Box m="md"><DataState state="error" error={{ message: failure }} /></Box> : <DataState state="loading" loadingLabel="Loading panel view" />}
     </div></QueryClientProvider></IconContext.Provider>
