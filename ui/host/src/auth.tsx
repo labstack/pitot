@@ -58,14 +58,14 @@ function viewerFromMe(user: unknown): Viewer | null {
   };
 }
 
-function authRequestError(path: string, status?: number, reason?: string, mode?: Status["auth_mode"]) {
+function authRequestError(path: string, status?: number, reason?: string, runtime?: Status | null) {
   switch (path) {
     case "/api/auth/status":
       return "Authentication status could not be loaded. Reload the page to try again.";
     case "/api/auth/link/verify": {
       if (status === 401 && reason === "user not found or suspended") return "This account cannot sign in. Contact your administrator.";
-      const recovery = mode === "oidc" ? "Sign in with SSO or ask your operator for a new link."
-        : mode === "local" ? "Request a new link or sign in by email."
+      const recovery = runtime?.auth_mode === "oidc" ? "Sign in with SSO or ask your operator for a new link."
+        : runtime?.auth_mode === "local" && runtime.smtp_configured ? "Request a new link or sign in by email."
         : "Ask your operator for a new link.";
       const message = status === 401 ? "That sign-in link has expired or is invalid." : "The sign-in link could not be verified.";
       return `${message} ${recovery}`;
@@ -82,7 +82,8 @@ function authRequestError(path: string, status?: number, reason?: string, mode?:
     case "/api/auth/setup":
       if (status === 410 && reason?.includes("SCIM")) return "Browser setup is disabled. Ask your identity administrator to provision an account.";
       if (status === 410) return "The setup window has closed. Restart Pitot to get a new setup token.";
-      if (reason === "failed to create session" || reason === "failed to issue ingest token" || reason === "setup already complete") {
+      if (reason === "setup already complete") return "Setup was completed in another request. Ask the existing administrator for access.";
+      if (reason === "failed to create session" || reason === "failed to issue ingest token") {
         return "The admin account was created. Reload the page and sign in.";
       }
       if (status === 403) return "Check that the setup token is current and setup is still required.";
@@ -93,7 +94,7 @@ function authRequestError(path: string, status?: number, reason?: string, mode?:
   }
 }
 
-async function jsonRequest(path: string, body?: unknown, mode?: Status["auth_mode"]) {
+async function jsonRequest(path: string, body?: unknown, runtime?: Status | null) {
   const response = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
@@ -103,7 +104,7 @@ async function jsonRequest(path: string, body?: unknown, mode?: Status["auth_mod
   const payload = await response?.json().catch(() => ({}));
   if (!response?.ok) {
     const reason = typeof payload?.message === "string" ? payload.message : undefined;
-    throw new Error(authRequestError(path, response?.status, reason, mode));
+    throw new Error(authRequestError(path, response?.status, reason, runtime));
   }
   return payload;
 }
@@ -226,11 +227,11 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     resetPendingCode(true);
     setBusy(true);
     setError("");
-    jsonRequest("/api/auth/link/verify", { token: loginToken }, status?.auth_mode)
+    jsonRequest("/api/auth/link/verify", { token: loginToken }, status)
       .then(() => { setViewer("user"); void refreshAccount(); })
       .catch((value) => setError(value instanceof Error ? value.message : String(value)))
       .finally(() => { setLoginToken(""); setBusy(false); });
-  }, [loginToken, sessionReady, statusReady, status?.auth_mode, viewer]);
+  }, [loginToken, sessionReady, statusReady, status, viewer]);
 
   useEffect(() => {
     if (authenticated && sessionReady && returnTo) window.location.replace(returnTo);

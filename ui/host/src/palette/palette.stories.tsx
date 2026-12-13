@@ -21,8 +21,10 @@ export const Results: Story = {
 
 export const NoResults: Story = {
   play: async ({ canvas, userEvent }) => {
+    const portal = within(document.body);
+    await waitFor(() => expect(portal.queryByRole("dialog", { name: "Search or jump to" })).not.toBeInTheDocument());
     await userEvent.click(await canvas.findByRole("button", { name: /^(Search$|Search or jump to)/ }));
-    const palette = within(await within(document.body).findByRole("dialog", { name: "Search or jump to" }));
+    const palette = within(await portal.findByRole("dialog", { name: "Search or jump to" }));
     await userEvent.type(palette.getByRole("combobox"), "no-matching-results");
     await expect(await palette.findByText("No results found.")).toBeVisible();
   },

@@ -95,6 +95,33 @@ test("returns editor focus to the visible search trigger after resizing to a pho
   await expect(page.getByRole("button", { name: "Search", exact: true })).toBeFocused();
 });
 
+test("hands off focus from the phone navigation drawer to the dashboard editor", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/dashboards");
+  const openNavigation = page.getByRole("button", { name: "Open navigation" });
+  await openNavigation.click();
+  const drawer = page.getByRole("dialog").filter({ has: page.getByRole("navigation", { name: "Navigation" }) });
+  await expect(drawer).toBeVisible();
+
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog", { name: "Search or jump to" });
+  await palette.getByRole("combobox").fill("New dashboard");
+  await palette.getByRole("combobox").press("Enter");
+  const editor = page.getByRole("dialog", { name: "New dashboard" });
+  await expect(editor).toBeVisible();
+  await expect(drawer).toBeHidden({ timeout: 3000 });
+  await expect(editor.getByRole("textbox", { name: "Dashboard name" })).toBeFocused();
+  await editor.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(page.getByRole("button", { name: "Search", exact: true })).toBeFocused();
+
+  await openNavigation.click();
+  await drawer.getByRole("button", { name: "Close navigation" }).click();
+  await expect(drawer).toBeHidden();
+  await expect(openNavigation).toBeFocused();
+});
+
 test("keeps the selected service when a dashboard match arrives above it", async ({ page }) => {
   let loadDashboards!: () => void;
   const dashboardsReady = new Promise<void>(resolve => { loadDashboards = resolve; });

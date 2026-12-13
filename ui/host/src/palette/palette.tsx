@@ -12,8 +12,8 @@ import { iconSize } from "../icons";
 import { primaryPages, settingsPage } from "../navigation";
 import { serviceSearch, traceSearch, usePaletteServices } from "./sources";
 
-const [store, controls] = createSpotlight();
-export const openPalette = controls.open;
+const [store, paletteControls] = createSpotlight();
+export { paletteControls };
 
 type Result = { id: string; label: string; icon: ReactNode; select(): void; keywords?: string; updatedAt?: string; keepOpen?: boolean };
 type Option = Result & { key: string };

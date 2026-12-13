@@ -1,6 +1,6 @@
 import { test, expect } from "../../fixtures/test";
 
-test("reveals the active dashboard again when the rail is expanded", async ({ page }) => {
+test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 630 });
   await page.route("**/api/auth/status", async route => {
     const response = await route.fetch();
@@ -10,8 +10,10 @@ test("reveals the active dashboard again when the rail is expanded", async ({ pa
     items: Array.from({ length: 12 }, (_, i) => ({ id: `recent-${i}`, title: `Recent investigation ${i}` })),
     next_cursor: null,
   } }));
-  await page.goto("/");
+});
 
+test("reveals the active dashboard again when the rail is expanded", async ({ page }) => {
+  await page.goto("/");
   const navigation = page.getByRole("navigation", { name: "Navigation" });
   const viewport = navigation.locator(".mantine-ScrollArea-viewport");
   const active = navigation.getByRole("link", { name: /System overview/ }).and(navigation.locator('[aria-current="page"]'));
@@ -25,4 +27,16 @@ test("reveals the active dashboard again when the rail is expanded", async ({ pa
   await expect(active).toBeVisible();
   await expect.poll(scrollPosition, { timeout: 3000 }).toBeGreaterThan(0);
   await expect(active).toBeInViewport({ ratio: 0.9 });
+});
+
+test("reveals the active dashboard when its saved section is opened", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("pitot.rail.dashboards", "closed"));
+  await page.goto("/");
+  const navigation = page.getByRole("navigation", { name: "Navigation" });
+  const section = navigation.getByRole("button", { name: "Saved dashboards", expanded: false });
+  await expect(navigation.getByRole("link", { name: "Recent investigation 0" })).toBeVisible();
+  await expect(section).toBeVisible();
+  await section.evaluate((button: HTMLButtonElement) => button.click());
+  const active = navigation.getByRole("link", { name: /System overview/ }).and(navigation.locator('[aria-current="page"]'));
+  await expect(active).toBeInViewport({ ratio: 0.9, timeout: 3000 });
 });

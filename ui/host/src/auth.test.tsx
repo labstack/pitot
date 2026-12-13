@@ -71,6 +71,25 @@ describe("AuthGate OAuth return", () => {
     }
   });
 
+  it.each([
+    [false, "Ask your operator for a new link."],
+    [true, "Request a new link or sign in by email."],
+  ])("uses available recovery for an expired local link with SMTP configured=%s", async (smtpConfigured, recovery) => {
+    window.happyDOM.setURL("https://pitot.example.com/?login_token=expired-link");
+    fetchMock.mockImplementation(async input => {
+      if (String(input) === "/api/auth/status") return json({ setup_required: false, auth_mode: "local", smtp_configured: smtpConfigured });
+      if (String(input) === "/api/auth/link/verify") return json({ message: "invalid or expired login link" }, 401);
+      return authResponse(input, { message: "not authenticated" }, 401);
+    });
+    const { root, ui } = await mountSignIn();
+    try {
+      const alert = await ui.findByRole("alert");
+      expect(alert.textContent).toContain(`That sign-in link has expired or is invalid. ${recovery}`);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
   it.each(["local", "oidc"])("reports account access when a sign-in link is rejected in %s mode", async authMode => {
     window.happyDOM.setURL("https://pitot.example.com/?login_token=account-link");
     fetchMock.mockImplementation(async input => {
@@ -111,10 +130,14 @@ describe("AuthGate OAuth return", () => {
     }
   });
 
-  it.each(["failed to create session", "failed to issue ingest token"])("directs the administrator to sign in after setup returns %s", async message => {
+  it.each([
+    ["failed to create session", 500, "The admin account was created. Reload the page and sign in."],
+    ["failed to issue ingest token", 500, "The admin account was created. Reload the page and sign in."],
+    ["setup already complete", 403, "Setup was completed in another request. Ask the existing administrator for access."],
+  ])("gives the appropriate recovery after setup returns %s", async (message, status, recovery) => {
     fetchMock.mockImplementation(async input => {
       if (String(input) === "/api/auth/status") return json({ setup_required: true, auth_mode: "local", smtp_configured: true });
-      if (String(input) === "/api/auth/setup") return json({ message }, 500);
+      if (String(input) === "/api/auth/setup") return json({ message }, status);
       return authResponse(input, { message: "not authenticated" }, 401);
     });
     const { root, ui } = await mountSignIn();
@@ -122,7 +145,7 @@ describe("AuthGate OAuth return", () => {
       const submit = await ui.findByRole("button", { name: "Create admin" });
       await act(async () => submit.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
       const alert = await ui.findByRole("alert");
-      expect(alert.textContent).toContain("The admin account was created. Reload the page and sign in.");
+      expect(alert.textContent).toContain(recovery);
       expect(alert.textContent).not.toContain("try again");
     } finally {
       await act(async () => root.unmount());

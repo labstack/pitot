@@ -57,6 +57,10 @@ export default function Rail({ id, collapsed = false, agentAvailable, activeThre
   const revealKey = JSON.stringify([activePath, activeDashboardID, activeThreadID]);
   const activeItemLoaded = Boolean(selectedThread || shownBoards.some(board => board.id === activeDashboardID));
   const initialReveal = useRef<{ key: string; viewport: HTMLElement; done: boolean } | null>(null);
+  const [revealRetry, setRevealRetry] = useState(0);
+  const retryReveal = () => {
+    if (!initialReveal.current?.done) setRevealRetry(value => value + 1);
+  };
   useEffect(() => {
     if (collapsed) {
       initialReveal.current = null;
@@ -81,7 +85,7 @@ export default function Rail({ id, collapsed = false, agentAvailable, activeThre
       reveal.done = true;
     });
     return () => cancelAnimationFrame(frame);
-  }, [revealKey, activeItemLoaded, shortRail, collapsed]);
+  }, [revealKey, activeItemLoaded, shortRail, collapsed, revealRetry]);
 
   const label = (value: string) => collapsed ? undefined : value;
   const pageRow = ({ path, label: name, Icon }: typeof primaryPages[number] | typeof settingsPage) => <NavItem
@@ -102,14 +106,14 @@ export default function Rail({ id, collapsed = false, agentAvailable, activeThre
       <ScrollArea className="rail-lists" viewportRef={lists} type="hover" scrollbarSize={6} scrollbars={shortRail ? false : "y"}
         flex={shortRail ? "none" : 1} mih={0}>
         <Stack gap="sm">
-          {agentAvailable && <RailSection title="Recent" storageKey="chats">
+          {agentAvailable && <RailSection title="Recent" storageKey="chats" onOpen={retryReveal}>
             {history.isPending && <DataState state="loading" loadingLabel="Loading chats" rows={0} />}
             {history.isError && <NavItem component="button" className="shell-nav-item" leftSection={<ArrowClockwise size={iconSize.navigation} />} label="Retry loading chats" onClick={() => void history.refetch()} />}
             {history.isSuccess && threads.length === 0 && <RailEmpty>No chats yet.</RailEmpty>}
             <ChatRows threads={recentThreads} activeID={activeThreadID} onSelect={onSelectThread} onDeleted={onDeletedThread} />
             {(history.hasNextPage || threads.length > recentThreads.length) && <ViewAll href="/chat/history" name="chats" active={activePath === "/chat/history"} onNavigate={onNavigate} />}
           </RailSection>}
-          <RailSection title="Saved dashboards" storageKey="dashboards">
+          <RailSection title="Saved dashboards" storageKey="dashboards" onOpen={retryReveal}>
             {dashboards.isPending && <DataState state="loading" loadingLabel="Loading dashboards" rows={0} />}
             {dashboards.isError && <NavItem component="button" className="shell-nav-item" leftSection={<ArrowClockwise size={iconSize.navigation} />} label="Retry loading dashboards" onClick={() => void dashboards.refetch()} />}
             {dashboards.isSuccess && boards.length === 0 && <RailEmpty>No dashboards yet.</RailEmpty>}
@@ -136,7 +140,7 @@ function RailEmpty({ children }: { children: string }) {
   return <Text size="sm" c="dimmed" className="rail-empty">{children}</Text>;
 }
 
-function RailSection({ title, storageKey, children }: { title: string; storageKey: string; children: ReactNode }) {
+function RailSection({ title, storageKey, onOpen, children }: { title: string; storageKey: string; onOpen(): void; children: ReactNode }) {
   const id = useId();
   const key = `pitot.rail.${storageKey}`;
   const [open, setOpen] = useState(() => {
@@ -145,6 +149,7 @@ function RailSection({ title, storageKey, children }: { title: string; storageKe
   const toggle = () => {
     setOpen(!open);
     try { localStorage.setItem(key, open ? "closed" : "open"); } catch { /* Storage can be disabled. */ }
+    if (!open) onOpen();
   };
   return <Box component="section" aria-labelledby={`${id}-label`}>
     <UnstyledButton id={`${id}-label`} className="rail-section-label" w="100%" px="sm" py={4}

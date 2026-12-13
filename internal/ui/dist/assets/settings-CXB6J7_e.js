@@ -1,1 +1,0 @@
-import{n as e}from"./settings-D5Il1vkl.js";var t=e;export{t as component};
