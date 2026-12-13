@@ -16,6 +16,8 @@ for (const theme of ["light", "dark"] as const) test.describe(theme, () => {
       const main = frame.getByRole("main", { name: "Pitot analysis view" });
       await expect(main).toBeVisible();
       await expect(frame.locator("html")).toHaveAttribute("data-mantine-color-scheme", theme);
+      await expect(frame.locator("html")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(frame.locator("body")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await expect(frame.getByRole("status").filter({ hasText: "Loading panel view" })).toHaveCount(0);
       for (const panel of recordings[scenario].result.structuredContent.dashboard.panels) await expect(main.getByText(panel.title, { exact: true })).toBeVisible();
       if (scenario === "overview") {
