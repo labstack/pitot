@@ -1,8 +1,8 @@
 import { DataState, NavItem } from "@labstack/ui";
 import { Box, ScrollArea, Stack, Text, UnstyledButton } from "@mantine/core";
-import { ArrowRight, CaretDown, CaretRight, ChatCircle, Plus, SquaresFour, Star } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowRight, CaretDown, CaretRight, ChatCircle, Plus, SquaresFour, Star } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChatRows, useChatHistory } from "./chat-history";
 import { dashboardsKey, dashboardsStaleTime, listDashboards } from "./dashboards/api";
 import { iconSize } from "./icons";
@@ -34,45 +34,74 @@ export default function Rail({ collapsed = false, agentAvailable, activeThreadID
   const recentBoards = boards.filter(board => !board.is_default).slice(0, recentLimit);
   const shownBoards = boards.filter(board => board.is_default || recentBoards.includes(board) || board.id === activeDashboardID);
 
+  const rail = useRef<HTMLDivElement>(null);
+  const primary = useRef<HTMLDivElement>(null);
+  const footer = useRef<HTMLDivElement>(null);
+  const lists = useRef<HTMLDivElement>(null);
+  const [shortRail, setShortRail] = useState(false);
+
+  useEffect(() => {
+    const nodes = [rail.current, primary.current, footer.current];
+    const [nav, top, bottom] = nodes;
+    if (!nav || !top || !bottom || typeof ResizeObserver === "undefined") return;
+    const resize = new ResizeObserver(() => {
+      const gap = parseFloat(getComputedStyle(nav).rowGap) || 0;
+      setShortRail(nav.clientHeight - top.clientHeight - bottom.clientHeight - gap * 2 < 120);
+    });
+    for (const node of [nav, top, bottom]) resize.observe(node);
+    return () => resize.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const viewport = shortRail ? rail.current : lists.current;
+    const row = viewport?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!viewport || !row || !row.getClientRects().length) return;
+    const bounds = viewport.getBoundingClientRect();
+    const active = row.getBoundingClientRect();
+    if (active.top < bounds.top) viewport.scrollTop += active.top - bounds.top;
+    else if (active.bottom > bounds.bottom) viewport.scrollTop += active.bottom - bounds.bottom;
+  }, [activeDashboardID, activeThreadID, activePath, shortRail, collapsed, dashboards.data, history.data]);
+
   const label = (value: string) => collapsed ? undefined : value;
   const pageRow = ({ path, label: name, Icon }: typeof primaryPages[number] | typeof settingsPage) => <NavItem
     key={path} href={path} className="shell-nav-item" title={collapsed ? name : undefined} aria-label={collapsed ? name : undefined}
-    active={activePath === path || (path !== "/dashboards" && activePath?.startsWith(`${path}/`))}
+    active={activePath === path || ((collapsed || path !== "/dashboards") && activePath?.startsWith(`${path}/`))}
     leftSection={<Icon size={iconSize.navigation} />} label={label(name)} onClick={followLink(() => onNavigate(path))} />;
 
-  return <Stack gap="sm" h="100%" mih={0} component="nav" aria-label="Navigation" data-rail-collapsed={collapsed || undefined}>
-    <Stack gap={0}>
+  return <Stack ref={rail} gap="sm" h="100%" mih={0} component="nav" className="shell-rail" data-short={shortRail || undefined} aria-label="Navigation" data-rail-collapsed={collapsed || undefined}>
+    <Stack ref={primary} gap={0} style={{ flexShrink: 0 }}>
       {agentAvailable && <NavItem component="button" type="button" className="shell-nav-item" aria-label={collapsed ? "New chat" : undefined}
         title={collapsed ? "New chat" : undefined} leftSection={<Plus size={iconSize.navigation} />} label={label("New chat")} onClick={onNewChat} />}
-      {primaryPages.map(pageRow)}
       {collapsed && agentAvailable && <NavItem href="/chat/history" className="shell-nav-item" title="Chats" aria-label="Chats"
-        active={activePath === "/chat/history"} leftSection={<ChatCircle size={iconSize.navigation} />} onClick={followLink(() => onNavigate("/chat/history"))} />}
+        active={activePath === "/chat/history" || Boolean(activeThreadID)} leftSection={<ChatCircle size={iconSize.navigation} />} onClick={followLink(() => onNavigate("/chat/history"))} />}
+      {primaryPages.map(pageRow)}
     </Stack>
     {collapsed ? <Box flex={1} /> :
       // Canon @labstack/ui 2026.12.10 supplies the hover-only, overlay rail scrollbar.
-      <ScrollArea type="hover" scrollbarSize={6} scrollbars="y" flex={1} mih={0}>
+      <ScrollArea className="rail-lists" viewportRef={lists} type="hover" scrollbarSize={6} scrollbars={shortRail ? false : "y"}
+        flex={shortRail ? "none" : 1} mih={0}>
         <Stack gap="sm">
           {agentAvailable && <RailSection title="Recent" storageKey="chats">
             {history.isPending && <DataState state="loading" loadingLabel="Loading chats" rows={0} />}
-            {history.isError && <NavItem component="button" className="shell-nav-item" label="Retry loading chats" onClick={() => void history.refetch()} />}
+            {history.isError && <NavItem component="button" className="shell-nav-item" leftSection={<ArrowClockwise size={iconSize.navigation} />} label="Retry loading chats" onClick={() => void history.refetch()} />}
             {history.isSuccess && threads.length === 0 && <RailEmpty>No chats yet.</RailEmpty>}
             <ChatRows threads={recentThreads} activeID={activeThreadID} onSelect={onSelectThread} onDeleted={onDeletedThread} />
-            <ViewAll href="/chat/history" name="chats" active={activePath === "/chat/history"} onNavigate={onNavigate} />
+            {(history.hasNextPage || threads.length > recentThreads.length) && <ViewAll href="/chat/history" name="chats" active={activePath === "/chat/history"} onNavigate={onNavigate} />}
           </RailSection>}
           <RailSection title="Saved dashboards" storageKey="dashboards">
             {dashboards.isPending && <DataState state="loading" loadingLabel="Loading dashboards" rows={0} />}
-            {dashboards.isError && <NavItem component="button" className="shell-nav-item" label="Retry loading dashboards" onClick={() => void dashboards.refetch()} />}
+            {dashboards.isError && <NavItem component="button" className="shell-nav-item" leftSection={<ArrowClockwise size={iconSize.navigation} />} label="Retry loading dashboards" onClick={() => void dashboards.refetch()} />}
             {dashboards.isSuccess && boards.length === 0 && <RailEmpty>No dashboards yet.</RailEmpty>}
             {shownBoards.map(board => <NavItem key={board.id} href={`/dashboards/${encodeURIComponent(board.id)}`} className="shell-nav-item"
               active={board.id === activeDashboardID} leftSection={<SquaresFour size={iconSize.navigation} />}
               label={<Text span inherit display="block" truncate title={board.name}>{board.name}</Text>}
-              rightSection={board.is_default && <Star size={iconSize.inline} weight="fill" role="img" aria-label="Default" />}
+              rightSection={board.is_default && <Star size={iconSize.inline} weight="fill" className="default-dashboard-star" role="img" aria-label="Default" />}
               onClick={followLink(() => onSelectDashboard(board.id))} />)}
-            <ViewAll href="/dashboards" name="dashboards" onNavigate={onNavigate} />
+            {boards.length > shownBoards.length && <ViewAll href="/dashboards" name="dashboards" onNavigate={onNavigate} />}
           </RailSection>
         </Stack>
       </ScrollArea>}
-    <Stack gap={0}>{pageRow(settingsPage)}</Stack>
+    <Stack ref={footer} gap={0} style={{ flexShrink: 0 }}>{pageRow(settingsPage)}</Stack>
   </Stack>;
 }
 
@@ -83,7 +112,7 @@ function ViewAll({ href, name, active, onNavigate }: { href: "/dashboards" | "/c
 
 function RailEmpty({ children }: { children: string }) {
   // Canon @labstack/ui 2026.12.10 replaces this line with compact DataState.
-  return <Text size="sm" c="dimmed" px="sm">{children}</Text>;
+  return <Text size="sm" c="dimmed" className="rail-empty">{children}</Text>;
 }
 
 function RailSection({ title, storageKey, children }: { title: string; storageKey: string; children: ReactNode }) {

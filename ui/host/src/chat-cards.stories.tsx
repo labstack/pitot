@@ -9,7 +9,7 @@ import { ChatPage } from "./chat";
 import { answer, userMessage } from "./catalog/fixtures";
 import { pageParameters } from "./catalog/product";
 
-const actions = { send: fn(async () => undefined), submit: fn((event: FormEvent) => event.preventDefault()), stop: fn(), retry: fn(), reloadThread: fn(), openChat: fn(), newThread: fn(), selectThread: fn(), onInput: fn() };
+const actions = { send: fn(async () => undefined), submit: fn((event: FormEvent) => event.preventDefault()), stop: fn(), retry: fn(), reloadThread: fn(), openChat: fn(), composeChat: fn(), newThread: fn(), selectThread: fn(), onInput: fn() };
 type Props = typeof actions & { input: string; messages: Message[] };
 const meta = {
   id: "components-chat-cards", title: "Components/Chat cards",

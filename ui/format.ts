@@ -120,7 +120,7 @@ export function formatTimestampRange(from: DateValue, to: DateValue, precision: 
     if (dayWithYear.format(start) === dayWithYear.format(today)) return time;
     return `${localDate(start, formats)} ${time}`;
   }
-  return `${formatTimestamp(start)} – ${formatTimestamp(end)}`;
+  return `${formatTimestamp(start, precision)} – ${formatTimestamp(end, precision)}`;
 }
 
 /** Chart announcements name the local offset to distinguish repeated clock times. */

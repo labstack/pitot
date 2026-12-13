@@ -2,7 +2,7 @@ import { test, expect } from "../../fixtures/test";
 
 const traceId = "0123456789abcdef0123456789abcdef";
 
-test("searches qualified services and opens a trace ID without starting a chat", async ({ page }) => {
+test("keeps palette search steady and opens services, trace IDs and unsent drafts", async ({ page }) => {
   const chatPosts: string[] = [];
   page.on("request", request => {
     if (request.method() === "POST" && /^\/api\/agent(?:\/runs)?$/.test(new URL(request.url()).pathname)) chatPosts.push(request.url());
@@ -29,8 +29,18 @@ test("searches qualified services and opens a trace ID without starting a chat",
   const groups = palette.getByRole("group");
   await expect(groups).toHaveCount(5);
   expect(await groups.evaluateAll(items => items.map(item => item.getAttribute("aria-label")))).toEqual([
-    "Pages, 6 results", "Services, 2 results", expect.stringMatching(/^Dashboards, \d+ results?$/), "Chats, 1 result", "Actions, 3 results",
+    "Pages, 6 results", expect.stringMatching(/^Dashboards, \d+ results?$/), "Services, 2 results", "Chats, 1 result", "Actions, 3 results",
   ]);
+  const initialY = (await search.boundingBox())!.y;
+  const pages = palette.getByRole("group", { name: "Pages, 6 results" });
+  await expect(pages.getByRole("option", { name: "Explore", selected: true })).toBeVisible();
+  await expect(pages.getByRole("option", { name: "Settings" })).toHaveCount(0);
+  await pages.getByRole("option", { name: "Show all 6" }).click();
+  await expect(pages.getByRole("option", { name: "Settings" })).toBeVisible();
+  await search.fill("no-such-result");
+  await expect(palette.getByText("No results found.")).toBeVisible();
+  expect(Math.abs((await search.boundingBox())!.y - initialY)).toBeLessThan(2);
+
   await search.fill("server", { timeout: 5000 });
   await expect(palette.getByRole("option", { name: "monk/server" })).toBeVisible();
   await expect(palette.getByRole("group", { name: "Services, 2 results" })).toBeVisible();
@@ -50,5 +60,13 @@ test("searches qualified services and opens a trace ID without starting a chat",
   await search.press("Enter");
   await expect(page).toHaveURL(new RegExp(traceId));
   await expect(page.getByRole("dialog", { name: "Trace" })).toBeVisible();
+  await page.getByRole("button", { name: "Close trace" }).click();
+  await page.keyboard.press("Control+k");
+  await search.fill("create dashboard with ai");
+  await expect(palette.getByRole("option", { name: "Create dashboard with AI", selected: true })).toBeVisible();
+  await search.press("Enter");
+  const composer = page.getByRole("textbox", { name: "Message Pitot" });
+  await expect(composer).toHaveValue(/^Build me a dashboard for my services/);
+  await expect(composer).toBeFocused();
   expect(chatPosts).toEqual([]);
 });

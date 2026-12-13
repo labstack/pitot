@@ -13,7 +13,7 @@ export const ReadyToRequest: Story = { play: async ({ canvas }) => { await expec
 export const Saved: Story = { args: { path: "/chat/commerce-review" }, parameters: { scenario: { chat: "saved" } }, play: async context => {
   await expect(await context.canvas.findByText(/Saved v1/)).toBeVisible();
   await threadInRail(context, dashboardQuestion);
-  await dashboardInRail(context, dashboardQuestion);
+  await dashboardInRail(context);
 } };
 export const AskSaveAndOpen: Story = { play: async context => {
   await sendQuestion(context, dashboardQuestion);
@@ -22,12 +22,13 @@ export const AskSaveAndOpen: Story = { play: async context => {
     await expect(await context.canvas.findByRole("button", { name: "Send message" }, { timeout: 30_000 })).toBeVisible();
   });
   await threadInRail(context, dashboardQuestion);
-  await dashboardInRail(context, dashboardQuestion);
+  await dashboardInRail(context);
   await context.step("Open the saved dashboard", async () => {
     await context.userEvent.click(context.canvas.getByRole("link", { name: "Open dashboard" }));
     await expect(await context.canvas.findByRole("heading", { name: "Commerce health" })).toBeVisible();
+    await expect(await context.canvas.findByRole("link", { name: "Open source chat" })).toBeVisible();
     await expect(await context.canvas.findByRole("region", { name: "Service health: degraded; 4 services" })).toBeVisible();
   });
   await dashboardRows(context);
-  await dashboardInRail(context, dashboardQuestion);
+  await dashboardInRail(context);
 } };

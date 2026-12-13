@@ -232,9 +232,13 @@ describe("Session", () => {
     await act(async () => document.querySelector<HTMLButtonElement>("header button[aria-label=Search]")!.click());
     await vi.waitFor(() => expect(button("Create dashboard with AI")).toBeDefined());
     await act(async () => button("Create dashboard with AI")!.click());
-    await vi.waitFor(() => expect(agentMocks.runAgent).toHaveBeenCalledOnce());
+    const composer = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message Pitot"]')!;
+    await vi.waitFor(() => expect(composer().value).toBe(createDashboardPrompt));
     expect(window.location.pathname).toMatch(/^\/chat\/[0-9a-f-]{36}$/);
-    expect(document.body.textContent).toContain(createDashboardPrompt);
+    expect(document.activeElement).toBe(composer());
+    expect(agentMocks.runAgent).not.toHaveBeenCalled();
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Send message"]')!.click());
+    await vi.waitFor(() => expect(agentMocks.runAgent).toHaveBeenCalledOnce());
     expect(createDashboardPrompt).toBe("Build me a dashboard for my services, showing request volume, latency, and errors. Ask me which services to monitor first.");
     await act(async () => root.unmount());
   });

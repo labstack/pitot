@@ -100,8 +100,8 @@ describe("Rail", () => {
     expect(handlers.onSelectDashboard).toHaveBeenCalledWith("dash-checkout");
     expect(screen.getByRole("img", { name: "Default" })).toBeTruthy();
     expect(screen.queryByText(/Built from|Private request/)).toBeNull();
-    expect(screen.getByRole("link", { name: "View all chats" }).getAttribute("href")).toBe("/chat/history");
-    expect(screen.getByRole("link", { name: "View all dashboards" }).getAttribute("href")).toBe("/dashboards");
+    expect(screen.queryByRole("link", { name: "View all chats" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "View all dashboards" })).toBeNull();
   });
 
   it("remembers a collapsed section across mounts", async () => {

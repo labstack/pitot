@@ -2,11 +2,12 @@ import { Group, MultiSelect, Select, Text, TextInput } from "@mantine/core";
 import { ALL, type Variable, type VarValue } from "../../../panels/types";
 import { currentValue } from "../../../panels/variables";
 
-export function VariableBar({ variables, vars, options, onChange }: {
+export function VariableBar({ variables, vars, options, onChange, inline = false }: {
+  inline?: boolean;
   variables: Variable[]; vars: Record<string, VarValue>; options: Record<string, { value: string; count?: number }[]>; onChange(name: string, value: VarValue | undefined): void;
 }) {
   if (variables.length === 0) return null;
-  return <Group gap="sm" wrap="wrap" role="group" aria-label="Dashboard variables">
+  return <Group gap="sm" wrap="wrap" role="group" aria-label="Dashboard variables" className={inline ? "dashboard-toolbar-variables" : undefined}>
     {variables.map((variable) => {
       const value = currentValue(variable, vars, options[variable.name]);
       const choices = [
@@ -17,7 +18,7 @@ export function VariableBar({ variables, vars, options, onChange }: {
       if (variable.kind === "constant") return <TextInput key={variable.name} label={label} size="sm" value={variable.value} readOnly w={160} />;
       if (variable.kind === "text") return <TextInput key={`${variable.name}:${JSON.stringify(value)}`} label={label} size="sm" w={200} defaultValue={typeof value === "string" ? value : ""} onBlur={(e) => onChange(variable.name, e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />;
       if (variable.multi) return <MultiSelect key={variable.name} label={label} size="sm" w={260} searchable clearable data={choices.filter((c) => c.value !== ALL)} value={Array.isArray(value) ? value : value && value !== ALL ? [value] : []} placeholder={variable.include_all ? "All" : "None"} onChange={(next) => onChange(variable.name, next.length ? next : variable.include_all ? ALL : [])} />;
-      return <Select key={variable.name} label={label} size="sm" w={220} searchable allowDeselect={false} data={choices} value={Array.isArray(value) ? value[0] ?? null : value || null} onChange={(next) => next !== null && onChange(variable.name, next)} />;
+      return <Select key={variable.name} label={label} size="sm" w={inline ? 180 : 220} searchable allowDeselect={false} data={choices} value={Array.isArray(value) ? value[0] ?? null : value || null} onChange={(next) => next !== null && onChange(variable.name, next)} />;
     })}
   </Group>;
 }

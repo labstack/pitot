@@ -1,7 +1,7 @@
 import { Box } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
 import { useEffect, useMemo, type ReactNode } from "react";
 import Rail from "./rail";
 
@@ -19,7 +19,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const Populated: Story = { play: async ({ canvas, userEvent, args }) => {
-  const dashboard = await canvas.findByRole("link", {name: /Commerce health/});
+  const saved = within(canvas.getByRole("region", { name: "Saved dashboards" }));
+  const dashboard = await saved.findByRole("link", { name: /Commerce health/ });
   const name = dashboard.querySelector<HTMLElement>('[title="Commerce health"]')!;
   await document.fonts.ready;
   await expect(name).toHaveTextContent("Commerce health");

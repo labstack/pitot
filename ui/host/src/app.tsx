@@ -35,6 +35,7 @@ function Session() {
   // dependency of the session effect, so a bump asks the server again.
   const [reloadCount, setReloadCount] = useState(0);
   const pendingPromptRef = useRef<{ text: string; options?: TurnOptions } | null>(null);
+  const composerDraftRef = useRef<{ threadID: string; prompt: string } | null>(null);
   const turnOptionsRef = useRef<TurnOptions>({});
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // A turn can hold several tool calls at once, and each one ends separately.
@@ -191,6 +192,23 @@ function Session() {
     void send(prompt.text, prompt.options);
   }, [ready, routeThreadID, threadID]);
 
+  useEffect(() => {
+    const draft = composerDraftRef.current;
+    if (!ready || draft?.threadID !== threadID) return;
+    composerDraftRef.current = null;
+    setInput(draft.prompt);
+    inputRef.current?.focus();
+  }, [ready, threadID]);
+
+  function composeChat(prompt: string) {
+    if (!agentAvailable) return;
+    const nextThreadID = createID();
+    draftsRef.current.add(nextThreadID);
+    pendingPromptRef.current = null;
+    composerDraftRef.current = { threadID: nextThreadID, prompt };
+    void navigate({ to: "/chat/$threadId", params: { threadId: nextThreadID } });
+  }
+
   function submit(event: FormEvent) { event.preventDefault(); void send(input); }
   function stop() { stoppingRef.current = true; endRun(); agent.abortRun(); draftsRef.current.delete(threadID); }
   function retry() { if (!running && agent.messages.some((message) => message.role === "user")) void run(); }
@@ -215,7 +233,7 @@ function Session() {
   }
   function reloadThread() { setReloadCount((n) => n + 1); }
 
-  return <PitotAppContext.Provider value={{ agentAvailable, threadID, threadMissing, messages, messageTimes, ready, running, activity, stopped, input, setInput, error, inputRef, send, submit, stop, retry, reloadThread, openChat, newThread, selectThread }}>
+  return <PitotAppContext.Provider value={{ agentAvailable, threadID, threadMissing, messages, messageTimes, ready, running, activity, stopped, input, setInput, error, inputRef, send, submit, stop, retry, reloadThread, openChat, newThread, composeChat, selectThread }}>
     <Shell><Outlet /></Shell>
   </PitotAppContext.Provider>;
 }

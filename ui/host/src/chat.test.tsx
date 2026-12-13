@@ -193,7 +193,7 @@ function value(overrides: Partial<PitotAppContextValue> = {}): PitotAppContextVa
     agentAvailable: true, threadID: "thread-1", threadMissing: false, messages: [], messageTimes: {}, ready: true, running: false, activity: "",  stopped: false,
     input: "", setInput: vi.fn(), error: "", inputRef: createRef<HTMLTextAreaElement>(),
     send: vi.fn(async () => undefined), submit: vi.fn((event: FormEvent) => event.preventDefault()), stop: vi.fn(), retry: vi.fn(), reloadThread: vi.fn(),
-    openChat: vi.fn(), newThread: vi.fn(), selectThread: vi.fn(),
+    openChat: vi.fn(), newThread: vi.fn(), composeChat: vi.fn(), selectThread: vi.fn(),
     ...overrides,
   };
 }

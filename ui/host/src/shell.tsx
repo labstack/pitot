@@ -19,7 +19,7 @@ import { CommandPalette, openPalette } from "./palette/palette";
 const NewDashboard = lazy(() => import("./dashboards/new-dashboard").then(module => ({ default: module.NewDashboard })));
 
 export default function Shell({ children }: { children: ReactNode }) {
-  const { agentAvailable, threadID, threadMissing, newThread, selectThread, openChat } = usePitotApp();
+  const { agentAvailable, threadID, threadMissing, newThread, selectThread, composeChat } = usePitotApp();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const { dashboardId } = useParams({ strict: false }) as { dashboardId?: string };
@@ -63,7 +63,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           <BrandLockup size="small" />
         </Group>
         <ActionIcon ref={phoneSearch} hiddenFrom="sm" variant="subtle" color="gray" aria-label="Search" onClick={openPalette}><MagnifyingGlass size={iconSize.action} /></ActionIcon>
-        <Button ref={desktopSearch} visibleFrom="sm" variant="default" color="gray" leftSection={<MagnifyingGlass />} rightSection={<Kbd size="xs">{shortcut}</Kbd>}
+        <Button ref={desktopSearch} visibleFrom="sm" variant="default" color="gray" className="shell-search-trigger" fw={400} c="dimmed" leftSection={<MagnifyingGlass />} rightSection={<Kbd size="xs">{shortcut}</Kbd>}
           onClick={openPalette}>Search or jump to…</Button>
         <Group ml="auto" gap={4} wrap="nowrap">
           <Box id="shell-time-range" visibleFrom="sm" />
@@ -81,7 +81,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       classNames={{ content: "shell-rail-surface shell-drawer-content", body: "shell-drawer-body" }}>
       <Rail {...railProps} />
     </Drawer>
-    <CommandPalette agentAvailable={agentAvailable} onNewChat={newThread} onCreateWithAI={() => openChat(createDashboardPrompt)}
+    <CommandPalette agentAvailable={agentAvailable} onNewChat={newThread} onCreateWithAI={() => composeChat(createDashboardPrompt)}
       onNewDashboard={() => { opener.remember(phoneSearch.current?.offsetWidth ? phoneSearch.current : desktopSearch.current); setCreating(true); }} />
     <AppShell.Main id="main" tabIndex={-1}>
       {signOutError && <Notice tone="danger" onDismiss={() => setSignOutError("")}>{signOutError}</Notice>}

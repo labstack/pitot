@@ -3,7 +3,7 @@ import { ArrowClockwise, CaretDown, Clock, ClockCounterClockwise, MagnifyingGlas
 import { iconSize } from "../icons";
 import { useMediaQuery } from "@mantine/hooks";
 import { createPortal } from "react-dom";
-import { cloneElement, useEffect, useState } from "react";
+import { cloneElement, useEffect, useState, type ReactNode } from "react";
 import type { DashboardTime } from "../../../panels/types";
 import { Timestamp, type TimestampDescription } from "../timestamp";
 import { ranges, refreshes } from "./search";
@@ -28,7 +28,7 @@ export function RangeMenu({ time, onRange, onAbsolute, inHeader = false }: { tim
   const portal = inHeader && !phone;
   useEffect(() => { setHost(portal ? document.getElementById("shell-time-range") : null); }, [portal]);
   const trigger = (text: string, description?: TimestampDescription) => <Menu.Target>
-    <Button variant="default" size="sm" maw={240} leftSection={<Clock />} rightSection={<CaretDown />} {...description}><Text span inherit fw={400} truncate>{text}</Text></Button>
+    <Button variant="default" size="sm" maw={300} leftSection={<Clock />} rightSection={<CaretDown />} {...description}><Text span inherit fw={400} truncate>{text}</Text></Button>
   </Menu.Target>;
   const menu = <Menu position="bottom-end" withinPortal opened={opened} onChange={setOpened}>
     {time.from && time.to ? <Timestamp value={time.from} end={time.to} precision="minute" renderTarget={trigger} /> : trigger(timeLabel(time))}
@@ -49,16 +49,17 @@ export function RangeMenu({ time, onRange, onAbsolute, inHeader = false }: { tim
   return host ? createPortal(menu, host) : menu;
 }
 
-export function Toolbar({ time, refresh, compare, editing, fetching, updatedAt, onRange, onAbsolute, onZoomOut, onRefresh, onRefreshNow, onCompare, onEdit, onHistory, selecting = false }: {
+export function Toolbar({ time, refresh, compare, editing, fetching, updatedAt, onRange, onAbsolute, onZoomOut, onRefresh, onRefreshNow, onCompare, onEdit, onHistory, selecting = false, variables }: {
   time: DashboardTime; refresh: string; compare: boolean; editing: boolean; fetching: boolean; updatedAt: number | null;
   onRange(range: string): void; onAbsolute(from: string, to: string): void; onZoomOut(): void; onRefresh(refresh: string): void; onRefreshNow(): void; onCompare(on: boolean): void; onEdit(): void; onHistory(): void;
   selecting?: boolean;
+  variables?: ReactNode;
 }) {
   const refreshButton = <Button variant="default" size="sm" px={10} aria-label="Refresh now" loading={fetching} onClick={onRefreshNow}><ArrowClockwise size={iconSize.action} /></Button>;
   return <Group gap="xs" wrap="wrap" role="group" aria-label="Dashboard controls">
     <RangeMenu inHeader time={time} onRange={onRange} onAbsolute={onAbsolute} />
     <Tooltip label="Zoom out"><Button variant="default" size="sm" px={10} aria-label="Zoom out" onClick={onZoomOut}><MagnifyingGlassMinus size={iconSize.action} /></Button></Tooltip>
-    <Group data-refresh-controls gap={4} wrap="nowrap">
+    <Button.Group data-refresh-controls>
       {updatedAt ? <Timestamp value={updatedAt} renderTarget={(_, exact) => cloneElement(refreshButton, exact)} /> : <Tooltip label="Refresh now">{refreshButton}</Tooltip>}
       <Menu position="bottom-end" withinPortal>
         <Menu.Target>
@@ -69,10 +70,11 @@ export function Toolbar({ time, refresh, compare, editing, fetching, updatedAt, 
           {refreshes.map(value => <Menu.Item key={value} fw={value === refresh ? 600 : undefined} onClick={() => onRefresh(value)}>{value === "off" ? "Off" : `Every ${value}`}</Menu.Item>)}
         </Menu.Dropdown>
       </Menu>
-    </Group>
+    </Button.Group>
     <Switch size="sm" label="Compare with previous period" checked={compare} onChange={(e) => onCompare(e.currentTarget.checked)} />
     <Button variant={editing ? "filled" : "default"} size="sm" leftSection={<PencilSimple />} onClick={onEdit}>{editing ? "Done" : "Edit layout"}</Button>
     <Button variant="default" size="sm" leftSection={<ClockCounterClockwise />} onClick={onHistory}>History</Button>
+    {variables}
     {selecting && <Text data-range-paused size="sm" c="dimmed" role="status">Paused while selecting</Text>}
   </Group>;
 }

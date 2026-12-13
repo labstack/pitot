@@ -98,7 +98,7 @@ export function ChatRows({ threads, activeID, onSelect, onDeleted }: {
           label={<Text span inherit display="block" truncate title={title}>{title}</Text>} />
         <Menu position="bottom-end" withinPortal>
           <Menu.Target>
-            <ActionIcon className="rail-chat-actions" variant="default" color="gray" size="sm" aria-label={`Actions for ${title}`}><DotsThree size={iconSize.action} /></ActionIcon>
+            <ActionIcon className="rail-chat-actions" variant="subtle" color="gray" size="sm" aria-label={`Actions for ${title}`}><DotsThree size={iconSize.action} /></ActionIcon>
           </Menu.Target>
           <Menu.Dropdown>
             <Menu.Item leftSection={<PencilSimple />} onClick={() => beginRename(thread)}>Rename</Menu.Item>

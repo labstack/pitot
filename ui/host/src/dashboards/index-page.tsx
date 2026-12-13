@@ -1,5 +1,5 @@
 import { DataState, PageHeader } from "@labstack/ui";
-import { Anchor, Button, Paper, Stack, Table } from "@mantine/core";
+import { Anchor, Box, Button, Group, Paper, Stack, Table } from "@mantine/core";
 import { Plus, Star } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
@@ -19,30 +19,30 @@ export function DashboardsIndexPage({ onOpen }: { onOpen(id: string): void }) {
     <PageHeader title="Dashboards" actions={!empty && newDashboard} />
     {list.isPending ? <DataState state="loading" loadingLabel="Loading dashboards" rows={5} />
       : list.isError ? <DataState state="error" bare error={{ message: "Dashboards could not be loaded.", onRetry: () => void list.refetch() }} />
-      : empty ? <DataState state="empty" variant="page" bare titleOrder={2} empty={{
+      : empty ? <Box className="dashboard-index-empty"><DataState state="empty" variant="page" bare titleOrder={2} empty={{
         title: "No dashboards yet", description: "Create a dashboard to see your telemetry.", action: newDashboard,
-      }} />
+      }} /></Box>
       : <Paper withBorder>
-        <Table.ScrollContainer minWidth={540} type="native" role="region" aria-label="Dashboard list" tabIndex={0}>
-          <Table highlightOnHover verticalSpacing="sm" horizontalSpacing="md" borderColor="var(--labstack-border-soft)" aria-label="Dashboards">
+          <Table highlightOnHover verticalSpacing="sm" horizontalSpacing="md" borderColor="var(--labstack-border-soft)" aria-label="Dashboards" className="dashboards-index-table">
             <Table.Thead bg="var(--labstack-inset)">
               <Table.Tr>
-                <Table.Th scope="col" w={48} aria-label="Default dashboard" />
                 <Table.Th scope="col">Name</Table.Th>
-                <Table.Th scope="col">Description</Table.Th>
-                <Table.Th scope="col" w={155}>Last updated</Table.Th>
+                <Table.Th scope="col" visibleFrom="sm">Description</Table.Th>
+                <Table.Th scope="col" className="dashboard-updated-column">Last updated</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
               {list.data.map(board => <Table.Tr key={board.id}>
-                <Table.Td>{board.is_default && <Star weight="fill" role="img" aria-label="Default dashboard" />}</Table.Td>
-                <Table.Td><Anchor href={`/dashboards/${encodeURIComponent(board.id)}`} onClick={followLink(() => onOpen(board.id))}>{board.name}</Anchor></Table.Td>
-                <Table.Td c="dimmed">{board.description || "—"}</Table.Td>
-                <Table.Td><Timestamp precision="minute" style={{ whiteSpace: "nowrap" }} value={board.updated_at.replace(/^(\d{4}-\d{2}-\d{2}) (.+)$/, "$1T$2Z")} cell /></Table.Td>
+                <Table.Td><Group gap={6} wrap="nowrap">
+                  <Anchor underline="never" c="inherit" fw={500} className="dashboard-name-link" title={board.name}
+                    href={`/dashboards/${encodeURIComponent(board.id)}`} onClick={followLink(() => onOpen(board.id))}>{board.name}</Anchor>
+                  {board.is_default && <Star weight="fill" className="default-dashboard-star" role="img" aria-label="Default dashboard" />}
+                </Group></Table.Td>
+                <Table.Td c="dimmed" visibleFrom="sm">{board.description || "—"}</Table.Td>
+                <Table.Td><Timestamp precision="minute" value={board.updated_at.replace(/^(\d{4}-\d{2}-\d{2}) (.+)$/, "$1T$2Z")} /></Table.Td>
               </Table.Tr>)}
             </Table.Tbody>
           </Table>
-        </Table.ScrollContainer>
       </Paper>}
     {creating && <Suspense fallback={null}><NewDashboard onClose={() => setCreating(false)} onCreated={id => { setCreating(false); onOpen(id); }} /></Suspense>}
   </Stack>;
