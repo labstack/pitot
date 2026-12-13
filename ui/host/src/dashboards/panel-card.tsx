@@ -110,19 +110,27 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
   ].filter((text): text is string => Boolean(text)))];
   const body = useRef<HTMLDivElement>(null);
   const [fade, setFade] = useState<{bottom:number}>();
+  const [horizontalFade, setHorizontalFade] = useState<{ top: number; height: number }>();
   useLayoutEffect(()=>{
     const el=body.current, parent=card.current;if(!el||!parent)return;
-    if(!scrolls||!(rows||view==="Data")){setFade(undefined);return;}
+    if(!scrolls||!(rows||view==="Data")){setFade(undefined);setHorizontalFade(undefined);return;}
     const measure=()=>{
-      const bottom=Math.max(0,parent.getBoundingClientRect().bottom-el.getBoundingClientRect().bottom);
+      const cardRect = parent.getBoundingClientRect();
+      const bodyRect = el.getBoundingClientRect();
+      const bottom = Math.max(0, cardRect.bottom - bodyRect.bottom);
+      const top = bodyRect.top - cardRect.top;
+      const height = el.clientHeight;
+      const moreColumns = panel.viz !== "text" && el.scrollWidth - el.clientWidth - el.scrollLeft > 1;
+      setHorizontalFade(old => moreColumns ? (old?.top === top && old.height === height ? old : { top, height }) : undefined);
       const overflowing=el.scrollHeight>el.clientHeight;
       setFade(old=>overflowing?(old?.bottom===bottom?old:{bottom}):undefined);
     };
     measure();const observer=new ResizeObserver(measure);observer.observe(el);
     if(el.firstElementChild)observer.observe(el.firstElementChild);
     const mutations=new MutationObserver(measure);mutations.observe(el,{childList:true,subtree:true,attributes:true,characterData:true});
-    return ()=>{observer.disconnect();mutations.disconnect();};
-  },[result,view,rows,scrolls,height,notes.length]);
+    el.addEventListener("scroll", measure, { passive: true });
+    return ()=>{observer.disconnect();mutations.disconnect();el.removeEventListener("scroll", measure);};
+  },[result,view,rows,scrolls,height,notes.length,panel.viz]);
   return <Paper ref={card} withBorder radius="md" h={height === undefined ? undefined : "100%"} p={0} className={editing ? "dashboard-panel-editing" : undefined}
     style={{ display: "flex", flexDirection: "column", minWidth: 0, position:"relative" }} data-panel={panel.id} data-panel-edit-selected={selectedForEdit || undefined}>
     <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs" px={16} pt={12} style={{ flexShrink: 0 }}>
@@ -172,7 +180,7 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
         scrolling. It paints the card's own ground so the scrolled content has
         an opaque backdrop that spans it, which contrast checks need, and keeps
         the card's rounded bottom corners so that ground does not square them. */}
-    <Box ref={body} data-panel-body data-panel-loading={loadingBody || undefined} className="dashboard-panel-padding" tabIndex={view !== "Chart" ? 0 : undefined} style={{ flex: height === undefined ? "0 0 auto" : "1 1 0px", position: "relative", isolation: "isolate", contain: rows || view === "Data" ? "paint" : undefined, minHeight: 0, minWidth: 0, padding: panel.viz === "stat" && view === "Chart" ? "8px 16px 12px" : "12px 16px 16px", maxHeight: height === undefined ? (panel.viz === "text" && view === "Chart" ? pixels(40) - 88 : 420) : undefined, overflow: !loadingBody && scrolls ? "auto" : "hidden", display: !loadingBody && (rows || view !== "Chart") ? "block" : "flex", flexDirection: "column", backgroundColor: "inherit", borderBottomLeftRadius: "inherit", borderBottomRightRadius: "inherit" }}>
+    <Box ref={body} data-panel-body data-panel-loading={loadingBody || undefined} className="dashboard-panel-padding" tabIndex={view !== "Chart" || horizontalFade ? 0 : undefined} style={{ flex: height === undefined ? "0 0 auto" : "1 1 0px", position: "relative", isolation: "isolate", contain: rows || view === "Data" ? "paint" : undefined, minHeight: 0, minWidth: 0, padding: panel.viz === "stat" && view === "Chart" ? "8px 16px 12px" : "12px 16px 16px", maxHeight: height === undefined ? (panel.viz === "text" && view === "Chart" ? pixels(40) - 88 : 420) : undefined, overflow: !loadingBody && scrolls ? "auto" : "hidden", display: !loadingBody && (rows || view !== "Chart") ? "block" : "flex", flexDirection: "column", backgroundColor: "inherit", borderBottomLeftRadius: "inherit", borderBottomRightRadius: "inherit" }}>
       {suspended ? <DataState bare state="empty" empty={{ title: "Shown in full-screen" }} /> : view === "Data" ? <PanelData panel={panel} result={result} /> : view === "Spec" ? <PanelSpec panel={panel} /> : !result && panel.viz !== "text" ? <DataState state="loading" loadingLabel={`Loading panel ${title || panel.id}`} skeleton={<LoadingSkeleton viz={panel.viz} />} />
         : (result?.status === "error" || result?.status === "invalid") ? <Box data-panel-error={result.reason !== "busy" || undefined} data-panel-busy={result.reason === "busy" || undefined} style={{minWidth: 0, maxHeight: "100%", overflow: "auto", overflowWrap: "anywhere"}}>
           <Notice live={false} tone={result.reason === "busy" ? "info" : "danger"} title={result.reason === "busy" ? "Not run yet" : result.status === "invalid" ? "This panel is invalid" : "Query failed"} retryLabel="Retry" onRetry={retryable || result.reason === "busy" ? onRetry : undefined}>
@@ -196,6 +204,7 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
       {notes.map(text => <Text key={text} data-panel-note fz="xs" c="dimmed" role="status" style={{ overflowWrap: "anywhere" }}>{text === note ? formatPanelNote(text) : text}</Text>)}
     </Box>}
     {refreshDescription && <span id={refreshDescriptionId} hidden>{refreshDescription}</span>}
+    {horizontalFade && <Box aria-hidden="true" className="dashboard-table-scroll-fade" style={horizontalFade} />}
     {fade&&<Box data-panel-scroll-fade aria-hidden="true" style={{position:"absolute",left:16,right:16,bottom:fade.bottom,height:16,pointerEvents:"none",zIndex:1,background:"linear-gradient(to bottom, transparent, var(--mantine-color-body))"}}/>}
   </Paper>;
 }

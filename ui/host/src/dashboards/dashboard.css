@@ -24,6 +24,21 @@
   background: var(--mantine-color-default);
 }
 
+.dashboard-table-scroll-fade {
+  position: absolute;
+  inset-inline-end: 1px;
+  width: 20px;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(to right, transparent, var(--mantine-color-default));
+}
+
+@media (max-width: 48em) {
+  .dashboard-table-scroll-fade {
+    display: none;
+  }
+}
+
 .dashboard-health-metric + .dashboard-health-metric {
   border-inline-start: 1px solid var(--labstack-border-soft);
   padding-inline-start: var(--mantine-spacing-sm);

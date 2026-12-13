@@ -16,7 +16,7 @@ import type { TurnOptions } from "../app-context";
 
 /** Grid rows are 40 px with 12 px gaps; internal/dashboard/layout.go packs
  *  with the same row unit. */
-import { rowHeight, margin, pixels, defaultRows, contentRows, usesContentHeight, useWindowHeight } from "./layout";
+import { rowHeight, margin, pixels, defaultRows, contentRows, usesContentHeight, fullscreenPanelHeight, useWindowHeight } from "./layout";
 
 const PanelEditor = lazy(() => import("./panel-editor"));
 
@@ -215,7 +215,7 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
       {spec.panels.map((panel) => { const g = layout.find((l) => l.i === panel.id); return <div key={panel.id} data-panel={panel.id}>{card(panel, !canEdit && usesContentHeight(panel) ? undefined : pixels(g?.h ?? 6))}</div>; })}
     </Responsive>}
     <PanelFullscreen shortcutScope={shortcutScope} onShortcuts={onShortcuts} escapeEnabled={!overlayOpen && !panelEdit} opened={Boolean(view)} onClose={() => onView(undefined)} title={viewed ? interpolate(viewed.title, vars) : "Missing panel"} returnFocusTo={() => returnViewFocus?.(focusedPanel.current) ?? menus.current.get(focusedPanel.current ?? "") ?? menus.current.values().next().value}>
-      {viewed ? <div style={{ height: "calc(100vh - 120px)" }}>{card(viewed, Math.max(40, windowHeight - 140), true)}</div> : <Box><Notice tone="warning">This panel is missing from the dashboard. The shared link may be out of date.</Notice></Box>}
+      {viewed ? <div style={{ height: "calc(100vh - 120px)" }}>{card(viewed, fullscreenPanelHeight(viewed, windowHeight - 140), true)}</div> : <Box><Notice tone="warning">This panel is missing from the dashboard. The shared link may be out of date.</Notice></Box>}
     </PanelFullscreen>
     {panelEdit && dashboardId && <Suspense fallback={<Modal opened onClose={closePanelEdit} title="Loading the panel editor"><DataState state="loading" loadingLabel="Loading the panel editor" rows={3} /></Modal>}>
       <PanelEditor dashboardId={dashboardId} version={panelEdit.version} spec={withLayout(panelEdit.spec.panels)} layoutChanged={canEdit && dirty} panel={panelEdit.panel} time={time} vars={vars} onClose={closePanelEdit} />

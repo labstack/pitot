@@ -36,12 +36,12 @@ export function RowPanel(props: AnalysisProps) {
     const name = column.name;
     if (name === "trace_id" && value) {
       const target = makeDrill(props.panel, props.result, selection);
-      if (!target) return <TraceIdCopy value={String(value)}><Text fz="xs" ff="monospace" style={traceIdStyle} title={String(value)} data-trace-id={String(value)}>{(String(value).length > 16 ? `${String(value).slice(0,16)}…` : String(value))}</Text></TraceIdCopy>;
-      if (props.traceLinks === "button") return <TraceIdCopy value={String(value)}><Anchor component="button" type="button" fz="xs" style={traceIdStyle} title={String(value)} data-trace-id={String(value)} ff="monospace" onClick={event => {
+      if (!target) return <TraceIdCopy value={String(value)}><Text inherit ff="monospace" style={traceIdStyle} title={String(value)} data-trace-id={String(value)}>{(String(value).length > 16 ? `${String(value).slice(0,16)}…` : String(value))}</Text></TraceIdCopy>;
+      if (props.traceLinks === "button") return <TraceIdCopy value={String(value)}><Anchor component="button" type="button" fz="inherit" style={traceIdStyle} title={String(value)} data-trace-id={String(value)} ff="monospace" onClick={event => {
         event.stopPropagation(); props.onPoint?.(selection);
       }}>{(String(value).length > 16 ? `${String(value).slice(0,16)}…` : String(value))}</Anchor></TraceIdCopy>;
       const href = drillHref(window.location.href, target);
-      return <TraceIdCopy value={String(value)}><Anchor fz="xs" style={traceIdStyle} title={String(value)} data-trace-id={String(value)} ff="monospace" href={href} onClick={event => {
+      return <TraceIdCopy value={String(value)}><Anchor fz="inherit" style={traceIdStyle} title={String(value)} data-trace-id={String(value)} ff="monospace" href={href} onClick={event => {
         if (props.onPoint && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
           event.preventDefault(); event.stopPropagation(); props.onPoint(selection);
         }
@@ -51,13 +51,13 @@ export function RowPanel(props: AnalysisProps) {
     if (exclude && props.panel.viz === "traces" && (name === "service" || name === "operation") && value) {
       const text = String(value);
       return <Group gap={2} wrap="nowrap" className="dashboard-dimension-nowrap">
-        <Text fz="xs" style={{ ...serviceStyle, minWidth: 0 }} title={text}>{text}</Text>
+        <Text inherit style={{ ...serviceStyle, minWidth: 0 }} title={text}>{text}</Text>
         <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Exclude ${name} ${text}`} title={`Exclude ${name} ${text}`} style={{ flex: "none" }} onClick={event => { event.stopPropagation(); exclude(name, text); }}><MinusCircle size={iconSize.inline} /></ActionIcon>
       </Group>;
     }
     if (name === "service" && value) return props.onSelect
       ? <Anchor fz="inherit" component="button" type="button" className="dashboard-dimension-nowrap" style={serviceStyle} title={String(value)} onClick={() => props.onSelect?.(String(value))}>{String(value)}</Anchor>
-      : <Text fz="xs" className="dashboard-dimension-nowrap" style={serviceStyle} title={String(value)}>{String(value)}</Text>;
+      : <Text inherit className="dashboard-dimension-nowrap" style={serviceStyle} title={String(value)}>{String(value)}</Text>;
     if (name === "health" || name === "severity" || name === "status") {
       const severity = name === "severity" ? severityLabel(value) : undefined;
       const bad = severity ? severity === "ERROR" || severity === "FATAL" : String(value).includes("ERROR") || value === "FATAL" || value === "CRITICAL" || value === "unhealthy";

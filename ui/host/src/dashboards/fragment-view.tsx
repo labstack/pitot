@@ -15,7 +15,7 @@ import { TraceDetailView } from "./trace/detail";
 import { useVariableOptions, type VariableResolver } from "./use-variables";
 import { useBrushZoom } from "./use-brush-zoom";
 import { drillSelection, panelHandlers } from "./panel-handlers";
-import { fragmentPanelHeight, useWindowHeight } from "./layout";
+import { fragmentPanelHeight, fullscreenPanelHeight, useWindowHeight } from "./layout";
 import { usePanelViewFocus } from "./use-panel-view-focus";
 const unavailableOptions: VariableResolver = async () => { throw new Error("Variable options unavailable"); };
 
@@ -127,10 +127,10 @@ export function FragmentView({ fragment, dark, onQuery, drillClient, resolveVari
     {shown.trace && <TraceDetailView result={shown.trace} dark={dark} />}
     </Stack></Box>
     {hostFocused && viewed && <Box data-fragment-fullscreen role="region" aria-label={interpolate(viewed.title, resolvedVars)} tabIndex={-1} ref={focusedRegion} h="calc(100vh - 32px)">
-      {card(viewed, Math.max(40, windowHeight - 80), true)}
+      {card(viewed, fullscreenPanelHeight(viewed, windowHeight - 80), true)}
     </Box>}
     {hostDisplayMode !== "fullscreen" && <PanelFullscreen opened={Boolean(viewed)} onClose={closeView} title={viewed ? interpolate(viewed.title, resolvedVars) : "Panel"} escapeEnabled={!target} returnFocusTo={() => viewFocus.restore(focusedPanel.current) ?? menus.current.get(focusedPanel.current ?? "")}>
-      {viewed && <Box h="calc(100vh - 120px)">{card(viewed, Math.max(40, windowHeight - 140), true)}</Box>}
+      {viewed && <Box h="calc(100vh - 120px)">{card(viewed, fullscreenPanelHeight(viewed, windowHeight - 140), true)}</Box>}
     </PanelFullscreen>}
     <DrillDrawer client={drillClient} spec={spec} time={time} vars={resolvedVars} target={target} onChange={setTarget} />
 

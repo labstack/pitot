@@ -1,7 +1,7 @@
 {
   "view": {
     "kind": "preset",
-    "key": "234368af52567aef4ddc5821bed83b1d60feef9e35cb57305d060171d5555042"
+    "key": "78cd246d5095563695a8d87ec2c184a4e8c23eab2864eeeeb7bb9e1db69a9623"
   },
   "dashboard": {
     "version": 1,
@@ -17,7 +17,6 @@
         "title": "Slow or erroring traces",
         "viz": "traces",
         "width": 12,
-        "height": "m",
         "query": {
           "from": "spans",
           "where": [

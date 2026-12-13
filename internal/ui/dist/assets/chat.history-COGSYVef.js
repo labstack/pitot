@@ -1,1 +1,0 @@
-import{M as e}from"./index-w_FrZi2d.js";var t=e;export{t as component};

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { defaultRows, fragmentPanelHeight, pixels, rowHeight } from "./layout";
+import { defaultRows, fragmentPanelHeight, fullscreenPanelHeight, pixels, rowHeight, usesContentHeight } from "./layout";
 
 it("uses content height for un-sized stats and preserves authored heights", () => {
   const stat = { id: "stat", title: "Stat", viz: "stat" as const };
@@ -11,6 +11,15 @@ it("uses content height for un-sized stats and preserves authored heights", () =
   expect(fragmentPanelHeight({ ...stat, height: "m" })).toBe(pixels(6));
   expect(fragmentPanelHeight({ ...stat, height: "l" })).toBe(pixels(10));
   expect(fragmentPanelHeight({ ...stat, grid: { x: 0, y: 0, w: 3, h: 3 } })).toBe(pixels(3));
+});
+
+it("keeps compact panels content-sized in the fullscreen view", () => {
+  for (const viz of ["stat", "gauge", "text"] as const) {
+    expect(fullscreenPanelHeight({ id: "p", title: "Panel", viz, grid: { x: 0, y: 0, w: 6, h: 10 } }, 760)).toBeUndefined();
+  }
+  const chart = { id: "p", title: "Panel", viz: "timeseries" as const, grid: { x: 0, y: 0, w: 6, h: 6, auto_height: true } };
+  expect(usesContentHeight(chart)).toBe(false);
+  expect(fullscreenPanelHeight(chart, 760)).toBe(760);
 });
 
 it("mirrors the Go height tables and row unit for every size and visualization", () => {
