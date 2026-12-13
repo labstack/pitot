@@ -20,7 +20,7 @@ func DefaultSpec() query.Dashboard {
 		Variables:   []query.Variable{{Name: "service", Kind: "query", From: "spans", Field: "service", IncludeAll: true, Default: query.AllValue}},
 		Panels: []query.Panel{
 			{ID: "requests", Title: "Requests per second", Viz: "stat", Better: "higher", Query: &query.Spec{From: "spans", Where: where, Measures: []string{"rate()"}}},
-			{ID: "errors", Better: "lower", Title: "Request errors", Viz: "stat", Query: &query.Spec{From: "spans", Where: []string{service}, Measures: []string{"error_rate()"}}, Thresholds: []query.Threshold{{Value: 1, Status: "warn"}, {Value: 5, Status: "bad"}}},
+			{ID: "errors", Better: "lower", Title: "Request errors", Viz: "stat", Query: &query.Spec{From: "spans", Where: where, Measures: []string{"error_rate()"}}, Thresholds: []query.Threshold{{Value: 1, Status: "warn"}, {Value: 5, Status: "bad"}}},
 			{ID: "latency_p95", Better: "lower", Title: "p95 latency", Viz: "stat", Query: &query.Spec{From: "spans", Where: where, Measures: []string{"p95(duration_ms)"}}, Thresholds: []query.Threshold{{Value: 750, Status: "warn"}, {Value: 2000, Status: "bad"}}},
 			{ID: "error_logs", Better: "lower", Title: "Error logs", Viz: "stat", Query: &query.Spec{From: "logs", Where: []string{"upper(severity) IN ('ERROR', 'FATAL')", service}, Measures: []string{"count()"}}, Thresholds: []query.Threshold{{Value: 1, Status: "warn"}}},
 			{ID: "traffic", Title: "Requests by namespace", Viz: "timeseries", Options: &query.Options{Style: "stacked"}, Query: &query.Spec{From: "spans", Where: where, Measures: []string{"rate()"}, By: []string{"namespace"}, Bucket: "auto"}},
@@ -43,9 +43,9 @@ func receiverDescription(receiver, description string) string {
 }
 
 func capacityPanel(id, title, receiver, description, sql string) query.Panel {
-	columns := []query.ColumnFormat{{Field: "status", Format: "status"}, {Field: "cpu_percent", Format: "unit", Unit: "percent"}, {Field: "memory_percent", Format: "unit", Unit: "percent"}}
+	columns := []query.ColumnFormat{{Field: "status", Format: "status"}, {Field: "pressure", Format: "unit", Unit: "percent"}, {Field: "cpu_percent", Format: "unit", Unit: "percent"}, {Field: "memory_percent", Format: "unit", Unit: "percent"}}
 	if id == "hosts" {
 		columns = append(columns, query.ColumnFormat{Field: "filesystem_percent", Format: "unit", Unit: "percent"})
 	}
-	return query.Panel{ID: id, Title: title, Description: receiverDescription(receiver, description), Viz: "table", Width: 12, SQL: sql, Better: "lower", Thresholds: []query.Threshold{{Value: 80, Status: "warn"}, {Value: 90, Status: "bad"}}, Options: &query.Options{Columns: columns}}
+	return query.Panel{ID: id, Title: title, Description: receiverDescription(receiver, description), Viz: "table", Width: 12, SQL: sql, Options: &query.Options{Columns: columns}}
 }

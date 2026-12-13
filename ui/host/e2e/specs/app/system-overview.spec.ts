@@ -71,12 +71,12 @@ test("default system overview shows all six self-observation scenarios within tw
   const full = hosts.locator("tbody tr").filter({ has: page.locator('td[data-field="host"]').getByText("disk-full-host", { exact: true }) });
   await expect(full.locator('[data-field="filesystem_percent"]')).toHaveText("95.0%");
   await expect(full.locator('[data-field="mountpoint"]')).toHaveText("/data");
-  // A danger badge: its glyph is an icon, so the text is the value alone.
-  await expect(full.locator('[data-field="status"]')).toHaveText("95");
+  await expect(full.locator('[data-field="status"]')).toHaveText("Unhealthy");
+  await expect(full.locator('[data-field="pressure"]')).toHaveText("95.0%");
   await expect(full.locator('[data-field="status"] svg')).toHaveCount(1);
   const stopped = hosts.locator("tbody tr").filter({ has: page.locator('td[data-field="host"]').getByText("stopped-host", { exact: true }) });
   await expect(stopped.locator('[data-field="reporting"]')).toHaveText("not reporting");
-  await expect(stopped.locator('[data-field="status"]')).toHaveText("100");
+  await expect(stopped.locator('[data-field="status"]')).toHaveText("Not reporting");
   await expect(stopped.locator('[data-field="status"] svg')).toHaveCount(1);
 
   if (info.project.use.viewport?.width === 1440) {
@@ -131,15 +131,27 @@ test("default system overview shows all six self-observation scenarios within tw
   expect(result?.status).toBe("ok");
   const rows = frameRows(result!.frame!);
   for (const [target, state, failure] of [["down", "down", 1], ["stopped", "no recent result", 2]] as const) {
-    const row = rows.filter(row => String(row.endpoint_from).includes(`https://${target}.example.test/health`)).at(-1);
+    const row = rows.filter(row => row.endpoint_from === `${target}.example.test/health`).at(-1);
     expect(row?.state, target).toBe(state);
     expect(row?.failure, target).toBe(failure);
     expect(statusFor(Number(row?.failure), [{ value: 1, status: "bad" }], "lower"), target).toBe("bad");
   }
   await chooseView(page, checks, "Data");
   for (const [target, state] of [["down", "down"], ["stopped", "no recent result"]]) {
-    const row = checks.locator("tbody tr").filter({ hasText: `https://${target}.example.test/health` }).last();
+    const row = checks.locator("tbody tr").filter({ hasText: `${target}.example.test/health` }).last();
     await expect(row.getByRole("cell", { name: state, exact: true })).toBeVisible();
-    await expect(row).toContainText("outside-collector");
   }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await hosts.scrollIntoViewIfNeeded();
+  await expect(hosts.getByRole("button", { name: "Show more columns" })).toBeVisible();
+  const metrics = health.locator("[data-health-tiles] > *");
+  await expect.poll(async () => {
+    const first = await metrics.first().boundingBox();
+    const second = await metrics.nth(1).boundingBox();
+    return first !== null && second !== null && second.y >= first.y + first.height;
+  }).toBe(true);
+  const trend = await health.locator("[data-health-trend]").boundingBox();
+  const mobileLegend = await health.getByRole("list", { name: "Service health legend" }).boundingBox();
+  expect(mobileLegend!.y).toBeGreaterThan(trend!.y + trend!.height);
 });

@@ -31,7 +31,7 @@
 .dashboard-table-scroll-fade {
   position: absolute;
   inset-inline-end: 16px;
-  width: 20px;
+  width: 40px;
   pointer-events: none;
   z-index: 1;
   background: linear-gradient(to right, transparent, var(--mantine-color-default));
@@ -47,10 +47,16 @@
   z-index: 2;
 }
 
-@media (max-width: 48em) {
-  .dashboard-table-scroll-fade {
-    display: none;
-  }
+.dashboard-health {
+  container-type: inline-size;
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+[data-health-tiles] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--mantine-spacing-sm);
 }
 
 .dashboard-health-metric + .dashboard-health-metric {
@@ -58,7 +64,11 @@
   padding-inline-start: var(--mantine-spacing-sm);
 }
 
-@media (max-width: 36em) {
+@container (width < 480px) {
+  [data-health-tiles] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .dashboard-health-metric + .dashboard-health-metric {
     border-inline-start: 0;
     padding-inline-start: 0;

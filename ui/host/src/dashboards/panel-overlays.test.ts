@@ -4,17 +4,15 @@ import { chartThemeFor, gaugeOption, timeseriesOption } from "../../../panels/co
 import { withAnnotations } from "../../../panels/annotations";
 import type { Frame } from "../../../panels/types";
 it.each([{width:220,height:140},{width:500,height:300},{width:159,height:56}])("renders only a linear meter at %o", size => {
-  const option = gaugeOption({id:"g",title:"G",viz:"gauge",min:0,max:100,thresholds:[{value:50,status:"warn"}]},75,chartThemeFor(false),undefined,size) as any;
+  const option = gaugeOption({id:"g",title:"G",viz:"gauge",min:0,max:100,thresholds:[{value:50,status:"warn"},{value:80,status:"bad"}]},75,chartThemeFor(false),undefined,size) as any;
   expect(option.series).toEqual([]);
   const graphics = option.graphic;
-  expect(graphics.find((g:any) => g.id === "gauge-value").style.fontSize).toBeGreaterThanOrEqual(28);
   expect(graphics.find((g:any) => g.id === "gauge-track").shape.height).toBe(10);
-  expect(graphics.find((g:any) => g.id === "gauge-fill").shape.width).toBe((size.width-8)*.75);
   expect(graphics.find((g:any) => g.id === "gauge-marker")).toBeDefined();
   const bands = graphics.filter((g:any)=>g.type === "rect" && !g.id);
-  expect(bands.map((g:any)=>[g.shape.x,g.shape.width])).toEqual([[4,(size.width-8)/2],[4+(size.width-8)/2,(size.width-8)/2]]);
-  expect(bands[0].shape.r).toEqual([5,0,0,5]);
-  expect(bands[1].shape.r).toEqual([0,5,5,0]);
+  expect(bands).toHaveLength(1);
+  expect(bands[0].shape.x).toBe(4 + (size.width - 8) * .5);
+  expect(bands[0].shape.width).toBeCloseTo((size.width - 8) * .3);
   expect(graphics.filter((g:any)=>g.type === "text").map((g:any)=>g.style.text)).toEqual(expect.arrayContaining(["0","100"]));
 });
 it("draws only current named overlays and preserves the previous Other count", () => {
@@ -29,5 +27,6 @@ it("removes superseded registrations, status chip and invisible annotation geome
   const canvas = readFileSync("src/dashboards/echart-canvas.tsx","utf8");
   expect(canvas).not.toMatch(/GraphChart|GaugeChart|anomalyNames/);
   const option = withAnnotations({series:[{type:"line"}],grid:{}},{id:"p",title:"P",viz:"timeseries"},{id:"p",status:"ok",elapsed_ms:1,from_ms:0,to_ms:10000},{deploys:[{namespace:"",service:"A",version:"v",at:new Date(1000).toISOString()}],anomalies:[]},{},chartThemeFor(false)) as any;
-  expect(option.series[0].markLine.data[0].label).toEqual({show:false});
+  expect(option.series[0].markLine).toBeUndefined();
+  expect(option.deployMarkers[0].time).toBe(1000);
 });

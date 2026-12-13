@@ -62,11 +62,11 @@ it.each(["light", "dark"] as const)("wraps a long unbroken empty diagnosis insid
     expect(text.hasAttribute("data-truncate")).toBe(false);
   }
 });
-it.each([120,159,160,238,300])("gauge fills its measured body, readable untruncated value and separate status at %ipx",width=>{
+it.each([120,159,160,238,300])("gauge track spans the measured plot with a separate marker at %ipx",width=>{
   const height=76, o=gaugeOption({...p,viz:"gauge",min:0,max:10,unit:"percent",thresholds:[{value:1,status:"warn"}]},1.74,chartThemeFor(false),"percent",{width,height}) as any;
-  expect(o.series).toEqual([]);const value=o.graphic.find((g:any)=>g.id==="gauge-value");
-  expect(value.style.fontSize).toBeGreaterThanOrEqual(24);expect(value.style.text).toBe("1.74{unit|%}");
-  expect(o.graphic.filter((g:any)=>g.type==="text"&&g.style.text.includes("%"))).toHaveLength(3);
+  expect(o.series).toEqual([]);
+  expect(o.graphic.find((g:any)=>g.id==="gauge-track").shape.width).toBe(width - 8);
+  expect(o.graphic.filter((g:any)=>g.type==="text").map((g:any)=>g.style.text)).toEqual(["0.00%", "10.0%"]);
 });
 it("omits chrome for a panel with no description or notes",async()=>{
   const h=await render();expect(h.querySelector('[data-panel-subtitle]')).toBeNull();
@@ -77,12 +77,12 @@ it.each([160,200,260])("adaptive y ticks use the plot budget at %ipx",height=>{
   expect(o.yAxis.splitNumber).toBe(Math.max(3,Math.min(10,Math.round((height-o.grid.top-o.grid.bottom-22)/70)))-1);
   expect(o.yAxis.axisLabel.hideOverlap).toBe(true);
 });
-it("markers share free first-row legend space, otherwise reserve at most 18px",()=>{
+it("deploy markers get a thin lane above the plot",()=>{
   const theme=chartThemeFor(false),anns={deploys:[{service:"cart",namespace:"",version:"2.3",at:new Date(300000).toISOString()}],anomalies:[]};
   const frame={columns:[...r.frame!.columns,{name:"service",type:"string" as const,role:"dimension" as const}],values:[...r.frame!.values,["a","b"]],rows:2};
   const base=timeseriesOption(p,{...r,frame},theme,{width:500,height:200}) as any;
   const o=withAnnotations(base,p,r,anns,{},theme,{width:500,height:200}) as any;
-  expect(o.grid.top).toBe(base.grid.top);expect(o.graphic.some((g:any)=>g.style?.text==="cart 2.3")).toBe(true);
+  expect(o.grid.top).toBe(base.grid.top + 10);expect(o.deployMarkers[0].details).toContain("cart · 2.3");
   const lane=withAnnotations(timeseriesOption(p,r,theme),p,r,anns,{},theme) as any;
   expect(lane.grid.top-12).toBeLessThanOrEqual(18);
 });

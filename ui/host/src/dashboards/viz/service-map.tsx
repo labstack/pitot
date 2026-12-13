@@ -1,4 +1,5 @@
-import { DataState, StatusBadge } from "@labstack/ui";
+import { DataState } from "@labstack/ui";
+import { StatusLegend } from "./health-pieces";
 import { Group } from "@mantine/core";
 import { Text, VisuallyHidden } from "@mantine/core";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -159,12 +160,7 @@ export function ServiceMapViz({ panel, title = panel.title, result, dark, height
         background: `linear-gradient(to ${edge}, transparent, var(--mantine-color-body))`,
       }} />)}
     </div>
-    <Group gap="xs" mt={4} aria-label="Service status legend" style={{flexShrink: 0}}>
-      <StatusBadge tone="success" icon={<span aria-hidden>●</span>}>Healthy</StatusBadge>
-      <StatusBadge tone="warning" icon={<span aria-hidden>■</span>}>Degraded</StatusBadge>
-      <StatusBadge tone="danger" icon={<span aria-hidden>◆</span>}>Unhealthy</StatusBadge>
-      <StatusBadge tone="neutral" icon={<span aria-hidden>○</span>}>Unknown</StatusBadge>
-    </Group>
+    <StatusLegend label="Service status legend" />
     <Group justify="space-between" gap="xs" mt={4} style={{ flexShrink: 0 }}>
       <Text c="dimmed" fz="xs">{model.nodes.length} services · {plural(model.edges.length, "route")}</Text>
       <Text id={`${id}-direction`} fz="xs">{dependencyDescription}</Text>

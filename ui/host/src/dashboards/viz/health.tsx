@@ -1,12 +1,12 @@
-import { Anchor, Box, Group, Progress, SimpleGrid, Stack, Text } from "@mantine/core";
+import { Anchor, Box, Progress, Stack, Text } from "@mantine/core";
 import { StatusBadge } from "@labstack/ui";
 import { statusHex } from "../../../../chart";
 import { integer, plural } from "../../../../format";
 import type { AnalysisProps } from "./analysis-chart";
 import { frameRows } from "../../../../panels/rows";
 import { worstHealthServices } from "../../../../panels/rollups";
-import { formatValue } from "../../../../panels/units";
-import { Metric, HealthShape, HealthTrend } from "./health-pieces";
+import { formatHeadlineParts, formatValue } from "../../../../panels/units";
+import { Metric, HealthShape, HealthTrend, StatusLegend } from "./health-pieces";
 
 /** Task 6's overview tiles, with accessible shapes and sanitized frame metadata. */
 export function HealthViz({ panel, result, dark, onSelect, onPoint, onVariable, vars }: AnalysisProps) {
@@ -29,8 +29,8 @@ export function HealthViz({ panel, result, dark, onSelect, onPoint, onVariable, 
   } : selectVariable && ((row: typeof worst[number]) => selectVariable(panel.click?.set_variable === "namespace" ? row.namespace : row.service));
   const serviceCount = plural(data?.service_count ?? 0, "service");
   const tone = health === "unhealthy" ? "danger" : health === "degraded" ? "warning" : health === "healthy" ? "success" : "neutral";
-  return <Stack gap="sm" style={{ flex: "0 0 auto", minHeight: 0 }} role="region" aria-label={`Service health: ${empty ? "No data" : health}; ${serviceCount}`}>
-    <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm" data-health-tiles style={{ flex: "0 0 auto", minHeight: 0 }}>
+  return <Stack gap="sm" className="dashboard-health" role="region" aria-label={`Service health: ${empty ? "No data" : health}; ${serviceCount}`}>
+    <div data-health-tiles>
       <Metric label="Health" value={<StatusBadge tone={tone}>{empty ? "No data" : health.charAt(0).toUpperCase() + health.slice(1)}</StatusBadge>}
         hint={empty ? "No telemetry in this window" : serviceCount}>
         {worst.length > 0 && <Box style={{ overflowY: "auto", minHeight: 0 }}>
@@ -50,23 +50,19 @@ export function HealthViz({ panel, result, dark, onSelect, onPoint, onVariable, 
           })}
         </Box>}
       </Metric>
-      <Metric label="Request errors" value={rate === null ? "—" : <>{rate.toFixed(2)}<span className="stat-unit">%</span></>}
+      <Metric label="Request errors" value={formatHeadlineParts("percent", rate).map((part, i) => i % 2 ? <span key={i} className="stat-unit">{part}</span> : part)}
         hint={empty ? undefined : `${integer.format(data.request_errors)} errors in ${integer.format(data.requests)} requests across ${serviceCount}`}>
         {!empty && data.error_trend.length > 1 && <HealthTrend values={data.error_trend} color={status.bad} />}
       </Metric>
-    </SimpleGrid>
-    {!empty && <Box style={{ flexShrink: 0 }}>
+    </div>
+    {!empty && <Stack gap={2} style={{ flexShrink: 0 }}>
       <Progress.Root size="md" role="group" aria-label="Service health distribution">
         <Progress.Section value={data.counts.healthy / total * 100} color="ok" aria-label="Healthy" />
         <Progress.Section value={data.counts.degraded / total * 100} color="warn" aria-label="Degraded" />
         <Progress.Section value={data.counts.unhealthy / total * 100} color="bad" aria-label="Unhealthy" />
         {data.counts.unknown > 0 && <Progress.Section value={data.counts.unknown / total * 100} color="gray" aria-label="Unknown" />}
       </Progress.Root>
-      <Group mt={2} gap="sm" style={{ rowGap: 4 }}>
-        {(["healthy", "degraded", "unhealthy", "unknown"] as const).filter(health => health !== "unknown" || data.counts.unknown > 0).map(health => <Group key={health} gap={6}>
-          <HealthShape health={health} /><Text c="dimmed" size="xs">{`${data.counts[health]} ${health}`}</Text>
-        </Group>)}
-      </Group>
-    </Box>}
+      <StatusLegend label="Service health legend" counts={data.counts} />
+    </Stack>}
   </Stack>;
 }

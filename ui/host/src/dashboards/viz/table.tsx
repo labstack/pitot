@@ -97,7 +97,7 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
         const status = !inspect && index === firstMeasure ? statusFor(value, panel.thresholds, panel.better ?? result.better) : null;
         return <Box style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
           <Text inherit ff="monospace" style={{color:status === "warn" || status === "bad" ? statusInk(status,dark) : undefined}}>{formatValue(unit, value)}</Text>
-          {!inspect && index === firstMeasure && maxima[index] > 0 && <Box w={56} h={6} bg="var(--labstack-border-soft)" style={{ borderRadius: 3, overflow: "hidden", flex: "none" }}><Box h="100%" w={`${(value / maxima[index]) * 100}%`} bg={seriesSlot(0, dark)} /></Box>}
+          {!inspect && index === firstMeasure && maxima[index] > 0 && <Box w={56} h={6} bg={barTrack(dark)} style={{ borderRadius: 3, overflow: "hidden", flex: "none" }}><Box h="100%" w={`${(value / maxima[index]) * 100}%`} bg={seriesSlot(0, dark)} /></Box>}
         </Box>;
       }
       if (column.type === "time" && typeof value === "number") return <Timestamp value={value} cell inherit style={{ whiteSpace: "nowrap" }} />;
@@ -181,6 +181,8 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
   </Box>;
 }
 
+const barTrack = (dark: boolean) => `color-mix(in srgb, ${seriesSlot(0, dark)} 10%, transparent)`;
+
 function FormattedCell({ format, value, max, panel, better, trend, traceHref, traceButton, onTrace, onService }: {
   format: ColumnFormat; value: Cell; max: number; panel: Panel; better?: "lower" | "higher"; trend?: (number | null)[];
   traceHref?: string; traceButton?: boolean; onTrace: () => void; onService: (name: string, value: string) => void;
@@ -191,12 +193,13 @@ function FormattedCell({ format, value, max, panel, better, trend, traceHref, tr
     case "unit": return <Text inherit ff="monospace">{display.text}</Text>;
     case "bar": return <Box style={{display:"flex",alignItems:"center",justifyContent:"flex-end",gap:8}}>
       <Text inherit ff="monospace" style={{whiteSpace:"nowrap"}}>{typeof value==="number" ? formatLabel(format.unit,value) : display.text}</Text>
-      <Box w={64} h={6} bg="var(--labstack-border-soft)" style={{borderRadius:3,overflow:"hidden",flex:"none"}}><Box h={6} w={`${(display.fraction ?? 0) * 100}%`} bg={seriesSlot(0, dark)} /></Box>
+      <Box w={64} h={6} bg={barTrack(dark)} style={{borderRadius:3,overflow:"hidden",flex:"none"}}><Box h={6} w={`${(display.fraction ?? 0) * 100}%`} bg={seriesSlot(0, dark)} /></Box>
     </Box>;
     case "status": {
-      const bad = display.status === "bad" || display.text === "bad" || display.text === "unhealthy" || display.text.includes("ERROR");
-      const warn = display.status === "warn" || display.text === "warn" || display.text === "degraded" || display.text === "WARN";
-      return <StatusBadge tone={bad ? "danger" : warn ? "warning" : display.status === "ok" ? "success" : "neutral"}>{statusLabel(display.text)}</StatusBadge>;
+      const text = display.text.toLowerCase();
+      const bad = display.status === "bad" || ["bad", "unhealthy", "not reporting"].includes(text) || display.text.includes("ERROR");
+      const warn = display.status === "warn" || text === "warn" || text === "degraded";
+      return <StatusBadge tone={bad ? "danger" : warn ? "warning" : display.status === "ok" || text === "healthy" ? "success" : "neutral"}>{statusLabel(display.text)}</StatusBadge>;
     }
     case "sparkline": return display.unsupported
       ? <Text inherit c="dimmed" role="status">{display.unsupported}</Text>

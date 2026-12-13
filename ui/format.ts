@@ -146,10 +146,10 @@ export function exactTimestamp(value: DateValue): string {
 }
 
 /** ECharts otherwise abbreviates midnight to a bare day number. */
-export function formatTimeAxis(value: number): string {
+export function formatTimeAxis(value: number, precision?: "second" | "day"): string {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return "—";
-  const { dayFormat, clockFormat } = timestampFormatters();
-  return date.getHours() === 0 && date.getMinutes() === 0 && date.getSeconds() === 0
-    ? dayFormat.format(date) : clockFormat.format(date);
+  const { dayFormat, clockFormat, clockWithSeconds } = timestampFormatters();
+  return precision === "day" || date.getHours() === 0 && date.getMinutes() === 0 && date.getSeconds() === 0
+    ? dayFormat.format(date) : (precision === "second" ? clockWithSeconds : clockFormat).format(date);
 }

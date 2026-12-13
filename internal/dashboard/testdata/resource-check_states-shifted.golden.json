@@ -29,10 +29,10 @@
       1790856000000
     ],
     [
-      "prod / GET https://example.test from lookback-only (all checks run on service hosts; outside reachability unverified)",
-      "prod / GET https://example.test from same-host (all checks run on service hosts; outside reachability unverified)",
-      "prod / GET https://example.test from lookback-only (all checks run on service hosts; outside reachability unverified)",
-      "prod / GET https://example.test from same-host (all checks run on service hosts; outside reachability unverified)"
+      "example.test from lookback-only (all checks run on service hosts; outside reachability unverified)",
+      "example.test from same-host (all checks run on service hosts; outside reachability unverified)",
+      "example.test from lookback-only (all checks run on service hosts; outside reachability unverified)",
+      "example.test from same-host (all checks run on service hosts; outside reachability unverified)"
     ],
     [
       2,

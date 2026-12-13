@@ -1,6 +1,46 @@
 import { describe, expect, it } from "vitest";
 import { duration } from "../../../format";
 import { barOption, chartThemeFor, gaugeOption, timeseriesOption } from "../../../panels/compile";
+
+it("centers one labelled bar per namespaced service and keeps the original click dimensions", () => {
+  const option = barOption({ id: "errors", title: "Request errors", viz: "bar", query: { from: "spans", measures: ["error_rate()"], by: ["service", "namespace"] } }, {
+    columns: [
+      { name: "service", type: "string", role: "dimension" },
+      { name: "namespace", type: "string", role: "dimension" },
+      { name: "error_rate", type: "number", role: "measure", unit: "percent" },
+    ],
+    values: [["api", "api", "worker"], ["shop", "ops", "shop"], [0, 8, 1]], rows: 3,
+  }, chartThemeFor(false)) as any;
+  expect(option.yAxis.data).toEqual(["shop/api", "ops/api", "shop/worker"]);
+  expect(option.series).toHaveLength(1);
+  expect(option.series[0].label.show).toBe(true);
+  expect(option.series[0].data[1]).toEqual({ value: 8, selection: { dimensions: { service: "api", namespace: "ops" } } });
+});
+
+it("uses either the complete set of line end labels or a legend", () => {
+  const panel = { id: "traffic", title: "Traffic", viz: "timeseries" as const };
+  const result = {
+    id: panel.id, status: "ok" as const, elapsed_ms: 0, from_ms: 0, to_ms: 3_600_000,
+    frame: {
+      columns: [{ name: "time", type: "time", role: "time" }, ...["alpha", "beta", "gamma"].map(name => ({ name, type: "number", role: "measure" }))],
+      values: [[0, 3_600_000], [0, 1], [0, 1], [0, 1]], rows: 2,
+    } as Frame,
+  };
+  const wide = timeseriesOption(panel, result, chartThemeFor(false), { width: 540, height: 240 }) as any;
+  expect(wide.series.every((line: any) => line.endLabel?.show)).toBe(true);
+  expect(wide.legend.show).toBe(false);
+  const short = timeseriesOption(panel, result, chartThemeFor(false), { width: 540, height: 75 }) as any;
+  expect(short.legend.show).toBe(true);
+  expect(short.series.some((line: any) => line.endLabel?.show)).toBe(false);
+  const phone = timeseriesOption(panel, { ...result, from_ms: 77_000, to_ms: 2_477_000 }, chartThemeFor(false), { width: 320, height: 220 }) as any;
+  const ticks: number[] = phone.xAxis.axisLabel.customValues;
+  expect(ticks.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(ticks.slice(1).map((time, index) => time - ticks[index])).size).toBe(1);
+  const week = timeseriesOption(panel, { ...result, from_ms: 0, to_ms: 7 * 86_400_000 }, chartThemeFor(false), { width: 320, height: 220 }) as any;
+  const labels = week.xAxis.axisLabel.customValues.map(week.xAxis.axisLabel.formatter);
+  expect(labels.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(labels).size).toBe(labels.length);
+});
 import { statValue, toCategories, toSeries } from "../../../panels/frame";
 import { statusFor } from "../../../panels/thresholds";
 import type { Frame, Panel, PanelResult } from "../../../panels/types";
@@ -263,12 +303,13 @@ describe("compile, more", () => {
   it("builds gauge bands from statusFor in both directions", () => {
     const base = { id: "g", title: "g", viz: "gauge", min: 0, max: 100 } as Panel;
     const higher = { ...base, better: "higher" as const, thresholds: [{ value: 25, status: "bad" as const }, { value: 50, status: "warn" as const }] };
-    for(const [value,color] of [[12,theme.status.bad],[37,theme.status.warn],[75,theme.status.ok]] as const) expect((gaugeOption(higher,value,theme) as any).graphic.find((g:any)=>g.id==="gauge-fill").style.fill).toBe(color);
-    const lower = { ...base, better: "lower" as const, max: 3000, thresholds: [{ value: 750, status: "warn" as const }, { value: 2000, status: "bad" as const }] };
-    for(const [value,color] of [[100,theme.status.ok],[1000,theme.status.warn],[2500,theme.status.bad]] as const) expect((gaugeOption(lower,value,theme) as any).graphic.find((g:any)=>g.id==="gauge-fill").style.fill).toBe(color);
-    const option = gaugeOption(higher, 75, theme) as { graphic: {id?:string;style:{fill:string}}[] };
-    const color = theme.status[statusFor(75, higher.thresholds, "higher")!];
-    expect(option.graphic.find(g => g.id === "gauge-fill")!.style.fill).toBe(color);
+    const lower = { ...higher, better: "lower" as const, thresholds: [{ value: 25, status: "warn" as const }, { value: 50, status: "bad" as const }] };
+    for (const panel of [higher, lower]) {
+      const { graphic } = gaugeOption(panel, 75, theme, undefined, {width: 208, height: 48}) as any;
+      const bands = graphic.filter((item: any) => item.type === "rect" && !item.id);
+      expect(bands).toHaveLength(1);
+      expect(bands[0]).toMatchObject({shape: {x: 54, width: 50}, style: {fill: theme.status.warn}});
+    }
   });
 });
 

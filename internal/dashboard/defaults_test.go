@@ -114,10 +114,22 @@ func TestDefaultRequestStatsAgreeWithHealth(t *testing.T) {
 				status = "STATUS_CODE_ERROR"
 			}
 			id := fmt.Sprint(len(spans))
+			namespace := "ns"
+			if i == 9 {
+				namespace = "other"
+			}
 			spans = append(spans, telemetry.Span{
-				Namespace: "ns", ServiceName: "api", Kind: "SPAN_KIND_SERVER", TraceID: id, SpanID: id, StatusCode: status,
+				Namespace: namespace, ServiceName: "api", Kind: "SPAN_KIND_SERVER", TraceID: id, SpanID: id, StatusCode: status,
 				StartUnixNanos: at.UnixNano(), EndUnixNanos: at.Add(5 * time.Millisecond).UnixNano(), DurationMS: 5, IngestedAt: at.UnixNano(),
 			})
+			if i == 0 {
+				// A failed downstream call is telemetry, but not a served request.
+				client := spans[len(spans)-1]
+				client.SpanID += "-client"
+				client.Kind = "SPAN_KIND_CLIENT"
+				client.StatusCode = "STATUS_CODE_ERROR"
+				spans = append(spans, client)
+			}
 		}
 	}
 	if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: "request-stats", Spans: spans}); err != nil {
@@ -143,6 +155,21 @@ func TestDefaultRequestStatsAgreeWithHealth(t *testing.T) {
 			rate := results["requests"].Frame.Totals[1].(float64)
 			if got := rate * tc.seconds; math.Abs(got-float64(health.Requests)) > 1e-9 {
 				t.Errorf("requests stat implies %g requests, health counted %d", got, health.Requests)
+			}
+			spec := DefaultSpec()
+			end := start.Add(time.Hour)
+			spec.Time = query.Time{From: &start, To: &end}
+			for _, p := range spec.Panels {
+				if p.ID == "service_health" {
+					p.Query.Limit = 1
+				}
+			}
+			limited, err := e.Run(t.Context(), query.RunRequest{Dashboard: spec, Panels: []string{"service_health"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := limited[0].Frame.Health; got.Requests != health.Requests || got.ErrorRate != health.ErrorRate {
+				t.Errorf("limited health counted %d requests at %v%%, want %d at %v%%", got.Requests, got.ErrorRate, health.Requests, health.ErrorRate)
 			}
 		})
 	}
@@ -224,7 +251,16 @@ func TestDefaultSystemPanelsShowCapacitySilenceVantageAndVersions(t *testing.T) 
 	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	results := runDefault(t, e, d, start, start.Add(2*time.Minute))
+	results := runDefault(t, e, d, start, start.Add(2*time.Minute-time.Nanosecond))
+	if got := defaultValues(t, results["hosts"], "status"); !reflect.DeepEqual(got, []any{"Unhealthy", "Degraded"}) {
+		t.Errorf("host status = %v", got)
+	}
+	if got := defaultValues(t, results["containers"], "status")[0]; got != "Unhealthy" {
+		t.Errorf("container status = %v", got)
+	}
+	if got := defaultValues(t, results["check_latency"], "endpoint_from")[0]; got != "example.test" {
+		t.Errorf("check latency label = %q", got)
+	}
 	if !reflect.DeepEqual(defaultValues(t, results["hosts"], "host"), []any{"bad", "warn"}) || !reflect.DeepEqual(defaultValues(t, results["hosts"], "cpu_percent"), []any{75.0, 75.0}) || !reflect.DeepEqual(defaultValues(t, results["hosts"], "filesystem_percent"), []any{90.0, 80.0}) {
 		t.Fatalf("hosts: %+v", results["hosts"].Frame)
 	}
@@ -247,10 +283,10 @@ func TestDefaultSystemPanelsShowCapacitySilenceVantageAndVersions(t *testing.T) 
 		if values[len(values)-1] != state {
 			t.Fatalf("%s: %+v", end, results["check_states"].Frame)
 		}
-		if state == "no recent result" && (defaultValues(t, results["containers"], "reporting")[0] != "not reporting" || defaultValues(t, results["containers"], "status")[0] != 100.0) {
+		if state == "no recent result" && (defaultValues(t, results["containers"], "reporting")[0] != "not reporting" || defaultValues(t, results["containers"], "status")[0] != "Not reporting") {
 			t.Fatal("stopped container not marked bad")
 		}
-		if defaultValues(t, results["hosts"], "reporting")[0] != "not reporting" || defaultValues(t, results["hosts"], "status")[0] != 100.0 {
+		if defaultValues(t, results["hosts"], "reporting")[0] != "not reporting" || defaultValues(t, results["hosts"], "status")[0] != "Not reporting" {
 			t.Fatal("stopped host not marked bad")
 		}
 	}
@@ -442,7 +478,7 @@ func TestDefaultCapacityPreservesRetriesCountersNamespacesAndFreshness(t *testin
 			state := "reporting"
 			if offset >= 3*time.Minute {
 				state = "not reporting"
-				if got := defaultValues(t, result, "status"); !reflect.DeepEqual(got, []any{100.0, 100.0}) {
+				if got := defaultValues(t, result, "status"); !reflect.DeepEqual(got, []any{"Not reporting", "Not reporting"}) {
 					t.Fatalf("%s at %s: status %v", result.ID, offset, got)
 				}
 			}
@@ -565,7 +601,13 @@ func TestDefaultContainersUseScopeCPUUnitsAndReportedLimitsForStatus(t *testing.
 			if row < 0 {
 				t.Fatal("container missing")
 			}
-			for column, want := range map[string]any{"cpu_percent": tt.wantCPU, "status": tt.wantStatus, "measurement": tt.measurement, "reporting": "reporting"} {
+			statuses := map[string]any{"docker-small": "Healthy", "one-core-warning": "Degraded", "two-core-limit": "Unhealthy", "neither-limit": nil}
+			if want, ok := statuses[tt.name]; ok {
+				if got := defaultValues(t, result, "status")[row]; got != want {
+					t.Errorf("status: got %v, want %v", got, want)
+				}
+			}
+			for column, want := range map[string]any{"cpu_percent": tt.wantCPU, "pressure": tt.wantStatus, "measurement": tt.measurement, "reporting": "reporting"} {
 				got := defaultValues(t, result, column)[row]
 				if number, ok := want.(float64); ok {
 					if value, ok := got.(float64); ok && math.Abs(value-number) <= 1e-12 {

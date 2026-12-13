@@ -182,7 +182,7 @@ it("keeps nice duration intervals when adapting to native plot height",async()=>
  }finally {await act(async()=>root.unmount());container.remove();}
 });
 
-it.each([120,170,400,16])("bounds native end labels by priority in a %ipx grid after containment",async(height)=>{
+it.each([120,170,400,16])("fits all native end labels or restores the legend in a %ipx grid after containment",async(height)=>{
  const instance=fresh();const top=40;
  const pixel=(index:number)=>top+height*(.5+index*.01);
  Object.assign(instance,{getModel:()=>({getComponent:()=>({coordinateSystem:{getRect:()=>({y:top,height})}})}),convertToPixel:({seriesIndex}:{seriesIndex:number})=>[500,pixel(seriesIndex)]});
@@ -192,9 +192,9 @@ it.each([120,170,400,16])("bounds native end labels by priority in a %ipx grid a
   await act(async()=>root.render(<EChartCanvas option={option} height={height+80} label="Latency"/>));
   const lines=instance.setOption.mock.calls.filter(([o])=>o.series).at(-1)![0].series;
   const labels=lines.flatMap((line:any,index:number)=>line.endLabel.show?[pixel(index)+line.labelLayout.dy]:[]);
-  expect(labels.length).toBe(height===16?1:3);expect(lines[0].endLabel.show).toBe(true);
+  expect(labels.length).toBe(height===16?0:3);
   for(const y of labels){expect(y-8).toBeGreaterThanOrEqual(top);expect(y+8).toBeLessThanOrEqual(top+height);}
   for(let i=0;i<labels.length;i++)for(let j=i+1;j<labels.length;j++)expect(Math.abs(labels[i]-labels[j])).toBeGreaterThanOrEqual(16);
-  expect(option.legend).toMatchObject({show:true});
+  expect(instance.setOption.mock.lastCall![0].legend).toMatchObject({show:height===16});
  } finally {await act(async()=>root.unmount());container.remove();}
 });

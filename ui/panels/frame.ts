@@ -1,7 +1,7 @@
 import type { Cell, Frame, Panel } from "./types";
 
 export type Series = { name: string; unit?: string; points: [number, number | null][] };
-export type Categories = { categories: string[]; series: { name: string; unit?: string; values: (number | null)[] }[] };
+export type Categories = { categories: string[]; qualified?: boolean; series: { name: string; unit?: string; values: (number | null)[] }[] };
 
 /** A group's name on a chart, for display only; a missing value reads the same in every chart. */
 export const groupName = (cell: Cell | undefined): string => String(cell ?? "") || "(none)";
@@ -41,11 +41,17 @@ export function toSeries(frame: Frame): Series[] {
 }
 
 /** Bars: the first dimension is the category; a second dimension splits
- *  series; otherwise each measure is a series. */
+ *  series unless it qualifies the service's identity. */
 export function toCategories(frame: Frame): Categories {
   const dims = frame.columns.flatMap((c, i) => (c.role === "dimension" ? [i] : []));
   const measures = measureColumns(frame);
   if (dims.length === 0 || measures.length === 0) return { categories: [], series: [] };
+  const qualified = qualifiedServiceCategories(frame);
+  if (qualified) return {
+    categories: qualified,
+    qualified: true,
+    series: measures.map(m => ({ name: frame.columns[m].name, unit: frame.columns[m].unit, values: frame.values[m].map(num) })),
+  };
   const cat = dims[0];
   const categories: string[] = [];
   for (let row = 0; row < frame.rows; row += 1) {
@@ -66,6 +72,17 @@ export function toCategories(frame: Frame): Categories {
   return { categories, series: measures.map((m) => ({ name: frame.columns[m].name, unit: frame.columns[m].unit, values: frame.values[m].map(num) })) };
 }
 
+function qualifiedServiceCategories(frame: Frame): string[] | undefined {
+  const dimensions = frame.columns.filter(column => column.role === "dimension");
+  if (dimensions.length !== 2) return;
+  const namespace = frame.columns.findIndex(column => column.name === "namespace" && column.role === "dimension");
+  const service = frame.columns.findIndex(column => column.name === "service" && column.role === "dimension");
+  if (namespace < 0 || service < 0) return;
+  return frame.values[service].map((name, row) => {
+    const scope = frame.values[namespace][row];
+    return scope ? `${scope}/${groupName(name)}` : groupName(name);
+  });
+}
 function reduce(values: (number | null)[], reducer: string): number | null {
   const present = values.filter((v): v is number => v !== null);
   if (present.length === 0) return null;

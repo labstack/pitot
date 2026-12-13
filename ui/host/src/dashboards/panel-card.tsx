@@ -248,13 +248,13 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
     {horizontalFade && <>
       <Box aria-hidden="true" className="dashboard-table-scroll-fade" data-column-edge={horizontalFade.width ? true : undefined}
         style={{ top: horizontalFade.top, height: horizontalFade.height, width: horizontalFade.width ? horizontalFade.width + 28 : undefined }} />
-      {horizontalFade.width && <ActionIcon visibleFrom="sm" className="dashboard-table-more-columns" size="xs" variant="default"
+      <ActionIcon className="dashboard-table-more-columns" size="xs" variant="default"
         style={{ top: horizontalFade.top + 8 }} aria-label="Show more columns" onClick={() => {
           const scrollport = body.current;
           if (!scrollport) return;
           scrollport.focus({ preventScroll: true });
           scrollport.scrollLeft = scrollport.scrollWidth;
-        }}><CaretRight size={iconSize.inline} /></ActionIcon>}
+        }}><CaretRight size={iconSize.inline} /></ActionIcon>
     </>}
     {fade&&<Box data-panel-scroll-fade aria-hidden="true" style={{position:"absolute",left:16,right:16,bottom:fade.bottom,height:16,pointerEvents:"none",zIndex:1,background:"linear-gradient(to bottom, transparent, var(--mantine-color-default))"}}/>}
   </Paper>;

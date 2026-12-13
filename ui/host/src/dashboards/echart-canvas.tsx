@@ -7,6 +7,7 @@ import { connect, disconnect, init, use, type EChartsCoreOption, type EChartsTyp
 import { CanvasRenderer } from "echarts/renderers";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { layoutEndLabels, type ChartSize } from "../../../panels/compile";
+import { deployMarkerGraphics, type DeployMarker } from "../../../panels/annotations";
 import { textMeasurer } from "./measure-text";
 import { keyboardPoints, type KeyboardPoint, type PointEvent } from "../../../panels/keyboard";
 import { formatValue } from "../../../panels/units";
@@ -24,6 +25,18 @@ const groups = new Map<string, number>();
 type DisplaySeries = {name?: string; data?: readonly unknown[]; interactive?: boolean; type?: string; keyboard_unit?: string; keyboard_x_unit?: string; tooltip?: {valueFormatter?(value: number): string}};
 const seriesOf = (o: EChartsCoreOption) => (Array.isArray(o.series) ? o.series : o.series ? [o.series] : []) as DisplaySeries[];
 type DisplayAxis = {type?: string; data?: string[]};
+type PlotRect = {x: number; y: number; width: number; height: number};
+
+function scatterLabelLayout(plot: PlotRect) {
+  return ({ rect, labelRect }: { rect: PlotRect; labelRect: PlotRect }) => {
+    const right = plot.x + plot.width - labelRect.width;
+    const leftOfPoint = rect.x - labelRect.width - 5;
+    const x = Math.max(plot.x, Math.min(right, labelRect.x > right ? leftOfPoint : labelRect.x));
+    const y = Math.max(plot.y, Math.min(plot.y + plot.height - labelRect.height, labelRect.y));
+    return { dx: x - labelRect.x, dy: y - labelRect.y, hideOverlap: true };
+  };
+}
+
 export function EChartCanvas({ option, optionForSize, height, label, onClick, onZoom, group, keyboard }: { option: EChartsCoreOption; optionForSize?: (size: ChartSize) => EChartsCoreOption; height: number | string; label: string; onClick?: (params: PointEvent) => void; onZoom?: (from: number, to: number) => void; group?: string;
   keyboard?: {canSelect?(event: PointEvent): boolean; bounds?: {from: number; to: number}; interval?: string; onRangePending?(pending: boolean): void} }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -122,11 +135,12 @@ export function EChartCanvas({ option, optionForSize, height, label, onClick, on
     const legend = compiled.legend as { type?: string; show?: boolean; data?: string[]; formatter?: (name: string) => string; selected?: Record<string, boolean> } | undefined;
     // ECharts 6 brush preprocessing always creates a toolbox, even without
     // buttons. Register it and hide it; activation uses takeGlobalCursor.
-    chart.current?.setOption({ ...compiled, ...(legend ? { legend: { ...legend, selected: { ...legend.selected, ...retained } } } : {}), ...(zoom.current ? { toolbox: { show: false }, brush: { xAxisIndex: 0, brushMode: "single", removeOnClick: true } } : {}), aria: { ...(compiled as { aria?: object }).aria, enabled: true, description } }, { notMerge: true });
+    chart.current?.setOption({ ...compiled, ...(legend ? { legend: { ...legend, selected: { ...legend.selected, ...(legend.show === false ? {} : retained) } } } : {}), ...(zoom.current ? { toolbox: { show: false }, brush: { xAxisIndex: 0, brushMode: "single", removeOnClick: true } } : {}), aria: { ...(compiled as { aria?: object }).aria, enabled: true, description } }, { notMerge: true });
     // ECharts containment can shrink the nominal plot. Recompute numeric tick
     // density once from the native rect, including any annotation/legend band.
-    const native = chart.current as unknown as {getModel?():{getComponent(name:string):{coordinateSystem?:{getRect():{y:number;height:number}}}}};
-    const rect=native?.getModel?.().getComponent("grid")?.coordinateSystem?.getRect();
+    const native = chart.current as unknown as {getModel?():{getComponent(name:string):{coordinateSystem?:{getRect():PlotRect}}}};
+    const plotRect = () => native?.getModel?.().getComponent("grid")?.coordinateSystem?.getRect();
+    let rect = plotRect();
     const plotHeight=rect?.height;
     if(plotHeight && compiled.yAxis) {
       const axes=(Array.isArray(compiled.yAxis)?compiled.yAxis:[compiled.yAxis]) as Record<string,unknown>[];
@@ -134,14 +148,30 @@ export function EChartCanvas({ option, optionForSize, height, label, onClick, on
       if(updated.some((axis,i)=>axis.splitNumber!==axes[i].splitNumber || axis.interval!==axes[i].interval)) {
         compiled={...compiled,yAxis:Array.isArray(compiled.yAxis)?updated:updated[0]};
         chart.current?.setOption({yAxis:compiled.yAxis});
+        rect = plotRect();
       }
     }
     if (rect && (compiled.series as {endLabel?: {show?: boolean}}[] | undefined)?.some(line => line.endLabel?.show)) {
       compiled = layoutEndLabels(compiled, rect, (seriesIndex, value) => {
         const pixel = chart.current?.convertToPixel({seriesIndex}, value);
-        return Array.isArray(pixel) ? pixel[1] : NaN;
+        return Array.isArray(pixel) ? pixel : [];
       });
+      const laidOutLegend = compiled.legend as typeof legend;
+      chart.current?.setOption({series: compiled.series, grid: compiled.grid, legend: {...laidOutLegend, selected: laidOutLegend?.show ? retained : {}}});
+      rect = plotRect();
+    }
+    if (rect && seriesOf(compiled).some(series => series.type === "scatter")) {
+      const labelLayout = scatterLabelLayout(rect);
+      compiled = {...compiled, series: seriesOf(compiled).map(series => series.type === "scatter" ? {...series, labelLayout} : series)};
       chart.current?.setOption({series: compiled.series});
+    }
+    if (rect && compiled.deployMarkers) {
+      const graphic = [...(compiled.graphic as unknown[] ?? []), ...deployMarkerGraphics(compiled.deployMarkers as DeployMarker[], rect, time => {
+        const pixel = chart.current?.convertToPixel({xAxisIndex: 0}, time);
+        return typeof pixel === "number" ? pixel : NaN;
+      })];
+      compiled = {...compiled, graphic};
+      chart.current?.setOption({graphic});
     }
     if (highlighted.current) highlight(highlighted.current);
     if (zoom.current) chart.current?.dispatchAction({ type: "takeGlobalCursor", key: "brush", brushOption: { brushType: "lineX", brushMode: "single" } });

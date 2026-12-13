@@ -349,8 +349,8 @@ describe("DashboardPage", () => {
     panelResponse = async () => json({ results: [{ id: "latency", status: "ok", frame, elapsed_ms: 1, from_ms: 0, to_ms: 10000 }] });
     annotationResponse = async () => json(annotations);
     const { host, client } = await render(); await settle(client);
-    const marks = () => (charts.option.mock.lastCall![0].series as { markLine: { data: unknown[] }; markArea: { data: unknown[] } }[])[0];
-    await vi.waitFor(() => expect(marks().markLine.data).toHaveLength(1), { interval: 5, timeout: 3000 }); await vi.waitFor(() => expect(marks().markArea.data).toHaveLength(1), { interval: 5, timeout: 3000 });
+    const marks = () => charts.option.mock.lastCall![0] as { deployMarkers?: unknown[]; series: { markArea: { data: unknown[] } }[] };
+    await vi.waitFor(() => expect((marks().deployMarkers ?? [])).toHaveLength(1), { interval: 5, timeout: 3000 }); await vi.waitFor(() => expect(marks().series[0].markArea.data).toHaveLength(1), { interval: 5, timeout: 3000 });
     await vi.waitFor(() => expect(host.textContent).toContain("Annotation history is limited."), { interval: 5, timeout: 3000 });
     await vi.waitFor(() => expect(queryBodies).toHaveLength(1), { interval: 5, timeout: 3000 });
     await vi.waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url) === "/api/annotations/query")).toHaveLength(1), { interval: 5, timeout: 3000 });
@@ -358,8 +358,8 @@ describe("DashboardPage", () => {
     await settle(client);
     await vi.waitFor(() => expect(queryBodies).toHaveLength(2), { interval: 5, timeout: 3000 });
     await vi.waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url) === "/api/annotations/query")).toHaveLength(2), { interval: 5, timeout: 3000 });
-    await vi.waitFor(() => expect(marks().markLine.data).toHaveLength(disabled === "deploys" ? 0 : 1), { interval: 5, timeout: 3000 });
-    await vi.waitFor(() => expect(marks().markArea.data).toHaveLength(disabled === "anomalies" ? 0 : 1), { interval: 5, timeout: 3000 });
+    await vi.waitFor(() => expect((marks().deployMarkers ?? [])).toHaveLength(disabled === "deploys" ? 0 : 1), { interval: 5, timeout: 3000 });
+    await vi.waitFor(() => expect(marks().series[0].markArea.data).toHaveLength(disabled === "anomalies" ? 0 : 1), { interval: 5, timeout: 3000 });
   });
 
   it("shows annotation failures in the header while keeping successful panels", async () => {

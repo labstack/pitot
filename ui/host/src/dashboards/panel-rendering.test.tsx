@@ -31,14 +31,13 @@ async function render(node: React.ReactNode) {
 }
 
 describe("panel rendering", () => {
-  it.each([false, true])("renders a meter with a large value and formatted endpoints (dark=%s)", dark => {
+  it.each([false, true])("renders a meter with formatted endpoints (dark=%s)", dark => {
     const theme = chartThemeFor(dark);
     for (const size of [{ width: 270, height: 90 }, { width: 780, height: 90 }, { width: 500, height: 248 }]) {
       const option = gaugeOption({ ...panel, viz: "gauge", unit: "percent", min: 0, max: 10, thresholds: [{ value: 1, status: "warn" }, { value: 5, status: "bad" }] }, 1.72, theme, "percent", size);
       expect(option.series).toEqual([]);
       const texts=(option.graphic as {type:string;style:{text:string;fontSize:number}}[]).filter(g=>g.type==="text");
-      expect(texts.map(g=>g.style.text)).toEqual(expect.arrayContaining(["1.72{unit|%}","0.00%","10.0%","■ Degraded"]));
-      expect(texts.find(g=>g.style.text==="1.72{unit|%}")!.style.fontSize).toBeGreaterThanOrEqual(28);
+      expect(texts.map(g=>g.style.text)).toEqual(["0.00%","10.0%"]);
     }
   });
   it("keeps toolbox out of time chart options", () => {
@@ -64,16 +63,14 @@ describe("panel rendering", () => {
     expect(JSON.parse(host.querySelector("output")!.textContent!)).toEqual({ range: "24h", vars: { service: "payment" } });
     expect(host.querySelector('[aria-label="Reset Requests zoom"]')).toBeNull();
   });
-  it.each([false, true])("drops oversized annotation labels while preserving all deploy lines (dark=%s)", dark => {
+  it.each([false, true])("removes oversized text while preserving deploy markers (dark=%s)", dark => {
     const theme = chartThemeFor(dark);
     const deploys = [1000, 1001, 400000].map(at => ({ service: "cart", namespace: "", version: "a-very-long-version-name", at: new Date(at).toISOString() }));
     const got = withAnnotations(timeseriesOption(panel, result, theme), panel, result, { deploys, anomalies: [] }, {}, theme, { width: 270, height: 248 });
     const grid = got.grid as { top: number };
-    const series = got.series as { markLine: { data: { label: { show: boolean; formatter: string; position: string; distance: number; height: number; backgroundColor: string; overflow: string } }[] } }[];
-    const labels = got.graphic as {style:{text:string;backgroundColor:string;stroke:string;overflow:string}}[];
-    expect(labels).toHaveLength(0); expect(grid.top).toBe(12);
-    expect(series[0].markLine.data).toHaveLength(3);
-    expect(series[0].markLine.data.every(mark=>mark.label.show===false)).toBe(true);
+    expect(got.graphic).toEqual([]);
+    expect(grid.top).toBe(22);
+    expect(got.deployMarkers).toHaveLength(3);
   });
   it("merges adjacent same-state buckets, preserves gaps and unknown, and draws only rounded rects", () => {
     const got = analysis.analysisOption({ ...panel, viz: "state_timeline", thresholds: [{ value: 1, status: "warn" }] }, result, chartThemeFor(true));
@@ -88,7 +85,9 @@ describe("panel rendering", () => {
   });
   it("supplies a four-state icon legend in place of the unknown note", async () => {
     const host = await render(<Viz panel={{ ...panel, viz: "state_timeline" }} result={result} dark={false} height={248} group="g" />);
-    expect(host.querySelector('[aria-label="State legend"]')?.textContent).toBe("● Healthy■ Degraded◆ Unhealthy○ Unknown");
+    const legend = host.querySelector('[aria-label="State legend"]')!;
+    expect(legend.textContent).toBe("HealthyDegradedUnhealthyUnknown");
+    expect(legend.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(4);
     expect(host.textContent).not.toContain("Gaps and gray");
   });
   it.each([false, true])("uses round duration intervals and recessive grids (dark=%s)", dark => {
@@ -139,9 +138,8 @@ describe("panel rendering", () => {
   });
   it("keeps the tiles and error sparkline at their content heights", async () => {
     const host = await render(<Viz panel={{ ...panel, viz: "health" }} result={{ ...result, frame: { ...frame, health: { health: "healthy", counts: { healthy: 2, degraded: 0, unhealthy: 0, unknown: 0 }, service_count: 2, total_spans: 100, requests: 100, request_errors: 0, error_rate: 0, error_trend: [0, 1] } } }} dark={false} height={248} group="g" />);
-    expect(host.querySelector<HTMLElement>('[aria-label^="Service health:"]')!.style.flex).toBe("0 0 auto");
-    expect(host.querySelector<HTMLElement>('[data-health-tiles]')!.style.flex).toBe("0 0 auto");
-    expect(host.querySelector<HTMLElement>('[data-health-trend]')!.style.flex).toBe("0 1 auto");
+    expect(host.querySelector('[data-health-tiles]')!.children).toHaveLength(2);
+    expect(host.querySelector<HTMLElement>('[data-health-trend]')!.style.flexShrink).toBe("0");
   });
 });
 

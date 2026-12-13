@@ -1,5 +1,5 @@
 import { Stat } from "@labstack/ui";
-import { Box, Text } from "@mantine/core";
+import { Box, Group, Text } from "@mantine/core";
 import { useMemo, type ReactNode } from "react";
 import { healthColor, healthSymbol, healthBorderType } from "../../../../chart";
 import { EChartCanvas } from "../echart-canvas";
@@ -21,6 +21,18 @@ export function HealthShape({ health }: { health: string }) {
   </svg>;
 }
 
+const healthStates = ["healthy", "degraded", "unhealthy", "unknown"] as const;
+
+export function StatusLegend({ label, counts }: { label: string; counts?: Record<typeof healthStates[number], number> }) {
+  return <Group gap="sm" role="list" aria-label={label} style={{ flexShrink: 0, rowGap: 4 }}>
+    {healthStates.filter(health => health !== "unknown" || !counts || counts.unknown > 0).map(health =>
+      <Group key={health} gap={6} wrap="nowrap" role="listitem">
+        <HealthShape health={health} />
+        <Text c="dimmed" size="xs">{counts ? `${counts[health]} ${health}` : health.charAt(0).toUpperCase() + health.slice(1)}</Text>
+      </Group>)}
+  </Group>;
+}
+
 export function HealthTrend({ values, color }: { values: number[]; color: string }) {
   const finite = useMemo(() => values.map(value => Number.isFinite(value) ? value : null), [values]);
   const peak = Math.max(0, ...finite.filter((value): value is number => value !== null));
@@ -28,9 +40,9 @@ export function HealthTrend({ values, color }: { values: number[]; color: string
     animation: false, grid: { left: 0, right: 0, top: 2, bottom: 2 },
     xAxis: { type: "category", show: false, data: finite.map((_, index) => index) }, yAxis: { type: "value", show: false, min: 0 },
     tooltip: { show: false },
-    series: [{ type: "line", data: finite, showSymbol: false, smooth: .3, lineStyle: { width: 1.5, color }, areaStyle: { opacity: .12, color } }],
+    series: [{ type: "line", data: finite, showSymbol: false, smooth: false, lineStyle: { width: 1.5, color }, areaStyle: { opacity: .12, color } }],
   }), [finite, color]);
-  return <Box data-health-trend style={{ display: "flex", flexDirection: "column", flex: "0 1 auto", minHeight: 0 }}>
+  return <Box data-health-trend style={{ display: "flex", flexDirection: "column", flexShrink: 0 }}>
     <EChartCanvas option={option} height={96} label="Request errors trend" />
     {peak > 0 && <Text c="dimmed" size="xs" ta="right" mt={2} style={{ flexShrink: 0 }}>Peak interval {peak.toFixed(2)}%</Text>}
   </Box>;

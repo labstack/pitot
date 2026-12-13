@@ -79,10 +79,6 @@ it.each([false,true])("native gauge text never overlaps in meter layouts at 1100
    const option=gaugeOption({id:"g",title:"Gauge",viz:"gauge",min:0,max:10,thresholds:[{value:1,status:"warn"}]},1.76,chartThemeFor(dark),"percent",size);
    chart.setOption(option,{notMerge:true});const audit=nativeAudit(chart,option,size);
    expect(audit.gauge?.mode).toBe("linear");
-   expect(audit.gauge?.value).toBe("1.76%");
-   const value=audit.texts.find(t=>t.text==="1.76")!;
-   expect(value.size).toBeGreaterThanOrEqual(28);
-   expect(audit.texts.find(t=>t.text==="%")?.size).toBeCloseTo(value.size*.6);
    for(const [i,t] of audit.texts.entries()) {
     expect(t.left).toBeGreaterThanOrEqual(0);expect(t.right).toBeLessThanOrEqual(size.width);expect(t.top).toBeGreaterThanOrEqual(0);expect(t.bottom).toBeLessThanOrEqual(size.height);
     for(const other of audit.texts.slice(i+1))expect(t.left<other.right&&t.right>other.left&&t.top<other.bottom&&t.bottom>other.top,JSON.stringify([t,other])).toBe(false);
@@ -99,7 +95,7 @@ it.each([false,true])("native labels are horizontal and above the actual plot, a
   chart.setOption({...option,animation:false},{notMerge:true});
   const rect=(chart as unknown as {getModel():{getComponent(name:string):{coordinateSystem:{getRect():{y:number;height:number}}}}}).getModel().getComponent("grid").coordinateSystem.getRect();
   const audit=nativeAudit(chart,option,{width:500,height:248});
-  for(const name of ["cart 2.3.0","anomaly"]) {
+  for(const name of ["anomaly"]) {
    const texts=audit.texts.filter(t=>t.text===name);expect(texts.length).toBeGreaterThan(0);
    for(const text of texts){expect(text.bottom).toBeLessThan(rect.y);expect(text.top).toBeGreaterThanOrEqual(0);expect(text.right-text.left).toBeGreaterThan(text.bottom-text.top);expect(text.bottom).toBeLessThan(rect.y+rect.height);}
   }
@@ -146,9 +142,6 @@ it.each([false,true])("native small gauges and m-height plots have unclipped, no
    chart.resize({width,height:56});
    const option=gaugeOption({id:"g",title:"Gauge",viz:"gauge",min:0,max:10,thresholds:[{value:1,status:"warn"}]},1.74,theme,"percent",{width,height:56});
    chart.setOption(option,{notMerge:true});const gaugeAudit=nativeAudit(chart,option,{width,height:56});expect(gaugeAudit.gauge!.mode).toBe("linear");const texts=gaugeAudit.texts;
-   const value=texts.find(t=>t.text==="1.74")!;
-   expect(value.size).toBeGreaterThanOrEqual(24);
-   expect(texts.find(t=>t.text==="%")?.size).toBeCloseTo(value.size*.6);
    for(const [i,text] of texts.entries()) {expect(text.top).toBeGreaterThanOrEqual(0);expect(text.bottom).toBeLessThanOrEqual(56);expect(text.left).toBeGreaterThanOrEqual(0);expect(text.right).toBeLessThanOrEqual(width);for(const other of texts.slice(i+1))expect(overlaps(text,other),JSON.stringify([text,other])).toBe(false);}
   }
   for(const width of [400,520]) for(const viz of ["timeseries","scatter","histogram","heatmap","state_timeline"] as const) {

@@ -5,9 +5,9 @@ import { fonts } from "../tokens";
 import { groupName, toCategories, toSeries } from "./frame";
 import { hiddenSeriesNote, isOtherSeries, visibleSeries, wrappingLegend } from "./series";
 import { statusFor } from "./thresholds";
-import type { Frame, Panel, PanelResult, Status } from "./types";
+import type { Frame, Panel, PanelResult } from "./types";
 import { formatTimeAxis } from "../format";
-import { formatAxis, formatHeadlineParts, formatValue, valueAxis, valueAxisTicks } from "./units";
+import { formatAxis, formatValue, valueAxis, valueAxisTicks } from "./units";
 import { lineStyle, markStyle, statusInk } from "./style";
 
 export type ChartTheme = { dark: boolean; text: string; muted: string; grid: string; surface: string; border: string; status: { ok: string; warn: string; bad: string }; font: string; axisFont: string };
@@ -21,10 +21,8 @@ export function chartThemeFor(dark: boolean): ChartTheme {
 
 type Option = Record<string, unknown>;
 
-/** Place padded end labels by authored priority in the plot, never the canvas.
- * A fixed dy survives native line animations; unrestricted shiftY does not
- * constrain its labels to the grid. Labels without a free slot use the legend. */
-export function layoutEndLabels<T extends Option>(option: T, rect: {y: number; height: number}, project?: (seriesIndex: number, value: number[]) => number): T {
+/** Pack labels vertically, in a lane to the right of the native plot. */
+export function layoutEndLabels<T extends Option>(option: T, rect: {x?: number; width?: number; y: number; height: number}, project?: (seriesIndex: number, value: number[]) => number[]): T {
   if (!Array.isArray(option.series)) return option;
   const sourceSeries = option.series;
   const axes = (Array.isArray(option.yAxis) ? option.yAxis : [option.yAxis]) as {min?: number; max?: number; type?: string}[];
@@ -33,9 +31,8 @@ export function layoutEndLabels<T extends Option>(option: T, rect: {y: number; h
     const endLabel = line.endLabel as {show?: boolean; lineHeight?: number} | undefined;
     if (!endLabel?.show || !Array.isArray(line.data)) return line;
     let last: number[] | undefined;
-    for (let i = line.data.length - 1; i >= 0; i--) {
-      const point = line.data[i];
-      if (Array.isArray(point) && typeof point[1] === "number" && Number.isFinite(point[1])) { last = point; break; }
+    for (const point of line.data) {
+      if (Array.isArray(point) && typeof point[1] === "number" && Number.isFinite(point[1]) && (!last || point[0] > last[0])) last = point;
     }
     const axis = axes[Number(line.yAxisIndex ?? 0)];
     if (!last || !axis) return {...line, endLabel: {...endLabel, show: false}};
@@ -55,14 +52,25 @@ export function layoutEndLabels<T extends Option>(option: T, rect: {y: number; h
     const min = transform(axis.type === "log" ? lower : axis.min ?? 0);
     const max = transform(axis.type === "log" ? Math.max(upper, lower * 1.01) : axis.max ?? 1);
     const native = project?.(index, last);
-    const desired = Number.isFinite(native) ? native! : rect.y + rect.height * (1 - (transform(last[1]) - min) / (max - min));
+    const right = rect.x !== undefined && rect.width !== undefined ? rect.x + rect.width : undefined;
+    if (right !== undefined && native && (!Number.isFinite(native[0]) || Math.abs(right - native[0]) > Math.max(16, (rect.width ?? 0) * .05))) {
+      return {...line, endLabel: {...endLabel, show: false}};
+    }
+    const desired = native && Number.isFinite(native[1]) ? native[1] : rect.y + rect.height * (1 - (transform(last[1]) - min) / (max - min));
     const half = ((endLabel.lineHeight ?? 14) + 2) / 2;
     const candidates = [Math.max(rect.y + half, Math.min(rect.y + rect.height - half, desired)), ...occupied.flatMap(label => [label.y - label.half - half, label.y + label.half + half])];
     const y = candidates.filter(y => Number.isFinite(y) && y - half >= rect.y && y + half <= rect.y + rect.height && occupied.every(label => Math.abs(label.y - y) >= label.half + half)).sort((a, b) => Math.abs(a - desired) - Math.abs(b - desired))[0];
     if (y === undefined) return {...line, endLabel: {...endLabel, show: false}};
     occupied.push({y, half});
-    return {...line, labelLayout: {dy: y - desired, hideOverlap: true}};
+    return {...line, labelLayout: right !== undefined ? {x: right + 6, y} : {dx: 0, dy: y - desired}};
   });
+  if (series.some(line => (line.endLabel as {show?: boolean} | undefined)?.show === false)) {
+    const legend = option.legend as {data?: string[]};
+    const show = Boolean(legend?.data && legend.data.length > 1);
+    const grid = option.grid as {top: number};
+    return {...option, legend: {...legend, show}, grid: {...grid, top: grid.top + (show ? 42 : 0), right: 16},
+      series: series.map(line => ({...line, endLabel: {show: false}}))};
+  }
   return {...option, series};
 }
 
@@ -97,6 +105,25 @@ function baseOption(theme: ChartTheme, unit?: string): Option {
   };
 }
 
+export function timeAxisLabels(result: PanelResult, width: number) {
+  const { from_ms: from, to_ms: to } = result;
+  if (from === undefined || to === undefined || to <= from) return { formatter: formatTimeAxis, hideOverlap: true };
+  const minute = 60_000, hour = 60 * minute, day = 24 * hour;
+  const steps = [1_000, 5_000, 10_000, 15_000, 30_000, minute, 2 * minute, 5 * minute, 10 * minute, 15 * minute, 30 * minute, hour, 2 * hour, 3 * hour, 6 * hour, 12 * hour, day, 2 * day, 3 * day, 4 * day, 5 * day, 7 * day];
+  const duration = to - from;
+  const spacing = duration / Math.max(2, Math.floor(width / 95));
+  const preferred = steps.find(step => step >= spacing) ?? Math.ceil(spacing / day) * day;
+  const step = preferred > duration / 2 ? steps.filter(step => step <= duration / 2).at(-1) ?? preferred : preferred;
+  const local = new Date(from);
+  // Anchor to local clock boundaries. Day ticks use noon so their dates stay
+  // distinct when an offset change moves the wall clock within the window.
+  // Advance by elapsed time to preserve equal spacing on the plot.
+  const anchor = local.setHours(step >= day ? 12 : 0, 0, 0, 0);
+  const customValues: number[] = [];
+  for (let tick = anchor + Math.ceil((from - anchor) / step) * step; tick <= to; tick += step) customValues.push(tick);
+  return { customValues, hideOverlap: true, formatter: (value: number) => formatTimeAxis(value, step >= day ? "day" : step < minute && value % minute !== 0 ? "second" : undefined) };
+}
+
 function thresholdLines(panel: Panel, theme: ChartTheme, bounds: { min: number; max: number }, unit?: string) {
   return (panel.thresholds ?? []).map((t) => ({
     yAxis: t.value,
@@ -124,19 +151,17 @@ export function timeseriesOption(panel: Panel, result: PanelResult, theme: Chart
   const units = [...new Set([...current, ...previousSeries].map((s) => s.unit ?? panel.unit))];
   if (units.length === 0) units.push(panel.unit);
   const style = panel.options?.style ?? "line";
-  const direct = current.length >= 2 && current.length <= 6 && visible.hidden === 0 && style !== "bars" && style !== "stacked";
-  // Match the legend's character cap and retain slack for font/metric differences
-  // inside the label box, in addition to the lane's distance from the plot.
-  const endLabelWidth = direct ? Math.max(40, ...current.map(s => {
-    const name = Array.from(s.name).slice(0, 24).join("");
-    return size.measureText?.(name, `12px ${theme.font}`) ?? Array.from(name).length * 7.2;
-  })) + 12 : 0;
-  const endWidth = direct ? endLabelWidth + 8 : 0;
-  const legend = (panel.options?.legend ?? "auto") !== "hidden" && current.length > 1;
-  const legendLayout = wrappingLegend(current.map(s => s.name), size.width, legend, theme.text, theme.font, size.measureText);
+  const measure = (text: string) => size.measureText?.(text, `12px ${theme.font}`) ?? Array.from(text).length * 7.2;
+  const eligible = current.length >= 2 && current.length <= 6 && !previousSeries.length && units.length === 1
+    && visible.hidden === 0 && style !== "bars" && style !== "stacked"
+    && size.height - 42 >= current.length * 16
+    && current.every(s => s.points.some(([, value]) => value !== null));
+  const endLabelWidth = eligible ? Math.ceil(Math.max(40, ...current.map(s => measure(s.name)))) + 4 : 0;
+  const endWidth = endLabelWidth + 8;
+  const direct = eligible && endWidth + 16 <= size.width * .36;
+  const legendNames = panel.options?.legend === "hidden" ? [] : current.map(s => s.name);
+  const legendLayout = wrappingLegend(legendNames, size.width, !direct && legendNames.length > 1, theme.muted, theme.font, size.measureText);
   const plotHeight = size.height - legendLayout.top - (visible.hidden ? 24 : 8) - 22;
-  // Preserve authored series priority when the plot cannot fit every padded label.
-  const labelCapacity = Math.max(0, Math.floor(plotHeight / 16));
   const period = result.shift_ms;
   const bounds = units.map((axisUnit) => {
     const selected = [...current, ...previousSeries].filter(s => (s.unit ?? panel.unit) === axisUnit);
@@ -162,8 +187,8 @@ export function timeseriesOption(panel: Panel, result: PanelResult, theme: Chart
       tooltip: { valueFormatter: (value: number) => formatValue(s.unit ?? panel.unit, value) },
       type: style === "bars" || style === "stacked" ? "bar" : "line",
       data: s.points,
-      endLabel: direct ? { show: i < labelCapacity, formatter: "{a}", color: theme.muted, fontFamily: theme.font, fontSize: 12, lineHeight: 14, padding: [1, 0], distance: 6, width: endLabelWidth, overflow: "truncate", ellipsis: "…" } : undefined,
-      labelLayout: { moveOverlap: "shiftY", hideOverlap: true },
+      endLabel: direct ? { show: true, formatter: "{a}", color: theme.muted, fontFamily: theme.font, fontSize: 12, lineHeight: 14, padding: [1, 0], distance: 6, width: endLabelWidth } : undefined,
+      animation: direct ? false : undefined,
       showSymbol: false,
       connectNulls: false,
       sampling: style === "bars" || style === "stacked" ? undefined : "lttb",
@@ -195,7 +220,7 @@ export function timeseriesOption(panel: Panel, result: PanelResult, theme: Chart
     tooltip: { ...(baseOption(theme, unit).tooltip as object), formatter: htmlTooltip((value, name) => formatValue([...current, ...previousSeries].find(s => s.name === name || `${s.name} · previous` === name)?.unit ?? panel.unit, value), true) },
     legend: legendLayout.option,
     grid: { left: 8, right: 16 + (direct ? endWidth : 0) + Math.max(0, units.length - 2) * 56, top: legendLayout.top, bottom: visible.hidden ? 24 : 8, containLabel: true },
-    xAxis: { type: "time", min: result.from_ms, max: result.to_ms, axisLine: { lineStyle: { color: theme.grid } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { color: theme.muted, fontFamily: theme.axisFont, fontSize: 11, hideOverlap: true, formatter: formatTimeAxis } },
+    xAxis: { type: "time", min: result.from_ms, max: result.to_ms, axisLine: { lineStyle: { color: theme.grid } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { color: theme.muted, fontFamily: theme.axisFont, fontSize: 11, ...timeAxisLabels(result, size.width - (direct ? endWidth : 0) - 64) } },
     yAxis: axes.length === 1 ? axes[0] : axes,
     series: [...lines, ...previous],
     graphic: hiddenSeriesNote(visible.hidden, theme.muted),
@@ -203,7 +228,7 @@ export function timeseriesOption(panel: Panel, result: PanelResult, theme: Chart
 }
 
 /** Horizontal bars sorted by the server, value labels at the bar end. */
-function middleEllipsis(text: string, width: number, measure: (text: string) => number): string {
+export function middleEllipsis(text: string, width: number, measure: (text: string) => number): string {
   if (measure(text) <= width) return text;
   const chars = Array.from(text);
   for (let n = chars.length - 1; n > 0; n--) {
@@ -216,7 +241,8 @@ function middleEllipsis(text: string, width: number, measure: (text: string) => 
 
 export function barOption(panel: Panel, frame: Frame, theme: ChartTheme, size: ChartSize = { width: 500, height: 248 }): Option {
   const pivot = toCategories(frame);
-  if (frame.columns.filter(c => c.role === "dimension").length < 2) {
+  const qualified = pivot.qualified;
+  if (qualified || frame.columns.filter(c => c.role === "dimension").length < 2) {
     for (const series of pivot.series) series.name = displayLabel(frame.columns.find(c => c.name === series.name) ?? series.name, panel, { peers: frame.columns });
   }
   const categories = pivot.categories;
@@ -232,7 +258,7 @@ export function barOption(panel: Panel, frame: Frame, theme: ChartTheme, size: C
       if (frame.periods && frame.columns[index].name === "period") window = frame.periods[value];
       else dimensions[panel.query?.by?.[groupIndex++] ?? frame.columns[index].name] = value;
     }
-    selections.set(JSON.stringify(dims.map(index => String(frame.values[index][row] ?? ""))), { dimensions, ...window });
+    selections.set(qualified ? String(row) : JSON.stringify(dims.map(index => String(frame.values[index][row] ?? ""))), { dimensions, ...window });
   }
   const unit = series[0]?.unit ?? panel.unit;
   const units = [...new Set(series.map((s) => s.unit ?? panel.unit))];
@@ -257,7 +283,7 @@ export function barOption(panel: Panel, frame: Frame, theme: ChartTheme, size: C
       xAxisIndex: units.indexOf(s.unit ?? panel.unit),
       tooltip: { valueFormatter: (value: number) => formatValue(s.unit ?? panel.unit, value) },
       type: "bar",
-      data: s.values.map((value, row) => ({ value, selection: selections.get(JSON.stringify(dims.length > 1 ? [categories[row], s.name] : [categories[row]])) })),
+      data: s.values.map((value, row) => ({ value, selection: selections.get(qualified ? String(row) : JSON.stringify(dims.length > 1 ? [categories[row], s.name] : [categories[row]])) })),
       barMaxWidth: split && s.name === "Before deploy" ? 7 : 14,
       barGap: "20%",
       itemStyle: { ...markStyle(split ? s.name === "Before deploy" ? theme.muted : seriesSlot(0,theme.dark) : colorFor(s.name, i, theme),theme), borderRadius: [0, 4, 4, 0] },
@@ -267,65 +293,32 @@ export function barOption(panel: Panel, frame: Frame, theme: ChartTheme, size: C
   };
 }
 
-/** A gauge with its thresholds as coloured bands. */
 export type ChartSize = { width: number; height: number; measureText?: (text: string, font: string) => number };
 
-export function gaugeOption(panel: Panel, value: number | null, theme: ChartTheme, unit = panel.unit as string | undefined, size: ChartSize = { width: 270, height: 140 }, { showValue = true }: { showValue?: boolean } = {}): Option {
+export function gaugeOption(panel: Panel, value: number | null, theme: ChartTheme, unit = panel.unit as string | undefined, size: ChartSize = { width: 270, height: 40 }): Option {
   const min = panel.min ?? 0;
   const max = panel.max ?? 100;
-  const bands = gaugeBands(panel, min, max, theme);
-  const parts = formatHeadlineParts(unit, value);
-  const valueSize = 28, unitSize = valueSize * 0.6, valueWeight = 600;
-  // ZRender centers rich text. Geist's alphabetic baseline is about 0.273em
-  // below that center. Top padding shifts the unit by half its padding.
-  const unitTopPadding = 2 * (valueSize - unitSize) * 0.273;
-  const text = parts.map((part, i) => i % 2 ? `{unit|${part}}` : part).join("");
+  const trackWidth = Math.max(1, size.width - 8);
+  const ratio = (number: number) => Math.max(0, Math.min(1, (number - min) / (max - min || 1)));
+  const edges = [...new Set((panel.thresholds ?? []).map(threshold => ratio(threshold.value)))].sort((a, b) => a - b);
+  const bands = edges.slice(1).flatMap((end, i) => {
+    const start = edges[i];
+    const status = statusFor(min + (start + end) * (max - min) / 2, panel.thresholds, panel.better);
+    return status ? [{
+      type: "rect", shape: { x: 4 + start * trackWidth, y: 8, width: (end - start) * trackWidth, height: 10,
+        r: [start === 0 ? 5 : 0, end === 1 ? 5 : 0, end === 1 ? 5 : 0, start === 0 ? 5 : 0] },
+      style: { fill: theme.status[status], opacity: .3 },
+    }] : [];
+  });
   const status = statusFor(value, panel.thresholds, panel.better);
-  const cue = status === "bad" ? "◆ Unhealthy" : status === "warn" ? "■ Degraded" : status === "ok" ? "● Healthy" : value === null ? "○ Unknown" : undefined;
-  const mute = (hex: string) => `${hex}${theme.dark ? "99" : "66"}`;
-  const valueWidth = parts.reduce((width, part, i) => {
-    const fontSize = i % 2 ? unitSize : valueSize;
-    return width + (size.measureText?.(part, `${valueWeight} ${fontSize}px ${theme.font}`) ?? part.length * fontSize * .6);
-  }, 0);
-  const cueWidth = size.measureText?.(cue ?? "",`12px ${theme.font}`) ?? (cue?.length ?? 0) * 12 * .6;
-  const stacked = showValue && size.width < valueWidth + cueWidth + 16;
-  const compact = stacked && size.height < 78;
-  const top = Math.max(0, (size.height - (stacked ? 78 : 62)) / 2);
-  const trackY = showValue ? (compact ? 30 : top + (stacked ? 50 : size.height < 62 ? 32 : 34)) : cue ? 20 : 8;
-  const trackWidth = Math.max(1, size.width - 8 - (compact ? cueWidth + 12 : 0)), fraction = Math.max(0, Math.min(1, ((value ?? min) - min) / (max - min || 1)));
-  let start = 0;
   return {
-    animation: false, textStyle: { fontFamily: theme.font, color: theme.text }, series: [],
+    animation: false, series: [],
     graphic: [
-      ...(showValue ? [{ id: "gauge-value", type: "text", left: 4, top, style: {
-        text, fill: theme.text, fontSize: valueSize, fontWeight: valueWeight, fontFamily: theme.font,
-        rich: { unit: { fontSize: unitSize, fontWeight: valueWeight, fontFamily: theme.font, verticalAlign: "middle", padding: [unitTopPadding, 0, 0, 0] } },
-      } }] : []),
-      ...(cue ? [{ type: "text", right: 4, top: showValue ? (compact ? 30 : top + (stacked ? 30 : 10)) : 0, style: { text: cue, fill: status ? statusInk(status, theme.dark) : theme.muted, fontSize: 12, fontFamily: theme.font } }] : []),
-      { id: "gauge-track", type: "rect", shape: { x: 4, y: trackY, width: trackWidth, height: 10, r: 5 }, style: { fill: theme.grid } },
-      ...bands.map(([end, color],i) => { const x = start; start = end; return { type: "rect", shape: { x: 4 + x * trackWidth, y: trackY, width: (end - x) * trackWidth, height: 10, r: [i===0?5:0,i===bands.length-1?5:0,i===bands.length-1?5:0,i===0?5:0] }, style: { fill: mute(color) } }; }),
-      { id: "gauge-fill", type: "rect", shape: { x: 4, y: trackY, width: fraction * trackWidth, height: 10, r: 5 }, style: { fill: status ? theme.status[status] : seriesSlot(0, theme.dark) } },
-      { id: "gauge-marker", type: "rect", shape: { x: 3 + fraction * trackWidth, y: trackY - 2, width: 2, height: 14, r: 1 }, style: { fill: theme.text } },
-      { type: "text", left: 4, top: trackY + 12, style: { text: formatValue(unit, min), fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
-      { type: "text", right: 4, top: trackY + 12, style: { text: formatValue(unit, max), fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
+      { id: "gauge-track", type: "rect", shape: { x: 4, y: 8, width: trackWidth, height: 10, r: 5 }, style: { fill: theme.grid } },
+      ...bands,
+      ...(value === null ? [] : [{ id: "gauge-marker", type: "rect", shape: { x: 3 + ratio(value) * trackWidth, y: 5, width: 2, height: 16, r: 1 }, style: { fill: status ? statusInk(status, theme.dark) : theme.text } }]),
+      { type: "text", left: 4, top: 22, style: { text: formatValue(unit, min), fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
+      { type: "text", right: 4, top: 22, style: { text: formatValue(unit, max), fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
     ],
   };
-
-}
-
-/** Gauge bands coloured by statusFor at each band's midpoint, so the gauge and
- *  the stat card can never disagree; adjacent bands of one status merge. */
-function gaugeBands(panel: Panel, min: number, max: number, theme: ChartTheme): [number, string][] {
-  const span = max - min || 1;
-  const edges = [min, ...(panel.thresholds ?? []).map((t) => Math.min(max, Math.max(min, t.value))), max].sort((a, b) => a - b);
-  const bands: { end: number; status: Status }[] = [];
-  for (let i = 0; i < edges.length - 1; i += 1) {
-    if (edges[i + 1] === edges[i]) continue;
-    const status = statusFor((edges[i] + edges[i + 1]) / 2, panel.thresholds, panel.better) ?? "ok";
-    const last = bands[bands.length - 1];
-    if (last && last.status === status) last.end = edges[i + 1];
-    else bands.push({ end: edges[i + 1], status });
-  }
-  if (bands.length === 0) bands.push({ end: max, status: "ok" });
-  return bands.map((b) => [(b.end - min) / span, theme.status[b.status]]);
 }

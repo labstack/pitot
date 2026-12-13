@@ -2,13 +2,13 @@ import { displayLabel } from "./labels";
 import { heatRamp, heatStep, heatColor } from "./heat-scale";
 import { escapeHTML, htmlTooltip, tooltipLines, type TooltipPoint } from "./escape";
 import { seriesSlot } from "../chart";
-import type { ChartSize, ChartTheme } from "./compile";
+import { middleEllipsis, timeAxisLabels, type ChartSize, type ChartTheme } from "./compile";
 import { serviceMapModel } from "./rollups";
 import { frameRows } from "./rows";
 import { isOtherSeries, seriesGroups, sumPresent, wrappingLegend } from "./series";
 import { statusFor } from "./thresholds";
 import type { Cell, Panel, PanelResult } from "./types";
-import { formatTimeAxis, formatTimestampRange } from "../format";
+import { formatTimestampRange } from "../format";
 import { formatAxis, formatBucket, ticksShowUnit, formatValue, valueAxis, valueAxisTicks } from "./units";
 import { tint, markStyle } from "./style";
 
@@ -75,6 +75,7 @@ export function analysisOption(panel: Panel, result: PanelResult, theme: ChartTh
     const yScale = panel.options?.y_scale ?? panel.options?.scale;
     const xUnit = panel.x_unit ?? measures[0]?.unit;
     const yUnit = panel.unit ?? measures[1]?.unit;
+    const labelWidth = Math.min(120, Math.floor(size.width / 3));
     const axis = (unit: string | undefined, scale: string | undefined, measure: string, pixels: number) => {
       const values = rows.map(row => row[measure]).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
       const min = Math.min(0, ...values), max = Math.max(0, ...values);
@@ -96,7 +97,7 @@ export function analysisOption(panel: Panel, result: PanelResult, theme: ChartTh
       xAxis: { ...axis(xUnit, xScale, measures[0]?.name, size.width - 80), name: displayLabel(measures[0] ? { ...measures[0], unit: xUnit } : "x", panel, { withUnit: !ticksShowUnit(xUnit) }), nameLocation: "middle", nameGap: 28, nameTextStyle: { color: theme.muted, fontFamily: theme.font, fontSize: 11, align: "right", verticalAlign: "top" } },
       yAxis: { ...axis(yUnit, yScale, measures[1]?.name, size.height-legendLayout.top-74), name: displayLabel(measures[1] ? { ...measures[1], unit: yUnit } : "y", panel, { withUnit: !ticksShowUnit(yUnit) }), nameLocation: "end", nameGap: 8, nameRotate: 0, nameTextStyle: { color: theme.muted, fontFamily: theme.font, fontSize: 11, align: "left", verticalAlign: "bottom" } },
       series: groups.map(({ name, items }, index) => ({
-        type: "scatter", name, interactive: true, label: {show: rows.length <= 12, formatter: "{b}", position: "right", color: theme.muted, fontFamily: theme.font, fontSize: 11, width: 120, overflow: "truncate"}, labelLayout: {hideOverlap: true}, keyboard_unit: yUnit, keyboard_x_unit: xUnit, itemStyle: markStyle(isOtherSeries(name) ? theme.muted : seriesSlot(index, theme.dark),theme),
+        type: "scatter", name, interactive: true, label: {show: rows.length <= 12, formatter: "{b}", position: "right", color: theme.muted, fontFamily: theme.font, fontSize: 11, width: labelWidth, overflow: "truncate"}, labelLayout: {hideOverlap: true}, keyboard_unit: yUnit, keyboard_x_unit: xUnit, itemStyle: markStyle(isOtherSeries(name) ? theme.muted : seriesSlot(index, theme.dark),theme),
         data: rows.filter(row => !colour || items.some(item => item.name === String(row[colour] ?? "")))
           .filter(row => typeof row[measures[0]?.name] === "number" && typeof row[measures[1]?.name] === "number")
           .filter(row => (xScale !== "log" || Number(row[measures[0].name]) > 0) && (yScale !== "log" || Number(row[measures[1].name]) > 0))
@@ -115,7 +116,8 @@ export function analysisOption(panel: Panel, result: PanelResult, theme: ChartTh
     const names = seriesGroups([...new Set(rows.map(row => split ? String(row[split] ?? "") : "Count"))].map(name => ({ name })), panel);
     const legendLayout = wrappingLegend(names.map(g => g.name), size.width, names.length > 1 && panel.options?.legend !== "hidden", theme.text, theme.font, size.measureText);
     const series = names.map(({ name, items }, index) => ({
-        type: "bar", name, interactive: true, keyboard_unit: "count", itemStyle: markStyle(isOtherSeries(name) ? theme.muted : seriesSlot(index, theme.dark),theme),
+        type: "bar", name, interactive: true, keyboard_unit: "count", barCategoryGap: 0, barGap: 0,
+        itemStyle: { ...markStyle(isOtherSeries(name) ? theme.muted : seriesSlot(index, theme.dark),theme), borderRadius: [4, 4, 0, 0] },
         data: buckets.map(bucket => {
           const matches = rows.filter(row => (!split || items.some(item => item.name === String(row[split] ?? ""))) && bucketKey(row) === bucketKey(bucket));
           return { value: sumPresent(matches.map(row => typeof row.count === "number" ? row.count : null)) ?? 0, selection: {
@@ -164,6 +166,8 @@ export function analysisOption(panel: Panel, result: PanelResult, theme: ChartTh
     const cap = counts[Math.max(0, Math.ceil(counts.length * .99) - 1)] ?? 1, ramp = heatRamp(theme);
     const data = heat ? occupied.map(bucket => ({ ...bucket, value: [...bucket.value, heatStep(Number(bucket.value[2]), cap)] })) : mergeStateRuns(buckets).map(run => ({ ...run, tooltip: { formatter: () => `${escapeHTML(names[Number(run.value[1])])} · ${["Unknown", "Healthy", "Degraded", "Unhealthy"][Number(run.value[4])]}\n${formatTimestampRange(Number(run.value[0]), Number(run.value[3]), "second")}` } }));
     const capLabel = heatCountLabel(counts.length ? cap : 0);
+    const categoryWidth = Math.min(180, Math.floor(size.width * .42));
+    const measureCategory = (text: string) => size.measureText?.(text, `11px ${theme.axisFont}`) ?? Array.from(text).length * 6.6;
     return {
       ...base,
       grid: { ...base.grid, left: 8, right: 8, top: 8, bottom: heat ? 32 : hiddenRows.length ? 24 : 8 },
@@ -176,8 +180,8 @@ export function analysisOption(panel: Panel, result: PanelResult, theme: ChartTh
         }).join("<br/>");
       } },
       axisPointer: { link: [{ xAxisIndex: "all" }] },
-      xAxis: { type: "time", min: result.from_ms, max: result.to_ms, axisPointer: { show: true }, axisLine: { lineStyle: { color: theme.grid } }, axisTick: { show: false }, splitLine:{show:false}, axisLabel: { fontFamily: theme.axisFont, fontSize: 11, color: theme.muted, formatter: formatTimeAxis, hideOverlap: true } },
-      yAxis: { type: "category", data: heat ? names.map(name => labels.get(name)) : names, axisLine: { show: false }, axisTick: { show: false }, splitLine:{show:false}, axisLabel: { fontFamily: theme.axisFont, fontSize: 11, color: theme.muted, width: 140, overflow: "truncate", ...(heat ? { interval: (size.height-60)/Math.max(1,names.length)<12 ? 1 : 0, hideOverlap: true } : { interval: 0 }) } },
+      xAxis: { type: "time", min: result.from_ms, max: result.to_ms, axisPointer: { show: true }, axisLine: { lineStyle: { color: theme.grid } }, axisTick: { show: false }, splitLine:{show:false}, axisLabel: { fontFamily: theme.axisFont, fontSize: 11, color: theme.muted, ...timeAxisLabels(result, size.width - categoryWidth - 16) } },
+      yAxis: { type: "category", data: heat ? names.map(name => labels.get(name)) : names, axisLine: { show: false }, axisTick: { show: false }, splitLine:{show:false}, axisLabel: { fontFamily: theme.axisFont, fontSize: 11, color: theme.muted, width: categoryWidth, overflow: "truncate", ...(heat ? { interval: (size.height-60)/Math.max(1,names.length)<12 ? 1 : 0, hideOverlap: true } : { interval: 0, formatter: (text: string) => middleEllipsis(text.replace(/ \(all checks run on service hosts; outside reachability unverified\)$/, ""), categoryWidth, measureCategory) }) } },
       visualMap: heat ? {
         type: "continuous", show: true, orient: "horizontal", right: 16, bottom: 0, padding: 0,
         itemWidth: 8, itemHeight: 96, text: [capLabel, counts.length ? "1" : "0"], textGap: 10, textStyle: { color: theme.muted,fontFamily:theme.axisFont,fontSize:12 },

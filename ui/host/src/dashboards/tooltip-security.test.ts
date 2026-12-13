@@ -39,8 +39,8 @@ describe("telemetry tooltip HTML security", () => {
     const marked = withAnnotations({ series: [{}] }, { id: "x", title: "x", viz: "timeseries" }, result, {
       deploys: [{ namespace: attack, service: attack, version: attack, at: new Date(1000).toISOString() }],
       anomalies: [{ namespace: attack, service: attack, kind: attack, title: attack, severity: attack, from: new Date(1000).toISOString(), to: new Date(2000).toISOString() }],
-    }, {}, theme) as { series: { markLine: { data: { tooltip: Tooltip }[] }; markArea: { data: { tooltip: Tooltip }[][] } }[] };
-    safe(marked.series[0].markLine.data[0].tooltip.formatter({}));
+    }, {}, theme) as { deployMarkers: { details: string }[]; series: { markArea: { data: { tooltip: Tooltip }[][] } }[] };
+    safe(marked.deployMarkers[0].details);
     safe(marked.series[0].markArea.data[0][0].tooltip.formatter({}));
   });
 });

@@ -109,10 +109,11 @@ describe("visualization regressions", () => {
   });
   it("uses threshold-derived gauge bands and result direction", async () => {
     const p: Panel = { ...panel, viz: "gauge", min: 0, max: 200, thresholds: [{ value: 50, status: "warn" }, { value: 100, status: "bad" }] };
-    const { rerender } = await render(<GaugeViz panel={p} result={result} dark={false} />);
-    expect(instance.setOption.mock.lastCall?.[0].graphic.filter((g: any) => g.type === "rect" && !g.id)).toHaveLength(3);
+    const { host, rerender } = await render(<GaugeViz panel={p} result={result} dark={false} />);
+    expect(host.querySelector("[data-gauge-value]")).toBeTruthy();
+    expect(instance.setOption.mock.lastCall?.[0].graphic.filter((g: any) => g.type === "rect" && !g.id)).toHaveLength(1);
     await rerender(<GaugeViz panel={p} result={{ ...result, better: "higher" }} dark={false} />);
-    expect(instance.setOption.mock.lastCall?.[0].graphic.filter((g: any) => g.type === "rect" && !g.id)).toHaveLength(2);
+    expect(instance.setOption.mock.lastCall?.[0].graphic.filter((g: any) => g.type === "rect" && !g.id)).toHaveLength(1);
   });
   it("reserves at least 48px for the gauge meter in a short card", async () => {
     const p: Panel = { ...panel, viz: "gauge" };
@@ -192,16 +193,16 @@ describe("visualization regressions", () => {
     const node = (next: PanelResult, history = annotations, values = vars) => <PanelCard panel={p} title="Time" result={next} annotations={history} vars={values} loading={false} height={200} group="d" editing={false} agentAvailable={false} onView={vi.fn()} onCopyLink={vi.fn()} onExplain={vi.fn()} />;
     const { host, rerender } = await render(node(r));
     const option = () => instance.setOption.mock.lastCall![0];
-    expect(option().series[0].markLine.data).toHaveLength(1); expect(option().series[0].markArea.data).toHaveLength(1);
+    expect((option().deployMarkers ?? [])).toHaveLength(1); expect(option().series[0].markArea.data).toHaveLength(1);
     expect([...host.querySelectorAll('[role="status"]')].map(element => element.textContent)).toEqual(["Deploy split unavailable.", "Annotation service scope is limited."]);
     await rerender(node({ ...r, elapsed_ms: 99 })); expect(instance.setOption).toHaveBeenCalledOnce();
     await rerender(node(r, annotations, { service: "checkout" })); expect(instance.setOption).toHaveBeenCalledOnce();
-    await rerender(node(r, { ...annotations, deploys: [] })); expect(option().series[0].markLine.data).toHaveLength(0);
-    await rerender(node({ ...r, annotation_scope: undefined })); expect(option().series[0].markLine.data).toHaveLength(2);
-    await rerender(node({ ...r, from_ms: 2000 })); expect(option().series[0].markLine.data).toHaveLength(0);
-    await rerender(node({ ...r, to_ms: 1000 })); expect(option().series[0].markLine.data).toHaveLength(0); expect(option().series[0].markArea.data).toHaveLength(0);
+    await rerender(node(r, { ...annotations, deploys: [] })); expect((option().deployMarkers ?? [])).toHaveLength(0);
+    await rerender(node({ ...r, annotation_scope: undefined })); expect((option().deployMarkers ?? [])).toHaveLength(2);
+    await rerender(node({ ...r, from_ms: 2000 })); expect((option().deployMarkers ?? [])).toHaveLength(0);
+    await rerender(node({ ...r, to_ms: 1000 })); expect((option().deployMarkers ?? [])).toHaveLength(0); expect(option().series[0].markArea.data).toHaveLength(0);
     await rerender(node({ ...r, annotation_error: "Scope unavailable" }));
-    expect(option().series[0].markLine).toBeUndefined();
+    expect(option().deployMarkers).toBeUndefined();
     expect([...host.querySelectorAll('[role="status"]')].map(element => element.textContent)).toContain("Scope unavailable");
   });
   it("forwards point and dimension selections from the chart datum", async () => {
