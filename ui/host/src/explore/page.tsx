@@ -1,6 +1,6 @@
 import { LiveDataMeta } from "../live-data-meta";
-import { PageHeader, Notice } from "@labstack/ui";
-import { Box, Button, Group, SegmentedControl, Stack, Tabs, Text, Tooltip } from "@mantine/core";
+import { DataState, PageHeader, Notice } from "@labstack/ui";
+import { Box, Button, Group, SegmentedControl, Stack, Tabs, Text, Tooltip, VisuallyHidden } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import type { DashboardSpec, Panel, Query, VarValue, Viz } from "../../../panels/types";
@@ -21,7 +21,6 @@ import { SaveDialog, defaultTitle } from "./save-dialog";
 import { exploreTime, parseExploreSearch, toExploreParams, type ExploreSearch } from "./search";
 
 const explorePanelID = "explore";
-const resultHeight = 420;
 
 const vizLabel: Record<Viz, string> = {
   stat: "Stat", gauge: "Gauge", timeseries: "Time series", bar: "Bar", table: "Table", text: "Text", heatmap: "Heatmap", histogram: "Histogram",
@@ -70,6 +69,8 @@ export type DashboardContext = {
   onDirtyChange?(dirty: boolean): void;
   /** Closes the editor without saving; the host asks before discarding a draft. */
   cancel?(): void;
+  /** Show the save and cancel controls after the editor and its results. */
+  footer?: boolean;
   /** Seeds the Builder when the panel's query cannot be edited as text. */
   initial?: { query: Query; formatted: Formatted };
 };
@@ -308,8 +309,47 @@ export function ExplorePage({ search, onSearch, onSaved, context }: {
   // Points open what makes makeDrill return a target; otherwise the chart offers no drill.
   const drills = run !== undefined && (run.panel.drill !== undefined || run.panel.viz === "service_map" || (run.result.frame?.columns.some(c => c.name === "trace_id") ?? false));
 
-  return <Stack gap="md" px={{base:"md",sm:"xl"}} pt="lg" pb="xl" maw={1600} mx="auto" data-explore>
-    {!context && <PageHeader title="Explore" description="Ask a question of your telemetry." meta={<LiveDataMeta time={time} updatedAt={run ? runAt : null} />} />}
+  const resultMessage = running ? "Running the query…" : !run ? undefined
+    : run.kind !== kind ? `Result of the last ${run.kind === "sql" ? "SQL" : "PitotQL"} run`
+    : run.source !== source ? "Result of the last run · query has changed"
+    : run.window !== windowKey ? "Result of the last run · time range has changed"
+    : run.canonical && run.canonical !== run.source.trim() ? <>Ran as <code>{run.canonical}</code></> : undefined;
+
+  const saveActions = <Group gap="xs">
+      {context?.cancel && <Button variant="default" disabled={savingPanel} onClick={context.cancel}>Cancel</Button>}
+      {/* aria-disabled keeps the button focusable, so its reason is reachable by keyboard and read with it. */}
+      <Tooltip label={saveReason} disabled={canSave} events={{ hover: true, focus: true, touch: true }}>
+        {context
+          ? <Button data-disabled={!canSave || undefined} aria-disabled={!canSave} aria-describedby={canSave ? undefined : saveHelp} loading={savingPanel} onClick={() => {
+            const panel = ran ? run?.panel : base;
+            if (!panel || !canSave) return;
+            setSavingPanel(true); setSavingError(undefined);
+            context.save.run(panel).catch((failure: unknown) => setSavingError(failure instanceof Error ? failure.message : "Save failed")).finally(() => setSavingPanel(false));
+          }}>{context.save.label}</Button>
+          : <Button variant="default" data-disabled={!canSave || undefined} aria-disabled={!canSave} aria-describedby={canSave ? undefined : saveHelp} onClick={() => run && canSave && setSaving(run.panel)}>Save to dashboard</Button>}
+      </Tooltip>
+      {!canSave && <span id={saveHelp} hidden>{saveReason}</span>}
+      </Group>;
+
+  const hasRunHint = Boolean(text.trim() && !problems.length);
+  const runActions = <Group justify="space-between" align="flex-start">
+      <Group gap="xs" align="flex-start">
+        <Button ref={runButton} loading={running} disabled={search.tab === "builder" ? !built || formatProblems.length > 0 || builderInvalid : !source.trim()}
+          onClick={() => void (search.tab === "builder" ? runBuilder(search.viz) : execute(kind, source, search.viz, readOnlyText ? built : undefined))}>Run</Button>
+        {kind === "query" && compatible.length > 0 && <SegmentedControl className="explore-viz-picker" size="xs" aria-label="Visualization" value={run?.panel.viz ?? search.viz ?? ""}
+          onChange={value => void (search.tab === "builder" ? runBuilder(value as Viz) : execute("query", text, value as Viz, readOnlyText ? built : undefined))}
+          data={compatible.map(c => ({ value: c.viz, disabled: !satisfied(c), label: !satisfied(c)
+            ? <Tooltip label={`Needs ${c.requires.map(r => requirementLabel[r]).join(" and ")}; set them after saving`}><span>{vizLabel[c.viz]}</span></Tooltip>
+            : vizLabel[c.viz] }))} />}
+        {kind === "query" && !stale && !readOnlyText && parsed?.viz.edits.map(edit => <Tooltip key={edit.viz} label={<>Rewrites the query as <code>{edit.text}</code></>} multiline maw={420}>
+          <Button size="compact-sm" variant="subtle" onClick={() => { setText(edit.text); void execute("query", edit.text, edit.viz); }}>{vizLabel[edit.viz]}…</Button>
+        </Tooltip>)}
+      </Group>
+      {!context?.footer && saveActions}
+    </Group>;
+
+  return <Stack gap="md" px={context?.footer ? 0 : {base:"md",sm:"xl"}} pt={context?.footer ? 0 : "lg"} pb={context?.footer ? 0 : "xl"} w="100%" maw={1600} mx="auto" data-explore>
+    {!context && <PageHeader title="Explore" description="Ask a question of your telemetry."  />}
     <RangeMenu inHeader={!context} time={time} onRange={range => pickWindow({ ...search, range, from: undefined, to: undefined })} onAbsolute={(from, to) => pickWindow({ ...search, from, to })} />
     <Tabs value={search.tab} onChange={value => void openTab(value === "sql" || value === "builder" ? value : "query")} keepMounted={false}>
       <Tabs.List>
@@ -319,14 +359,15 @@ export function ExplorePage({ search, onSearch, onSaved, context }: {
       </Tabs.List>
       <Tabs.Panel value="query" pt="sm">
         <Stack gap="xs">
-          <Text id={help} size="xs" c="dimmed">Press Enter to run. For example <code>spans | p95(duration) by service every 5m</code>.</Text>
           {readOnlyText && <Text size="xs" c="dimmed" data-pitotql-readonly>This query is edited in the Builder: {formatted?.reason ?? "it is too large for the text editor"}.</Text>}
-          <div>
-            <PitotqlEditor value={text} readOnly={readOnlyText} placeholder="spans | count() by service" onChange={(value, kept) => { cancelFormat(); setText(value); setProblems(kept?.problems ?? []); setNotices(kept?.notices ?? []); setFormatted(undefined); }} onRun={() => { if (!text.trim()) setEmptyRun(count => count + 1); void execute("query", text, search.viz, readOnlyText ? built : undefined); }} problems={problems} notices={notices} describedBy={help}
-              complete={(value, cursor, signal) => completePitotql({ text: value, cursor, ...(time.from && time.to ? { from: time.from, to: time.to } : { window: time.range }) }, signal)} />
-            {/* The live region stays mounted so additions to it are announced; each Enter adds a new node. It sits with the editor so it takes no gap while empty. */}
-            <Text size="xs" c="dimmed" mt={emptyShown ? 4 : 0} aria-live="polite" data-pitotql-empty>{emptyShown && <span key={emptyRun}>Type a query to run, for example <code>spans | count() by service</code>.</span>}</Text>
-          </div>
+          <PitotqlEditor value={text} readOnly={readOnlyText} placeholder="spans | count() by service" onChange={(value, kept) => { cancelFormat(); setText(value); setProblems(kept?.problems ?? []); setNotices(kept?.notices ?? []); setFormatted(undefined); }} onRun={() => { if (!text.trim()) setEmptyRun(count => count + 1); void execute("query", text, search.viz, readOnlyText ? built : undefined); }} problems={problems} notices={notices} describedBy={hasRunHint ? help : undefined}
+            complete={(value, cursor, signal) => completePitotql({ text: value, cursor, ...(time.from && time.to ? { from: time.from, to: time.to } : { window: time.range }) }, signal)}
+            afterInput={<>
+              <Text id={help} size="xs" c="dimmed" mt={4} style={{ visibility: hasRunHint ? "visible" : "hidden" }}>Press Enter to run.</Text>
+              <Box mt="md">{runActions}</Box>
+              {/* The live region stays mounted so repeated Enter presses are announced. */}
+              <Text size="xs" c="dimmed" mt={emptyShown ? 4 : 0} aria-live="polite" data-pitotql-empty>{emptyShown && <span key={emptyRun}>Type a query to run, for example <code>spans | count() by service</code>.</span>}</Text>
+            </>} />
         </Stack>
       </Tabs.Panel>
       <Tabs.Panel value="builder" pt="sm">
@@ -348,51 +389,26 @@ export function ExplorePage({ search, onSearch, onSaved, context }: {
       </Tabs.Panel>
       <Tabs.Panel value="sql" pt="sm">
         {!sql.trim() && <Text size="xs" c="dimmed" mb="xs" data-sql-hint>{text.trim() ? "SQL runs on its own; the PitotQL query is not converted. " : ""}Write one SELECT over spans, logs or metrics that filters time with <code>$__window(time_column)</code>, for example <code>SELECT service, count(*) AS spans FROM spans WHERE $__window(start_time) GROUP BY service</code>.</Text>}
-        <SqlEditor value={sql} onChange={value => { setSql(value); setProblems([]); }} onRun={() => void execute("sql", sql)} onEscape={() => runButton.current?.focus()} schema={schema.data} problems={search.tab === "sql" ? problems : []} label={context ? "Panel SQL" : "Explore SQL"} />
+        <SqlEditor placeholder="SELECT service, count(*) FROM spans WHERE $__window(start_time) GROUP BY service" value={sql} onChange={value => { setSql(value); setProblems([]); }} onRun={() => void execute("sql", sql)} onEscape={() => runButton.current?.focus()} schema={schema.data} problems={search.tab === "sql" ? problems : []} label={context ? "Panel SQL" : "Explore SQL"} />
         {search.tab === "sql" && problems.length > 0 && <Notice tone="danger" title="The SQL has problems"><ul>{problems.map((problem, index) => <li className="sql-problem" key={index}>{problem.message}{problem.hint ? ` (${problem.hint})` : ""}</li>)}</ul></Notice>}
       </Tabs.Panel>
     </Tabs>
-    <Group justify="space-between">
-      <Group gap="xs">
-        <Button ref={runButton} loading={running} disabled={search.tab === "builder" ? !built || formatProblems.length > 0 || builderInvalid : !source.trim()}
-          onClick={() => void (search.tab === "builder" ? runBuilder(search.viz) : execute(kind, source, search.viz, readOnlyText ? built : undefined))}>Run</Button>
-        {kind === "query" && compatible.length > 0 && <SegmentedControl size="xs" aria-label="Visualization" value={run?.panel.viz ?? search.viz ?? ""}
-          onChange={value => void (search.tab === "builder" ? runBuilder(value as Viz) : execute("query", text, value as Viz, readOnlyText ? built : undefined))}
-          data={compatible.map(c => ({ value: c.viz, disabled: !satisfied(c), label: !satisfied(c)
-            ? <Tooltip label={`Needs ${c.requires.map(r => requirementLabel[r]).join(" and ")}; set them after saving`}><span>{vizLabel[c.viz]}</span></Tooltip>
-            : vizLabel[c.viz] }))} />}
-        {kind === "query" && !stale && !readOnlyText && parsed?.viz.edits.map(edit => <Tooltip key={edit.viz} label={<>Rewrites the query as <code>{edit.text}</code></>} multiline maw={420}>
-          <Button size="compact-sm" variant="subtle" onClick={() => { setText(edit.text); void execute("query", edit.text, edit.viz); }}>{vizLabel[edit.viz]}…</Button>
-        </Tooltip>)}
-      </Group>
-      <Group gap="xs">
-      {context?.cancel && <Button variant="default" disabled={savingPanel} onClick={context.cancel}>Cancel</Button>}
-      {/* aria-disabled keeps the button focusable, so its reason is reachable by keyboard and read with it. */}
-      <Tooltip label={saveReason} disabled={canSave} events={{ hover: true, focus: true, touch: true }}>
-        {context
-          ? <Button data-disabled={!canSave || undefined} aria-disabled={!canSave} aria-describedby={canSave ? undefined : saveHelp} loading={savingPanel} onClick={() => {
-            const panel = ran ? run?.panel : base;
-            if (!panel || !canSave) return;
-            setSavingPanel(true); setSavingError(undefined);
-            context.save.run(panel).catch((failure: unknown) => setSavingError(failure instanceof Error ? failure.message : "Save failed")).finally(() => setSavingPanel(false));
-          }}>{context.save.label}</Button>
-          : <Button variant="default" data-disabled={!canSave || undefined} aria-disabled={!canSave} aria-describedby={canSave ? undefined : saveHelp} onClick={() => run && canSave && setSaving(run.panel)}>Save to dashboard</Button>}
-      </Tooltip>
-      {!canSave && <span id={saveHelp} hidden>{saveReason}</span>}
-      </Group>
-    </Group>
+    {search.tab !== "query" && runActions}
     {error && <Notice tone="danger" title="The query could not run">{error}</Notice>}
     {savingError && <Notice tone="danger" title="Not saved">{savingError}</Notice>}
     <Box ref={resultBox}>
       {run ? <Stack gap="xs">
-        <Text size="sm" role="status">{running ? "Running the query…" : run.kind !== kind ? `Result of the last ${run.kind === "sql" ? "SQL" : "PitotQL"} run` : run.source !== source ? "Result of the last run · query has changed" : run.window !== windowKey ? "Result of the last run · time range has changed" : run.canonical ? <>Ran as <code>{run.canonical}</code></> : "Result"}</Text>
-        <Box h={resultHeight}>
-          <PanelCard panel={run.panel} title={run.panel.title} result={run.result} loading={running} height={resultHeight} group="explore" editing={false} agentAvailable={false}
+        {runAt && !context && <LiveDataMeta freshnessOnly updatedAt={runAt} />}
+        {resultMessage ? <Text size="sm" role="status">{resultMessage}</Text> : <VisuallyHidden role="status">Result</VisuallyHidden>}
+        <PanelCard resultMode panel={run.panel} title="Query results" resultHeading="Query results" result={run.result} loading={running} group="explore" editing={false} agentAvailable={false}
             range={time.range} onRetry={() => void execute(run.kind, run.source, run.panel.viz, readOnlyText ? built : undefined)} traceLinks="button"
             onPoint={drills ? selection => { const selected = drillSelection(run.panel, run.result, selection, vars); if (selected) onSearch({ ...search, drill: JSON.stringify(selected.target) }); } : undefined} />
-        </Box>
-      </Stack> : running ? <Text c="dimmed" size="sm" role="status" data-explore-running>Running the query…</Text> : <Text c="dimmed" size="sm" data-explore-empty>{search.tab === "builder" ? "Build a query above and press Run." : search.tab === "sql" ? "Write a query above and press Run." : "Type a query above and press Enter."}</Text>}
+      </Stack> : running ? <Text c="dimmed" size="sm" role="status" data-explore-running>Running the query…</Text> : search.tab === "query" && !text.trim() && !emptyShown && <Box data-explore-empty>{context
+        ? <Text c="dimmed" size="sm">Type a query above and press Enter.</Text>
+        : <DataState state="empty" empty={{ title: "No query run", description: "Type a query above and press Enter." }} />}
+      </Box>}
     </Box>
+    {context?.footer && <Group justify="flex-end" pt="md" style={{ borderTop: "1px solid var(--labstack-border-soft)" }}>{saveActions}</Group>}
     {run && <DrillDrawer client={exploreDrillClient} spec={{ version: 1, name: context?.spec.name ?? "Explore", time, variables, panels: [run.panel] }} time={time} vars={vars} target={parseDrill(search.drill)}
       onChange={target => onSearch({ ...search, drill: target ? JSON.stringify(target) : undefined })} />}
     {saving && onSaved && <SaveDialog panel={saving} time={time} onClose={() => setSaving(undefined)} onSaved={onSaved} />}

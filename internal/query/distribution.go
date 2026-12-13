@@ -7,6 +7,7 @@ import (
 )
 
 const analysisCellLimit = 20000
+const traceDurationField = "trace_duration_ms"
 
 func distributionRows(p *Panel, columns int) int {
 	n := analysisCellLimit / max(columns, 1)
@@ -20,10 +21,8 @@ func distributionRows(p *Panel, columns int) int {
 }
 func compileDistribution(p *Panel, filters []Filter, scope Scope) (Compiled, error) {
 	sig, _ := lookupSignal(p.Query.From)
-	where, args, err := buildWhere(sig, filters, scope)
-	if err != nil {
-		return Compiled{}, err
-	}
+	var args []any
+	var err error
 	columns := []Column{}
 	prefix := []string{}
 	groups := []string{}
@@ -45,11 +44,29 @@ func compileDistribution(p *Panel, filters []Filter, scope Scope) (Compiled, err
 	}
 	unit := "ms"
 	raw := ""
+	dependencies := ""
 	if sig.name == "spans" {
+		source, start := "spans", quoteIdent(sig.time)
+		var where string
+		if p.Query.Histogram.Field == traceDurationField {
+			var candidates string
+			candidates, args, err = traceCandidates(p, sig, filters, scope, 0)
+			if err != nil {
+				return Compiled{}, err
+			}
+			dependencies = fmt.Sprintf("candidates AS (%s), roots AS (%s), ", candidates, traceRootsSQL())
+			args = append(args, scope.Start.UTC(), scope.End.UTC())
+			source, start, where = "roots", "start_time", "n=1"
+		} else {
+			where, args, err = buildWhere(sig, filters, scope)
+			if err != nil {
+				return Compiled{}, err
+			}
+		}
 		raw = fmt.Sprintf(`SELECT %s AS t,%s,
 CASE WHEN duration_ms<1 THEN 0 ELSE pow(2,least(32,floor(log2(duration_ms)))) END AS lo,
 CASE WHEN duration_ms<pow(2,32) THEN CASE WHEN duration_ms<1 THEN 1 ELSE pow(2,floor(log2(duration_ms))+1) END END AS hi,
-1::DOUBLE AS n FROM spans WHERE %s AND NOT isnan(duration_ms)`, quoteIdent(sig.time), dimSelect, where)
+1::DOUBLE AS n FROM %s WHERE %s AND NOT isnan(duration_ms)`, start, dimSelect, source, where)
 	} else {
 		unit = p.Unit
 		raw, args, err = metricHistogramRaw(dimSelect, filters, scope)
@@ -61,7 +78,7 @@ CASE WHEN duration_ms<pow(2,32) THEN CASE WHEN duration_ms<1 THEN 1 ELSE pow(2,f
 	prefix = append(prefix, "lo AS bucket_lower", "hi AS bucket_upper", "sum(n)::DOUBLE AS count")
 	groups = append(groups, "lo", "hi")
 	source := "raw"
-	cte := "WITH raw AS (" + raw + ")"
+	cte := "WITH " + dependencies + "raw AS (" + raw + ")"
 	if len(p.Query.By) > 0 {
 		cte += fmt.Sprintf(",contributing AS (SELECT dim,sum(n) AS weight FROM raw GROUP BY dim HAVING sum(n)>0),top AS (SELECT dim FROM contributing ORDER BY weight DESC,dim LIMIT %d),folded AS (SELECT * REPLACE (CASE WHEN dim IN (SELECT dim FROM top) THEN dim ELSE (SELECT 'Other (' || count(*)::VARCHAR || ')' FROM contributing WHERE dim NOT IN (SELECT dim FROM top)) END AS dim) FROM raw WHERE dim IN (SELECT dim FROM contributing))", p.Top())
 		source = "folded"

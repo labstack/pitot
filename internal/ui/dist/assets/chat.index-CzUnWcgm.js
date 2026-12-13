@@ -1,0 +1,1 @@
+import{t as e}from"./chat-CVWSM64J.js";var t=e;export{t as component};

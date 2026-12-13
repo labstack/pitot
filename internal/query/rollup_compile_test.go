@@ -288,6 +288,39 @@ func TestLogRollupFramesMatchRaw(t *testing.T) {
 	}
 }
 
+func TestConditionalLogCountsShareHalfMinuteBuckets(t *testing.T) {
+	d, repo := newTestEngine(t)
+	start, end := fixtureStart, fixtureStart.Add(time.Hour)
+	logAt := func(offset time.Duration, service, severity string) telemetry.Log {
+		return telemetry.Log{ServiceName: service, Severity: severity, TimeUnixNanos: start.Add(offset).UnixNano()}
+	}
+	commit(t, repo, nil, []telemetry.Log{
+		logAt(5*time.Second, "checkout", ""),
+		logAt(35*time.Second, "checkout", "CUSTOM"),
+		logAt(40*time.Second, "checkout", "INFO"),
+		logAt(45*time.Second, "cart", ""),
+	})
+	panel := func(id, measure string) Panel {
+		return Panel{ID: id, Title: id, Viz: "timeseries", Query: &Spec{From: "logs", Bucket: "auto", Where: []string{"service = 'checkout'"}, Measures: []string{measure}}}
+	}
+	dashboard := Dashboard{Name: "Log volume", Time: Time{From: &start, To: &end}, Panels: []Panel{
+		panel("volume", "count_if(severity = 'INFO') as info"),
+		panel("unspecified", "count_if(severity IS NULL OR severity NOT IN ('TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL')) as unspecified"),
+	}}
+	executor := NewExecutor(d, 30)
+	defer executor.Close()
+	results, err := executor.Run(t.Context(), RunRequest{Dashboard: dashboard})
+	if err != nil || len(results) != 2 {
+		t.Fatalf("results=%+v, err=%v", results, err)
+	}
+	for i, want := range [][]any{{float64(0), float64(1)}, {float64(1), float64(1)}} {
+		r := results[i]
+		if r.Status != StatusOK || r.Interval != "30s" || r.Frame == nil || !reflect.DeepEqual(r.Frame.Values[1], want) {
+			t.Fatalf("%s: result=%+v frame=%+v, want 30s counts %v", r.ID, r, r.Frame, want)
+		}
+	}
+}
+
 func TestEndpointRollupFramesMatchRaw(t *testing.T) {
 	d, repo := newTestEngine(t)
 	spans := shopSpans()

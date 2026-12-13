@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"flag"
@@ -120,7 +121,7 @@ func namespacePairTraces(base time.Time) ([]byte, error) {
 			for i := range 20 {
 				at := base.Add(-time.Duration(minute) * time.Minute).Add(time.Duration(i) * time.Second)
 				sequence++
-				traceID, rootID := identifier(sequence, 16), identifier(1, 8)
+				traceID, rootID := seedTraceID(0, sequence), identifier(1, 8)
 				status := trace.Status_STATUS_CODE_OK
 				if ns == "monk" && i < (minute/5)%5 {
 					status = trace.Status_STATUS_CODE_ERROR
@@ -157,6 +158,15 @@ func identifier(n uint64, size int) []byte {
 	return b
 }
 
+// Give synthetic traces realistic prefixes while preserving reproducible workloads.
+func seedTraceID(seed int64, sequence uint64) []byte {
+	var input [16]byte
+	binary.BigEndian.PutUint64(input[:8], uint64(seed))
+	binary.BigEndian.PutUint64(input[8:], sequence)
+	id := sha256.Sum256(input[:])
+	return id[:16]
+}
+
 func payloads(seed int64, base time.Time) (map[string][]byte, error) {
 	rng := rand.New(rand.NewSource(seed))
 	traces := &collectortrace.ExportTraceServiceRequest{}
@@ -165,7 +175,7 @@ func payloads(seed int64, base time.Time) (map[string][]byte, error) {
 	// One complete distributed trace each minute. Versions split exactly one hour ago.
 	for minute := range 1440 {
 		at := base.Add(-24*time.Hour + time.Duration(minute)*time.Minute)
-		traceID := identifier(uint64(minute+1), 16)
+		traceID := seedTraceID(seed, uint64(minute+1))
 		for i, service := range services {
 			version := "1.0.0"
 			if service == "checkout" && !at.Before(base.Add(-time.Hour)) {

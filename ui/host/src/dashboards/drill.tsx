@@ -16,13 +16,36 @@ import type {
 import type { DrillClient } from "./drill-client";
 import type { DrillTarget } from "./drill-state";
 import { LogsViz } from "./viz/logs";
-import { duration } from "../../../format";
+import { ArrowLeft } from "@phosphor-icons/react";
+import { useMemo } from "react";
+import type { Column, PanelResult } from "../../../panels/types";
+import type { Exemplar } from "./api";
+import { TracesViz } from "./viz/traces";
+
+const exemplarColumns: Column[] = [
+  { name: "start", type: "time", role: "time" },
+  { name: "service", type: "string", role: "dimension" },
+  { name: "operation", type: "string", role: "dimension" },
+  { name: "duration_ms", type: "number", role: "measure", unit: "ms" },
+  { name: "status", type: "string", role: "dimension" },
+  { name: "trace_id", type: "string", role: "dimension" },
+  { name: "namespace", type: "string", role: "dimension" },
+];
+const exemplarControls = { hiddenColumns: ["trace_id", "namespace"], openTraceInOperation: true };
+
+function exemplarResult(traces: Exemplar[]): PanelResult {
+  return { id: "examples", status: "ok", elapsed_ms: 0, frame: {
+    columns: exemplarColumns, rows: traces.length,
+    values: exemplarColumns.map(({ name }) => traces.map(trace => name === "start" ? Date.parse(trace.start) : trace[name as keyof Exemplar])),
+  } };
+}
 export type DrillProps = {
   client: DrillClient;
   spec: DashboardSpec;
   time: DashboardTime;
   vars: Record<string, VarValue>;
   target?: DrillTarget;
+  directTrace?: boolean;
   onChange(target?: DrillTarget): void;
 };
 export function DrillDrawer({
@@ -31,6 +54,7 @@ export function DrillDrawer({
   time,
   vars,
   target,
+  directTrace,
   onChange,
 }: DrillProps) {
   const dark = useComputedColorScheme("light") === "dark";
@@ -66,6 +90,8 @@ export function DrillDrawer({
     enabled: Boolean(target?.trace_id),
     retry: false,
   });
+  const examples = useMemo(() => exemplars.data?.traces.length ? exemplarResult(exemplars.data.traces) : undefined, [exemplars.data]);
+  const traceList = target?.kind === "traces";
   return (
     <Drawer
       opened={Boolean(target)}
@@ -73,13 +99,15 @@ export function DrillDrawer({
       closeButtonProps={{ "aria-label": target?.trace_id ? "Close trace" : "Close selection" }}
       title={
         !panel ? "Panel selection unavailable"
-          : target?.trace_id ? "Trace"
-          : `${target?.kind === "logs" ? "Logs" : "Traces"} in ${panel.title}`
+          : target?.trace_id ? <Text size="sm" c="dimmed">Trace</Text>
+          : traceList ? "Example traces"
+          : `Logs in ${panel.title}`
       }
       position="right"
-      size="xl"
+      size={target?.trace_id ? "100%" : "xl"}
     >
-      {target?.trace_id && <Button variant="subtle" mb="sm" onClick={() => {
+      {traceList && !target?.trace_id && panel && <Text c="dimmed" size="sm" mb="sm">{panel.title}</Text>}
+      {target?.trace_id && !directTrace && <Button variant="subtle" leftSection={<ArrowLeft />} px={0} mb="sm" onClick={() => {
         const { trace_id: _traceId, namespace: _namespace, ...next } = target;
         onChange(next);
       }}>Back to traces</Button>}
@@ -110,27 +138,14 @@ export function DrillDrawer({
       {directLogs && exemplars.data?.logs?.rows === 0 && (
         <DataState state="empty" empty={{title: "No logs match this selection.", description: "Widen the time range to find matching logs.", action: <Button onClick={() => onChange(undefined)}>Change selection</Button>}} />
       )}
-      {!directLogs && !target?.trace_id && exemplars.data && (
+      {!directLogs && !target?.trace_id && exemplars.data && panel && (
         <Stack gap="xs">
           {exemplars.data.traces.length === 0 && (
             <DataState state="empty" empty={{title: "No exemplar traces match this selection.", description: "Widen the time range to find matching requests.", action: <Button onClick={() => onChange(undefined)}>Change selection</Button>}} />
           )}
-          {exemplars.data.traces.map((t) => (
-            <Button
-              key={`${t.namespace}/${t.trace_id}`}
-              variant="default"
-              justify="space-between"
-              onClick={() =>
-                onChange({
-                  ...target!,
-                  trace_id: t.trace_id,
-                  namespace: t.namespace,
-                })
-              }
-            >
-              {t.service} · {t.operation} · {duration(t.duration_ms)}
-            </Button>
-          ))}
+          {examples && <TracesViz panel={{ id: panel.id, title: "Example traces", viz: "traces" }}
+            result={examples} dark={dark} height={500} controls={exemplarControls}
+            onPoint={selection => onChange({ ...target!, trace_id: selection.trace_id, namespace: selection.namespace })} />}
           {exemplars.data.truncated && (
             <Text size="xs" c="dimmed">
               Showing at most 20 exemplar traces.

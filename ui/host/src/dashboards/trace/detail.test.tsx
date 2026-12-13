@@ -15,7 +15,7 @@ it("uses the dashboard logs table for correlated logs with compact times and com
   const log = { ...traceFixture.data.logs[0], severity: "ERROR", service: "frontend-proxy" };
   try {
     await act(async () => root.render(<MantineProvider><TraceDetailView result={{ ...traceFixture, data: { ...traceFixture.data, logs: [log] } }} dark={false} /></MantineProvider>));
-    const table = node.querySelector(".dashboard-table")!;
+    const table = node.querySelector('[data-viz="logs"] .dashboard-table')!;
     expect(table).not.toBeNull();
     expect(table.querySelector('td[data-field="time"]')?.textContent).toBe(formatTimestamp(Date.parse(log.time)));
     expect(table.querySelector('td[data-field="severity"]')?.textContent).toContain("Error");
@@ -43,7 +43,7 @@ it.each([false, true].flatMap(dark => [false, true].map(external => ({dark, exte
     expect(node.textContent).toContain("correlated failure"); expect(node.textContent).toContain("1 of 3 spans");
     expect(node.querySelector('[aria-label^="cart on checkout took"]')).not.toBeNull();
     await act(async () => [...node.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Flame graph")!.click());
-    expect(node.textContent).toContain("lanes preserve span hierarchy without overlap");
+    expect(within(node).queryByRole("switch", { name: "Critical path" })).toBeNull();
     const span = traceFixture.data.spans[0];
     const frame = within(node).getByRole("button", {name: `${span.operation} · ${duration(span.duration_ms)} · ${span.service}`});
     expect(frame.getAttribute("aria-label")!.startsWith(frame.textContent!)).toBe(true);
@@ -165,13 +165,20 @@ it("puts the truncation notice beside the chart and says the timeline covers the
 
 it("drops flame ticks whose labels would touch on a narrow axis", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  let resize: ResizeObserverCallback = () => {};
-  vi.stubGlobal("ResizeObserver", class { constructor(callback: ResizeObserverCallback) { resize = callback; } observe() {} unobserve() {} disconnect() {} });
+  const observers = new Map<Element, ResizeObserverCallback>();
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private readonly callback: ResizeObserverCallback) {}
+    observe(element: Element) { observers.set(element, this.callback); }
+    unobserve(element: Element) { observers.delete(element); }
+    disconnect() { for (const [element, callback] of observers) if (callback === this.callback) observers.delete(element); }
+  });
   const node = document.createElement("div"); document.body.append(node); const root = createRoot(node);
   const [span] = traceFixture.data.spans;
   const data = { ...traceFixture.data, spans: [{ ...span, duration_ms: 35 * 3_600_000 + 57 * 60_000 }] };
   const ticks = () => [...node.querySelectorAll<HTMLElement>("[data-flame-graph] > div:first-child > *")].map(tick => tick.textContent);
-  const width = (px: number) => act(async () => resize([{ contentRect: { width: px } } as ResizeObserverEntry], {} as ResizeObserver));
+  const width = (px: number) => act(async () => {
+    for (const [target, resize] of observers) resize([{ target, contentRect: { width: px } } as ResizeObserverEntry], {} as ResizeObserver);
+  });
   try {
     await act(async () => root.render(<MantineProvider><QueryClientProvider client={new QueryClient()}><TraceDetailView result={{ ...traceFixture, data }} dark={false} /></QueryClientProvider></MantineProvider>));
     await act(async () => [...node.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Flame graph")!.click());
@@ -183,7 +190,7 @@ it("drops flame ticks whose labels would touch on a narrow axis", async () => {
     expect(ticks().at(-1)).toBe(duration(data.spans[0].duration_ms));
     await width(120);
     expect(ticks()).toHaveLength(2);
-    expect(node.querySelectorAll("[data-flame-graph] > div:last-child > div[style*='border-left']")).toHaveLength(2);
+    expect(node.querySelectorAll("[data-flame-graph] > div:last-child div[style*='border-left']")).toHaveLength(2);
   } finally { await act(async () => root.unmount()); node.remove(); vi.unstubAllGlobals(); }
 });
 

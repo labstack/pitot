@@ -173,6 +173,10 @@ func queryShapeAggregate(p *Panel, spec vizSpec, path string, problems *Problems
 	if p.Viz == "heatmap" || p.Viz == "histogram" {
 		if q.Histogram == nil {
 			problems.addHint(path+".histogram", "distribution panels require a histogram", "spans: duration_ms/log2; metrics: value/explicit")
+		} else if q.From == "spans" && q.Histogram.Field == traceDurationField && q.Histogram.Buckets == "log2" {
+			if p.Viz != "histogram" || len(q.By) > 0 {
+				problems.add(path+".histogram", "trace duration counts require an ungrouped histogram")
+			}
 		} else if (q.From != "spans" || q.Histogram.Field != "duration_ms" || q.Histogram.Buckets != "log2") &&
 			(q.From != "metrics" || q.Histogram.Field != "value" || q.Histogram.Buckets != "explicit") {
 			problems.add(path+".histogram", "use spans duration_ms/log2 or metrics value/explicit")

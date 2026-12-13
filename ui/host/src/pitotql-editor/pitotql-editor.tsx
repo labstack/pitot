@@ -1,5 +1,5 @@
 import { Button, Group, Stack, Text } from "@mantine/core";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView, drawSelection, keymap, placeholder, tooltips } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
@@ -43,9 +43,18 @@ export type PitotqlEditorProps = {
   notices?: readonly Notice[];
   complete?: (text: string, cursor: number, signal: AbortSignal) => Promise<Completion>;
   readOnly?: boolean; label?: string; describedBy?: string; placeholder?: string;
+  /** Controls that sit between the input and its diagnostics. */
+  afterInput?: ReactNode;
 };
 
 const describe = (item: Problem | Notice) => item.message + ("hint" in item && item.hint ? ` (${item.hint})` : "");
+const problemCopy = (problem: Problem) => {
+  const [message, suggestion] = problem.message.split(/; (?=did you mean )/i);
+  const copy = suggestion && !problem.fix_its?.length ? `${message}. ${suggestion[0].toUpperCase()}${suggestion.slice(1)}` : message;
+  const text = copy.charAt(0).toUpperCase() + copy.slice(1);
+  const hint = problem.hint && !problem.fix_its?.length ? ` ${problem.hint.charAt(0).toUpperCase()}${problem.hint.slice(1)}` : "";
+  return `${text}${/[.!?]$/.test(text) ? "" : "."}${hint}`;
+};
 
 /**
  * What a fix-it leaves standing: items it touches and whole-query problems go,
@@ -179,9 +188,10 @@ export function PitotqlEditor(props: PitotqlEditorProps) {
     <Button key={index} size="compact-xs" variant="default" fw={400} aria-describedby={message} onClick={() => applyFix(view.current!, fix, problems, notices)} data-fix-it><span>Replace with <code>{fix.label || fix.text}</code></span></Button>);
   return <div data-pitotql-editor>
     <div ref={host} />
+    {props.afterInput}
     {schemaNote && listOpen && <Text size="xs" c="dimmed" mt={4} data-completion-note>Suggestions: {schemaNote}</Text>}
     {problems.length > 0 && <Stack gap={4} mt="xs" data-pitotql-problems>{problems.map((problem, index) =>
-      <Group key={index} gap={6} wrap="wrap"><Text id={`${ids}p${index}`} role="alert" size="sm" c="bad">{describe(problem)}</Text>{fixes(problem, `${ids}p${index}`)}</Group>)}</Stack>}
+      <Group key={index} gap={6} wrap="wrap"><Text id={`${ids}p${index}`} role="alert" size="sm" c="bad">{problemCopy(problem)}</Text>{fixes(problem, `${ids}p${index}`)}</Group>)}</Stack>}
     {notices.length > 0 && <Stack gap={4} mt="xs" data-pitotql-notices>{notices.map((notice, index) =>
       <Group key={index} gap={6} wrap="wrap"><Text id={`${ids}n${index}`} size="xs" c="dimmed">{notice.message}</Text>{fixes(notice, `${ids}n${index}`)}</Group>)}</Stack>}
   </div>;

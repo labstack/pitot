@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { within } from "@testing-library/dom";
 import { makeDrill, parseDrill } from "./drill-state";
 import { router } from "../router";
 import { parseSearch, toSearchParams } from "./search";
@@ -147,20 +148,14 @@ it("aborts an obsolete selection and keeps the next selection visible", async ()
       </QueryClientProvider>
     </MantineProvider>
   );
-  await act(async () => {
-    root.render(render(target));
-    await tick();
-  });
-  expect(signal).toBeDefined();
-  expect(signal?.aborted).toBe(false);
-  await act(async () => {
-    root.render(render());
-    await tick();
-  });
-  expect(signal?.aborted).toBe(true);
-  wire.exemplars.mockResolvedValueOnce({
-    traces: [
-      {
+  try {
+    await act(async () => root.render(render(target)));
+    expect(signal).toBeDefined();
+    expect(signal?.aborted).toBe(false);
+    await act(async () => root.render(render()));
+    expect(signal?.aborted).toBe(true);
+    wire.exemplars.mockResolvedValueOnce({
+      traces: [{
         trace_id: "next-trace",
         namespace: "shop",
         service: "next-service",
@@ -168,24 +163,25 @@ it("aborts an obsolete selection and keeps the next selection visible", async ()
         duration_ms: 1,
         status: "OK",
         start: target.from,
-      },
-    ],
-  });
-  const next = { ...target, dimensions: { service: "next-service" } };
-  await act(async () => {
-    root.render(render(next));
-    await tick();
-  });
-  expect(document.body.textContent).toContain("next-operation");
-  await act(async () => {
-    finish({ traces: [] });
-    await tick();
-  });
-  expect(document.body.textContent).toContain("next-operation");
-  expect(document.body.textContent).not.toContain("No exemplar traces match");
-  await act(async () => root.unmount());
-  client.clear();
-  node.remove();
+      }],
+    });
+    const next = { ...target, dimensions: { service: "next-service" } };
+    await act(async () => root.render(render(next)));
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(document.body.textContent).toContain("next-operation");
+    });
+    await act(async () => {
+      finish({ traces: [] });
+      await tick();
+    });
+    expect(document.body.textContent).toContain("next-operation");
+    expect(document.body.textContent).not.toContain("No exemplar traces match");
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    node.remove();
+  }
 });
 it("renders the existing waterfall and correlated logs with visible truncation", async () => {
   wire.trace.mockResolvedValue({
@@ -273,13 +269,13 @@ it("renders the existing waterfall and correlated logs with visible truncation",
   }
 });
 
-async function mountDrawer(active: DrillTarget = target) {
+async function mountDrawer(active: DrillTarget = target, { directTrace = false } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const node = document.createElement("div"); document.body.append(node);
   const root = createRoot(node); const change = vi.fn();
   const render = async (next?: DrillTarget) => act(async () => {
     root.render(<MantineProvider><QueryClientProvider client={client}>
-      <DrillDrawer client={wire} spec={spec} time={spec.time} vars={{}} target={next} onChange={change} />
+      <DrillDrawer client={wire} spec={spec} time={spec.time} vars={{}} target={next} onChange={change} directTrace={directTrace} />
     </QueryClientProvider></MantineProvider>);
   });
   // The dashboard keeps the drawer mounted while closed before a selection opens it.
@@ -312,6 +308,52 @@ it("focuses the drawer, closes on Escape, and returns focus to its trigger", asy
     await drawer.render(undefined);
     await act(async () => { await vi.waitFor(() => expect(document.activeElement).toBe(trigger), { interval: 5, timeout: 3000 }); });
   } finally { await drawer.cleanup(); trigger.remove(); }
+});
+
+it("labels a restored Explore drill without a trace ID as Example traces", async () => {
+  wire.exemplars.mockResolvedValue({ traces: [
+    { trace_id: "dcb907fe", namespace: "shop", service: "checkout", operation: "GET /cart", duration_ms: 42, status: "OK", start: target.from },
+  ] });
+  const drawer = await mountDrawer({ ...target, kind: "traces" }, { directTrace: true });
+  try {
+    const dialog = await vi.waitFor(() => within(document.body).getByRole("dialog", { name: "Example traces" }));
+    expect(within(dialog).getByText(panel.title)).toBeTruthy();
+    await vi.waitFor(() => expect(within(dialog).getByRole("button", { name: /^Open trace dcb907fe\b/ })).toBeTruthy());
+  } finally { await drawer.cleanup(); }
+});
+
+it("opens the selected exemplar row with its trace ID and namespace", async () => {
+  wire.exemplars.mockResolvedValue({ traces: [
+    { trace_id: "dcb907fe", namespace: "shop", service: "checkout", operation: "GET /cart", duration_ms: 42, status: "OK", start: target.from },
+  ] });
+  const drawer = await mountDrawer();
+  try {
+    const row = await vi.waitFor(() => {
+      const row = document.querySelector<HTMLTableRowElement>('[role="dialog"] tbody tr');
+      expect(row?.textContent).toContain("GET /cart");
+      return row!;
+    });
+    await act(async () => row.click());
+    expect(drawer.change).toHaveBeenCalledWith({ ...target, trace_id: "dcb907fe", namespace: "shop" });
+  } finally { await drawer.cleanup(); }
+});
+
+it.each([["GET /cart", "GET /cart"], ["", "Open trace"]])("opens an exemplar through its named operation button (%j)", async (operation, label) => {
+  const traceId = "dcb907fec34b4b25af508dd22f68a403";
+  wire.exemplars.mockResolvedValue({ traces: [
+    { trace_id: traceId, namespace: "shop", service: "checkout", operation, duration_ms: 42, status: "OK", start: target.from },
+  ] });
+  const drawer = await mountDrawer();
+  try {
+    const button = await vi.waitFor(() => within(document.body).getByRole("button", { name: /^Open trace dcb907fe\b/ }));
+    expect(button.closest("td")?.textContent).toBe(label);
+    expect(button).toBeInstanceOf(HTMLButtonElement);
+    expect(button.tabIndex).toBe(0);
+    await act(async () => button.click());
+    expect(drawer.change).toHaveBeenCalledExactlyOnceWith({ ...target, trace_id: traceId, namespace: "shop" });
+    await drawer.render(drawer.change.mock.lastCall![0] as DrillTarget);
+    await vi.waitFor(() => expect(wire.trace).toHaveBeenCalled());
+  } finally { await drawer.cleanup(); }
 });
 
 it("returns to exemplar traces by clearing only the trace identity", async () => {

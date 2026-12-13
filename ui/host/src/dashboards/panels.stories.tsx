@@ -107,7 +107,7 @@ export const InvalidDataTab: Story = { args: { result: invalidResult, initialVie
 export const HeatmapResolution: Story = { ...panel("density"), args: { ...panel("density").args, result: {id: "density", status: "ok", elapsed_ms: 24, interval: "1m", from_ms: 0, to_ms: 4200000, frame: {columns: [{name:"time",type:"time",role:"time"},{name:"bucket_lower",type:"number",role:"dimension",unit:"ms"},{name:"bucket_upper",type:"number",role:"dimension",unit:"ms"},{name:"count",type:"number",role:"measure",unit:"count"}], values: [Array.from({length:70},(_,i)=>i*60000),Array(70).fill(0),Array(70).fill(100),Array.from({length:70},(_,i)=>i+1)],rows:70}} } };
 export const TraceIds: Story = { ...panel("traces"), play: async ({canvas}) => {
   const ids=canvas.getAllByTitle(/^[a-f0-9]{32}$/);
-  await expect(ids[0].textContent).toMatch(/…$/);
+  await expect(ids[0].textContent).toBe(ids[0].getAttribute("title")?.slice(0, 8));
   await expect(canvas.queryByRole("button", {name: /^Chart$/})).not.toBeInTheDocument();
 } };
 

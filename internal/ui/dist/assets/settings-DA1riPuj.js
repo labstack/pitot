@@ -1,1 +1,0 @@
-import{n as e}from"./settings-DvK4Hqb8.js";var t=e;export{t as component};

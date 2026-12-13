@@ -9,6 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExploreSearch } from "./search";
 import { SearchPage, logsPreset, tracesPreset, type Preset } from "./search-page";
 
+const drawChart = vi.hoisted(() => vi.fn<(props: { option: unknown; label: string }) => null>(() => null));
+vi.mock("../dashboards/echart-canvas", () => ({ EChartCanvas: drawChart }));
+
 const frame = { columns: [{ name: "body", type: "string" as const, role: "dimension" as const }], values: [["timeout"]], rows: 1 };
 const cleanups: (() => void)[] = [];
 const fetchMock = vi.fn<typeof fetch>();
@@ -21,6 +24,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   fetchMock.mockReset();
+  drawChart.mockClear();
   parse = async body => json({ query: { from: body.source, ...(body.text ? { where: ["service = 'checkout'"] } : {}) }, canonical: body.source, viz: { compatible: [], edits: [] }, notices: [] });
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
@@ -39,7 +43,7 @@ async function render(preset: Preset, initial: Partial<ExploreSearch> = {}, onEx
   const root = createRoot(host), client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   let search: ExploreSearch = { q: "", range: "1h", tab: "query", ...initial };
   const onSearch = vi.fn((next: ExploreSearch, _replace?: boolean) => { search = next; void draw(); });
-  const draw = async () => act(async () => root.render(<MantineProvider><QueryClientProvider client={client}><SearchPage preset={preset} search={search} onSearch={onSearch} onSaved={vi.fn()} onExplore={onExplore} /></QueryClientProvider></MantineProvider>));
+  const draw = async () => act(async () => root.render(<MantineProvider env="test"><QueryClientProvider client={client}><SearchPage preset={preset} search={search} onSearch={onSearch} onSaved={vi.fn()} onExplore={onExplore} /></QueryClientProvider></MantineProvider>));
   cleanups.push(() => { root.unmount(); client.clear(); });
   await draw();
   const ui = within(host);
@@ -52,7 +56,48 @@ describe("SearchPage", () => {
     const { wait } = await render(logsPreset);
     await wait(() => expect(bodies("/api/queries/run")).toHaveLength(1));
     expect(bodies("/api/pitotql/parse")[0]).toEqual({ text: "", window: "1h", source: "logs", viz: "logs" });
-    expect(bodies("/api/queries/run")[0].dashboard.panels[0]).toMatchObject({ viz: "logs", query: { from: "logs", sort: "time" } });
+    const [list, volume, unspecified] = bodies("/api/queries/run")[0].dashboard.panels;
+    expect(list).toMatchObject({ viz: "logs", query: { from: "logs", sort: "time" } });
+    expect(volume.query.by).toBeUndefined();
+    expect(volume.query.measures).toEqual(["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"].map(level => `count_if(severity = '${level}') as ${level.toLowerCase()}`));
+    expect(unspecified.query.measures).toEqual(["count_if(severity IS NULL OR severity NOT IN ('TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL')) as unspecified"]);
+    expect(unspecified.query.where).toBeUndefined();
+  });
+
+  it("stacks unspecified counts in consecutive half-minute buckets with the same search filter", async () => {
+    const base = fetchMock.getMockImplementation()!;
+    const from = 1_800_000_000_000;
+    const series = (id: string, name: string, counts: number[], interval: string) => ({
+      id, status: "ok", elapsed_ms: 1, interval, from_ms: from, to_ms: from + 60_000,
+      frame: { columns: [{ name: "time", type: "time", role: "time" }, { name, type: "number", role: "measure" }], values: [counts.map((_, i) => from + i * 30_000), counts], rows: counts.length },
+    });
+    fetchMock.mockImplementation(async (input, init) => String(input) === "/api/queries/run"
+      ? json({ results: [{ id: "search", status: "ok", elapsed_ms: 1, frame }, series("log_volume", "info", [1, 1], "30s"), series("log_volume_unspecified", "unspecified", [1, 1], "30s")] })
+      : base(input, init));
+    const { wait } = await render(logsPreset, { q: "service:checkout" });
+    await wait(() => expect(drawChart.mock.lastCall?.[0]).toMatchObject({
+      label: "Log volume by severity",
+      option: { series: expect.arrayContaining([expect.objectContaining({ name: "Unspecified", data: [1, 1], itemStyle: expect.objectContaining({ opacity: 1 }) })]) },
+    }));
+    const [, volume, unspecified] = bodies("/api/queries/run")[0].dashboard.panels;
+    expect(unspecified.query).toEqual({ ...volume.query, measures: ["count_if(severity IS NULL OR severity NOT IN ('TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL')) as unspecified"] });
+  });
+
+  it("prints compact trace bucket labels and keeps the exact bounds for inspection", async () => {
+    const base = fetchMock.getMockImplementation()!;
+    const histogram = {
+      columns: ["bucket_lower", "bucket_upper", "count"].map(name => ({ name, type: "number", role: "measure" })),
+      values: [[32, 512, 1024, 2048], [64, 1024, 2048, null], [5, 2, 1, 1]], rows: 4,
+    };
+    fetchMock.mockImplementation(async (input, init) => String(input) === "/api/queries/run"
+      ? json({ results: [{ id: "search", status: "ok", elapsed_ms: 1, frame }, { id: "trace_duration", status: "ok", elapsed_ms: 1, frame: histogram }] }) : base(input, init));
+    const { wait } = await render(tracesPreset);
+    await wait(() => {
+      const option = drawChart.mock.lastCall?.[0]?.option as { xAxis: { data: string[]; axisLabel: { formatter: (label: string, index: number) => string } } } | undefined;
+      expect(option?.xAxis.data).toEqual(["32–64 ms", "64–128 ms", "128–256 ms", "256–512 ms", "512–1024 ms", "1024–2048 ms", "2048 ms and above"]);
+      expect(option!.xAxis.data.map(option!.xAxis.axisLabel.formatter).filter((_, index) => [0, 4, 5, 6].includes(index)))
+        .toEqual(["32–64 ms", "512 ms–1 s", "1–2 s", "2 s and above"]);
+    });
   });
 
   it("shows invalid panel problems at the search editor without a failed result", async () => {
@@ -61,7 +106,7 @@ describe("SearchPage", () => {
       ? json({ results: [{ id: "search", status: "invalid", elapsed_ms: 0, problems: [{ path: "panels[0].query.where[0]", message: "unknown field http_route" }] }] })
       : fetch(input, init));
     const { ui, wait } = await render(logsPreset, { q: "http_route:a" });
-    await wait(() => expect(ui.getByRole("alert").textContent).toBe("unknown field http_route"));
+    await wait(() => expect(ui.getByRole("alert").textContent).toBe("Unknown field http_route."));
     const editor = ui.getByRole("textbox", { name: "Search logs" });
     expect(editor.getAttribute("aria-invalid")).toBe("true");
     expect(document.querySelector("[data-panel-error]")).toBeNull();
@@ -83,7 +128,8 @@ describe("SearchPage", () => {
     await wait(() => expect(bodies("/api/queries/run")).toHaveLength(1));
     // Errors only is a field, so the order offers start time instead of a second error filter.
     expect(ui.queryByRole("radio", { name: "Errors first" })).toBeNull();
-    await act(async () => ui.getByRole("radio", { name: "Oldest" }).click());
+    await wait(() => expect(ui.getByRole("combobox", { name: "Order" })).toBeTruthy());
+    await act(async () => fireEvent.change(ui.getByRole("combobox", { name: "Order" }), { target: { value: "+start" } }));
     await wait(() => expect(bodies("/api/queries/run")).toHaveLength(2));
     expect(search().sort).toBe("+start");
     expect(bodies("/api/queries/run")[1].dashboard.panels[0].query.sort).toBe("+start");
@@ -126,7 +172,8 @@ describe("SearchPage", () => {
 
   it("explains that body:x is exact while bare words match any part", async () => {
     const { ui } = await render(logsPreset);
-    expect(ui.getByText(/Bare words match anywhere in the body; body:x matches the whole body/)).toBeTruthy();
+    await act(async () => ui.getByRole("button", { name: "Search syntax" }).click());
+    expect(within(document.body).getByText(/Bare words match anywhere in the body; body:x matches the whole body/)).toBeTruthy();
   });
 
   it("shows the first rows and more on request", async () => {
@@ -141,6 +188,7 @@ describe("SearchPage", () => {
     await act(async () => ui.getByRole("button", { name: "Show 50 more" }).click());
     expect(document.querySelectorAll("[data-search-page] tbody tr")).toHaveLength(250);
     expect(ui.queryByText(/Showing/)).toBeNull();
+    expect(document.querySelector<HTMLElement>("[data-search-page] [data-panel-body]")?.style.overflow).toBe("visible");
   });
 
   it("opens a log's attributes, resource and trace under its row", async () => {
@@ -173,7 +221,16 @@ describe("SearchPage", () => {
     fetchMock.mockImplementation(async (input, init) => String(input) === "/api/queries/run" ? json({ results: [{ id: "search", status: "ok", elapsed_ms: 1, frame: traces }] }) : base(input, init));
     const { ui, wait, search } = await render(tracesPreset, { q: "a or b" });
     await wait(() => expect(bodies("/api/queries/run")).toHaveLength(1));
-    await act(async () => ui.getByRole("button", { name: 'Exclude operation flagd.Service/"EventStream"' }).click());
+    await wait(() => expect(ui.getByRole("button", { name: "Exclude service flagd" })).toBeTruthy());
+    const exclude = ui.getByRole("button", { name: 'Exclude operation flagd.Service/"EventStream"' });
+    const row = exclude.closest("tr")!;
+    const copy = within(row).getByRole("button", { name: "Copy trace ID" });
+    expect(copy.classList.contains("dashboard-table-row-action")).toBe(true);
+    expect(copy.tabIndex).toBe(0);
+    await act(async () => copy.focus());
+    expect(document.activeElement).toBe(copy);
+    expect(exclude.tabIndex).toBe(0);
+    await act(async () => { exclude.focus(); exclude.click(); });
     await wait(() => expect(bodies("/api/pitotql/parse").at(-1).text).toBe('(a or b) -operation:"flagd.Service/""EventStream"""'));
     await wait(() => expect(search().q).toBe('(a or b) -operation:"flagd.Service/""EventStream"""'));
     expect(ui.getByRole("button", { name: "Exclude service flagd" })).toBeTruthy();
@@ -189,7 +246,12 @@ describe("SearchPage", () => {
       : base(input, init));
     const { ui, wait } = await render(tracesPreset, { q: "(service:a or service:b) -service:cart", picks: { errors: "1", slower: "500" } }, onExplore);
     await wait(() => expect(bodies("/api/queries/run")).toHaveLength(1));
-    await act(async () => ui.getByRole("button", { name: "Span error rates by service" }).click());
+    const results = () => ui.getByRole("button", { name: "Results menu" });
+    await wait(() => expect(results()).toBeTruthy());
+    await act(async () => results().click());
+    const item = () => within(document.body).getByRole("menuitem", { name: "Span error rates by service" });
+    await wait(() => expect(item()).toBeTruthy());
+    await act(async () => item().click());
     await wait(() => expect(onExplore).toHaveBeenCalledWith("spans where (service:a or service:b) duration>500ms | count(), error_rate(), p95(duration) by service sort error_rate"));
     expect(bodies("/api/pitotql/format")[0]).toEqual({ query: { from: "spans", where }, viz: "traces" });
   });
@@ -198,7 +260,12 @@ describe("SearchPage", () => {
     const onExplore = vi.fn();
     const { ui, wait } = await render(tracesPreset, {}, onExplore);
     await wait(() => expect(bodies("/api/queries/run")).toHaveLength(1));
-    await act(async () => ui.getByRole("button", { name: "Span error rates by service" }).click());
+    const results = () => ui.getByRole("button", { name: "Results menu" });
+    await wait(() => expect(results()).toBeTruthy());
+    await act(async () => results().click());
+    const item = () => within(document.body).getByRole("menuitem", { name: "Span error rates by service" });
+    await wait(() => expect(item()).toBeTruthy());
+    await act(async () => item().click());
     await wait(() => expect(onExplore).toHaveBeenCalledWith("spans | count(), error_rate(), p95(duration) by service sort error_rate"));
     expect(bodies("/api/pitotql/format")).toHaveLength(0);
   });
@@ -225,13 +292,13 @@ describe("SearchPage", () => {
     await wait(() => expect(bodies("/api/pitotql/parse").at(-1)).toEqual({ text: "(operation:GET) status:error", window: "1h", source: "spans", viz: "traces" }));
     expect(search().picks).toEqual({ errors: "1" });
     const runs = bodies("/api/queries/run").length;
-    await act(async () => { fireEvent.change(ui.getByRole("textbox", { name: "Slower than (ms)" }), { target: { value: "500" } }); });
+    await act(async () => { fireEvent.change(ui.getByRole("textbox", { name: "Min duration (ms)" }), { target: { value: "500" } }); });
     // Typing alone does not search; leaving the field commits it.
     expect(bodies("/api/queries/run")).toHaveLength(runs);
-    await act(async () => { fireEvent.keyDown(ui.getByRole("textbox", { name: "Slower than (ms)" }), { key: "Enter" }); });
+    await act(async () => { fireEvent.keyDown(ui.getByRole("textbox", { name: "Min duration (ms)" }), { key: "Enter" }); });
     await wait(() => expect(bodies("/api/pitotql/parse").at(-1).text).toBe("(operation:GET) status:error duration>500ms"));
-    await act(async () => { fireEvent.change(ui.getByRole("textbox", { name: "Slower than (ms)" }), { target: { value: "800" } }); });
-    await act(async () => { fireEvent.focusOut(ui.getByRole("textbox", { name: "Slower than (ms)" })); });
+    await act(async () => { fireEvent.change(ui.getByRole("textbox", { name: "Min duration (ms)" }), { target: { value: "800" } }); });
+    await act(async () => { fireEvent.focusOut(ui.getByRole("textbox", { name: "Min duration (ms)" })); });
     await wait(() => expect(bodies("/api/pitotql/parse").at(-1).text).toBe("(operation:GET) status:error duration>800ms"));
   });
 
@@ -280,7 +347,7 @@ describe("SearchPage", () => {
     const view = EditorView.findFromDOM(ui.getByRole("textbox", { name: "Search logs" }))!;
     await act(async () => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "where x" } }));
     await act(async () => ui.getByRole("button", { name: "Search" }).click());
-    await wait(() => expect(ui.getAllByRole("alert")[0].textContent).toBe("the page supplies where"));
+    await wait(() => expect(ui.getAllByRole("alert")[0].textContent).toBe("The page supplies where."));
     const marks: [number, number][] = [];
     forEachDiagnostic(view.state, (_d, from, to) => marks.push([from, to]));
     expect(marks).toEqual([[0, 5], [0, 7]]);
@@ -289,6 +356,6 @@ describe("SearchPage", () => {
   it("shows the problem when a where is typed", async () => {
     parse = async body => body.text ? json({ code: "invalid_pitotql", message: "The query has problems.", problems: [{ path: "text", message: "the page supplies where", span: { start: 0, end: 5 } }] }, 400) : json({ query: { from: "logs" }, canonical: "logs", viz: { compatible: [], edits: [] }, notices: [] });
     const { ui, wait } = await render(logsPreset, { q: "where service:a" });
-    await wait(() => expect(ui.getByRole("alert").textContent).toBe("the page supplies where"));
+    await wait(() => expect(ui.getByRole("alert").textContent).toBe("The page supplies where."));
   });
 });

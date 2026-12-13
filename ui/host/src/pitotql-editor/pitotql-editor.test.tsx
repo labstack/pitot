@@ -75,7 +75,7 @@ describe("PitotqlEditor", () => {
     expect(editor.getAttribute("aria-invalid")).toBe("true");
     const alert = document.querySelector<HTMLElement>('[data-pitotql-problems] [role="alert"]')!;
     // The alert announces the message alone; the buttons are not read with it.
-    expect(alert.textContent).toBe("unknown function cuont");
+    expect(alert.textContent).toBe("Unknown function cuont.");
     expect(alert.querySelector("button")).toBeNull();
     const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-pitotql-problems] button")];
     expect(buttons.map(b => b.textContent)).toEqual(["Replace with count", "Replace with count_if"]);

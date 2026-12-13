@@ -64,7 +64,7 @@ it.each([false,true])("highlight chip explains soft marks and constant namespace
  expect(mark.textContent).toBe("ERROR"); expect(mark.style.background).toContain(dark?"0.22":"0.3");
  expect(mark.style.color).toBe("inherit"); expect(mark.style.borderRadius).toBe("3px");
 });
-it.each([false,true])("log body owns remaining width, clamps then expands; trace first16/full title, dark=%s",async dark=>{
+it.each([false,true])("log body expands in place and trace IDs keep their complete title, dark=%s",async dark=>{
  await mount(<RowPanel panel={panel} result={result} height={350} dark={dark}/>,dark);
  const row=host.querySelector<HTMLTableRowElement>("tbody tr")!;
  const text=row.querySelector<HTMLElement>("[data-row-text]")!;
@@ -72,8 +72,8 @@ it.each([false,true])("log body owns remaining width, clamps then expands; trace
  expect(host.querySelector<HTMLTableColElement>('col[data-field="body"]')?.style.width).toBe("");
  expect(host.querySelector<HTMLTableColElement>('col[data-field="time"]')?.style.width).toBe("146px");
  expect(host.querySelector<HTMLTableColElement>('col[data-field="severity"]')?.style.width).toBe("90px");
- expect(Number.parseFloat(host.querySelector<HTMLTableElement>("table")!.style.minWidth)).toBeGreaterThanOrEqual(656);
- const trace=row.querySelector<HTMLElement>("[data-trace-id]")!; expect(trace.textContent).toBe(`${id.slice(0,16)}…`);expect(trace.title).toBe(id);
+ expect(Number.parseFloat(host.querySelector<HTMLTableElement>("table")!.style.minWidth)).toBeGreaterThanOrEqual(652);
+ const trace=row.querySelector<HTMLElement>("[data-trace-id]")!; expect(trace.textContent).toBe(id.slice(0, 8));expect(trace.title).toBe(id);
  expect(row.querySelector('[aria-label="Copy trace ID"]')?.getAttribute("title")).toBe(id);
  const clipboard=Object.getOwnPropertyDescriptor(navigator,"clipboard"),writeText=vi.fn().mockResolvedValue(undefined);
  Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText}});
@@ -94,7 +94,7 @@ it.each([false,true])("templates use five neutral chips, numeric dimensions alig
  expect(host.querySelector("mark")).toBeNull();
  const cells=host.querySelectorAll<HTMLElement>("tbody td"); expect(cells[1].textContent).toContain("1.45 s"); expect(cells[2].classList.contains("dashboard-table-number")).toBe(true);
  expect(cells[2].querySelector<HTMLElement>("p")?.style.fontFamily).toContain("monospace");
- expect(cells[3].textContent).toBe(`${id.slice(0,16)}…`); expect(cells[3].querySelector("[title]")?.getAttribute("title")).toBe(id);
+ expect(cells[3].textContent).toBe(id.slice(0, 8)); expect(cells[3].querySelector("[title]")?.getAttribute("title")).toBe(id);
 });
 it("empty/mixed/null constants are retained and severity is never hidden",async()=>{
  await mount(<RowPanel panel={panel} result={{...result,frame:{...frame,values:[...frame.values.slice(0,5),["otel-demo",null]]}}} height={350} dark={false}/>,false);

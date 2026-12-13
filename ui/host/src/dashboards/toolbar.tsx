@@ -28,7 +28,7 @@ export function RangeMenu({ time, onRange, onAbsolute, inHeader = false }: { tim
   const portal = inHeader && !phone;
   useEffect(() => { setHost(portal ? document.getElementById("shell-time-range") : null); }, [portal]);
   const trigger = (text: string, description?: TimestampDescription) => <Menu.Target>
-    <Button variant="default" size="sm" maw={300} leftSection={<Clock />} rightSection={<CaretDown />} {...description}><Text span inherit fw={400} truncate>{text}</Text></Button>
+    <Button variant="default" size="sm" w="fit-content" maw={300} leftSection={<Clock />} rightSection={<CaretDown />} {...description}><Text span inherit fw={400} truncate>{text}</Text></Button>
   </Menu.Target>;
   const menu = <Menu position="bottom-end" withinPortal opened={opened} onChange={setOpened}>
     {time.from && time.to ? <Timestamp value={time.from} end={time.to} precision="minute" renderTarget={trigger} /> : trigger(timeLabel(time))}

@@ -1,9 +1,9 @@
 import { LoadingSkeleton } from "../../loading-skeleton";
 import { Timestamp } from "../../timestamp";
-import { DataState, KeyValueList, Notice, StatusBadge, useToneColor } from "@labstack/ui";
+import { DataState, Notice, StatusBadge, useToneColor } from "@labstack/ui";
 import { Box, CloseButton, Code, Group, Paper, Stack, Text } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { TraceSpan } from "../../../../contracts";
 import { duration } from "../../../../format";
 
@@ -17,16 +17,20 @@ const statuses: Record<string, string> = { STATUS_CODE_ERROR: "Error", STATUS_CO
 /** An event attribute as text: strings verbatim, other values as JSON. */
 const text = (value: unknown): string | undefined => value == null ? undefined : typeof value === "string" ? value : JSON.stringify(value);
 
+export function TelemetryFields({ label, items }: { label: string; items: { label: string; value: ReactNode }[] }) {
+  if (!items.length) return null;
+  return <Box component="dl" aria-label={label} className="telemetry-fields">
+    {items.map(item => <div key={item.label}><Text component="dt" size="sm" c="dimmed">{item.label}</Text><Text component="dd" size="sm">{item.value}</Text></div>)}
+  </Box>;
+}
+
 /** Untyped attributes as description lists; nested values print as JSON. */
 export function Attributes({ label, values }: { label: string; values: Record<string, unknown> }) {
   const keys = Object.keys(values).sort();
+  if (!keys.length) return null;
   return <Box>
-    <Text size="xs" fw={600} c="dimmed" mb={4}>{label}</Text>
-    {keys.length === 0 ? <Text size="xs" c="dimmed">None</Text>
-      : <KeyValueList label={label} items={keys.map(key => ({
-        label: key,
-        value: <Text span inherit ff="monospace" style={{ whiteSpace: "pre-wrap" }}>{typeof values[key] === "string" ? String(values[key]) : JSON.stringify(values[key])}</Text>,
-      }))} />}
+    <Text fw={600} size="sm">{label}</Text>
+    <TelemetryFields label={label} items={keys.map(key => ({ label: key, value: text(values[key]) ?? "—" }))} />
   </Box>;
 }
 
@@ -48,8 +52,8 @@ export function SpanDetails({ traceId, span, load, onClose }: { traceId: string;
         </Box>
         <CloseButton aria-label="Close span details" onClick={onClose} />
       </Group>
-      <Box><KeyValueList label="Span metadata" items={[
-        { label: "Status", value: <StatusBadge tone={failed ? "danger" : "neutral"}>{statuses[span.status] ?? span.status}</StatusBadge> },
+      <Box><TelemetryFields label="Span metadata" items={[
+        { label: "Status", value: <StatusBadge tone={failed ? "danger" : span.status === "STATUS_CODE_OK" ? "success" : "neutral"}>{statuses[span.status] ?? span.status}</StatusBadge> },
         { label: "Span", value: <Text span inherit ff="monospace">{span.span_id}</Text> },
         ...(span.parent_span_id ? [{ label: "Parent", value: <Text span inherit ff="monospace">{span.parent_span_id}</Text> }] : []),
       ]} /></Box>
@@ -60,7 +64,7 @@ export function SpanDetails({ traceId, span, load, onClose }: { traceId: string;
         const message = text(event.attributes["exception.message"]), stack = text(event.attributes["exception.stacktrace"]);
         return <Box key={index} p="xs"><Notice tone="danger" title={text(event.attributes["exception.type"]) ?? "Exception"}>
           {message && <Text size="sm" style={{ overflowWrap: "anywhere" }}>{message}</Text>}
-          {stack && <Code block mt={4} fz="xs" style={{ maxHeight: 220, overflow: "auto" }}>{stack}</Code>}
+          {stack && <Code block mt={4} fz="xs" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{stack}</Code>}
         </Notice></Box>;
       })}
       {extras.data && <>
@@ -73,7 +77,7 @@ export function SpanDetails({ traceId, span, load, onClose }: { traceId: string;
           </Box>)}</Stack>
         </Box>}
         <Attributes label="Resource" values={extras.data.resource} />
-        {extras.data.scope && <Box><KeyValueList items={[{ label: "Instrumentation scope", value: <Text span inherit ff="monospace">{extras.data.scope}</Text> }]} /></Box>}
+        {extras.data.scope && <Box><TelemetryFields label="Instrumentation" items={[{ label: "Instrumentation scope", value: <Text span inherit ff="monospace">{extras.data.scope}</Text> }]} /></Box>}
       </>}
     </Stack>
   </Paper>;
