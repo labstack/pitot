@@ -49,7 +49,15 @@ const failure = (response: Response, payload: { code?: string; message?: string;
 
 const path = (id: string) => `/api/dashboards/${encodeURIComponent(id)}`;
 
-export const listDashboards = () => request<{ dashboards: DashboardSummary[] }>("/api/dashboards").then((r) => r.dashboards);
+export const listDashboards = () => request<{ dashboards: DashboardSummary[] }>("/api/dashboards").then(({ dashboards }) =>
+  dashboards.map(board => {
+    // Older stores write UTC timestamps with a space separator and no offset.
+    const updated = board.updated_at;
+    if (updated?.[10] !== " ") return board;
+    const iso = `${updated.slice(0, 10)}T${updated.slice(11)}`;
+    return { ...board, updated_at: Number.isFinite(Date.parse(`${iso}Z`)) ? `${iso}Z` : iso };
+  }),
+);
 export const getDashboard = (id: string, signal?: AbortSignal) => request<DashboardRecord>(path(id), { signal });
 export const listVersions = (id: string, signal?: AbortSignal) => request<{ versions: VersionInfo[] }>(`${path(id)}/versions`, { signal }).then(r => r.versions);
 export const getVersion = (id: string, version: number, signal?: AbortSignal) => request<VersionRecord>(`${path(id)}/versions/${version}`, { signal });

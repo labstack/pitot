@@ -1,0 +1,1 @@
+import{n as e}from"./settings-Dv9_De0n.js";var t=e;export{t as component};

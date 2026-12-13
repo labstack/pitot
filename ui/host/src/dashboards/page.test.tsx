@@ -411,13 +411,18 @@ describe("DashboardPage", () => {
     await vi.waitFor(() => expect(within(host).getByRole("heading", {name: "This dashboard isn't here", level: 2})).toBeTruthy(), { interval: 5, timeout: 3000 });
   });
 
-  it("lists dashboards without opening the default", async () => {
+  it("lists the default first and sorts remaining dashboards by update time", async () => {
     listResponse = async () => json({ dashboards: [
+      { id: "old", name: "Older dashboard", is_default: false, updated_at: "2026-12-13T12:00:00Z" },
       { id: "primary", name: "System overview", description: "Service health", is_default: true, updated_at: "2026-12-12T12:00:00Z" },
+      { id: "recent", name: "Recent dashboard", is_default: false, updated_at: "2026-12-13 13:00:00" },
     ] });
     const { host, onOpen } = await render({}, "");
     const ui = within(host);
     expect(await ui.findByRole("link", { name: "System overview" })).toBeTruthy();
+    const table = within(ui.getByRole("table", { name: "Dashboards" }));
+    expect(table.getAllByRole("link").map(link => link.textContent)).toEqual(["System overview", "Recent dashboard", "Older dashboard"]);
+    expect(table.getByRole("row", { name: /Recent dashboard/ }).querySelector("time")?.dateTime).toBe("2026-12-13T13:00:00.000Z");
     expect(ui.getByText("Service health")).toBeTruthy();
     expect(ui.getByRole("columnheader", { name: "Last updated" })).toBeTruthy();
     expect(ui.getAllByRole("button", { name: "New dashboard" })).toHaveLength(1);

@@ -56,7 +56,7 @@ export default function Shell({ children }: { children: ReactNode }) {
     <AppShell.Header className="shell-header">
       <Group h="100%" gap="xs" px={{ base: "sm", sm: "md" }} wrap="nowrap">
         <Group gap="xs" wrap="nowrap" w={{ md: 220 }} style={{ flexShrink: 0 }}>
-          <Burger ref={burger} hiddenFrom="md" opened={drawerOpened} aria-expanded={drawerOpened} aria-controls="phone-navigation"
+          <Burger ref={burger} hiddenFrom="md" opened={drawerOpened} aria-expanded={drawerOpened} aria-controls={drawerOpened && mobile ? "phone-navigation" : undefined}
             onClick={drawer.toggle} size="sm" aria-label={drawerOpened ? "Close navigation" : "Open navigation"} />
           <ActionIcon visibleFrom="md" variant="subtle" color="gray" aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
             aria-expanded={!collapsed} aria-controls="desktop-navigation" onClick={() => setCollapsed(value => !value)}><SidebarSimple size={iconSize.action} /></ActionIcon>
@@ -76,10 +76,10 @@ export default function Shell({ children }: { children: ReactNode }) {
     <AppShell.Navbar id="desktop-navigation" className="shell-rail-surface" p={collapsed ? 4 : "sm"} inert={mobile}>
       {!mobile && <Rail {...railProps} collapsed={collapsed} />}
     </AppShell.Navbar>
-    <Drawer id="phone-navigation" opened={drawerOpened && mobile} onClose={drawer.close} size={248}
+    <Drawer opened={drawerOpened && mobile} onClose={drawer.close} size={248}
       closeButtonProps={{ "aria-label": "Close navigation" }} padding="sm" title={<BrandLockup size="small" />} overlayProps={{ backgroundOpacity: 0.24, blur: 1 }}
       classNames={{ content: "shell-rail-surface shell-drawer-content", body: "shell-drawer-body" }}>
-      <Rail {...railProps} />
+      <Rail id="phone-navigation" {...railProps} />
     </Drawer>
     <CommandPalette agentAvailable={agentAvailable} onNewChat={newThread} onCreateWithAI={() => composeChat(createDashboardPrompt)}
       onNewDashboard={() => { opener.remember(phoneSearch.current?.offsetWidth ? phoneSearch.current : desktopSearch.current); setCreating(true); }} />
@@ -91,8 +91,6 @@ export default function Shell({ children }: { children: ReactNode }) {
   </AppShell>;
 }
 
-/* Exported for shell.test.tsx: reaching it through Shell would drag in the
-   router, the app context and a viewer. */
 function AccountMenu({ onError }: { onError: (message: string) => void }) {
   const viewer = useViewer();
   const label = viewer.display_name.trim() || viewer.email.trim() || "?";

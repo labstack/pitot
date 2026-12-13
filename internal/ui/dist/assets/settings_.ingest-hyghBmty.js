@@ -1,1 +1,0 @@
-import{t as e}from"./settings-CMmbNqct.js";var t=e;export{t as component};

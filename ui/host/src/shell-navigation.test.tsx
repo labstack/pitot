@@ -67,11 +67,18 @@ describe("Shell navigation", () => {
     mobile = true;
     const { ui, wait } = await render();
     const burger = burgerButton();
+    expect(burger.hasAttribute("aria-controls")).toBe(false);
     burger.focus();
     await act(async () => burger.click());
-    await wait(() => expect(ui.getByRole("dialog")).toBeTruthy());
+    await wait(() => {
+      const dialog = ui.getByRole("dialog");
+      const controls = burger.getAttribute("aria-controls");
+      expect(controls).toBeTruthy();
+      expect(dialog.contains(document.getElementById(controls!))).toBe(true);
+    });
     await act(async () => ui.getByRole("dialog").querySelector<HTMLButtonElement>(".mantine-Drawer-close")!.click());
     await wait(() => expect(document.activeElement).toBe(burger));
     expect(burger.getAttribute("aria-expanded")).toBe("false");
+    expect(burger.hasAttribute("aria-controls")).toBe(false);
   });
 });

@@ -18,7 +18,8 @@ export function VariableBar({ variables, vars, options, onChange, inline = false
         ...(options[variable.name] ?? variable.options?.map((o) => ({ value: o })) ?? []).map((o) => ({ value: o.value, label: o.value })),
       ];
       const text = labels[index];
-      const label = <Text size="sm" c="dimmed">{labelCounts.get(text) === 1 ? text : variable.name}</Text>;
+      const labelText = labelCounts.get(text) === 1 ? text : variable.name;
+      const label = <Text span size="sm" c="dimmed" title={inline ? labelText : undefined}>{labelText}</Text>;
       if (variable.kind === "constant") return <TextInput key={variable.name} label={label} size="sm" value={variable.value} readOnly w={160} />;
       if (variable.kind === "text") return <TextInput key={`${variable.name}:${JSON.stringify(value)}`} label={label} size="sm" w={200} defaultValue={typeof value === "string" ? value : ""} onBlur={(e) => onChange(variable.name, e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />;
       if (variable.multi) return <MultiSelect key={variable.name} label={label} size="sm" w={260} searchable clearable data={choices.filter((c) => c.value !== ALL)} value={Array.isArray(value) ? value : value && value !== ALL ? [value] : []} placeholder={variable.include_all ? "All" : "None"} onChange={(next) => onChange(variable.name, next.length ? next : variable.include_all ? ALL : [])} />;

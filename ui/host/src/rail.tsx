@@ -9,6 +9,7 @@ import { iconSize } from "./icons";
 import { followLink, primaryPages, settingsPage, type PagePath } from "./navigation";
 
 export type RailProps = {
+  id?: string;
   agentAvailable: boolean;
   collapsed?: boolean;
   activeThreadID?: string;
@@ -23,7 +24,7 @@ export type RailProps = {
 
 const recentLimit = 5;
 
-export default function Rail({ collapsed = false, agentAvailable, activeThreadID, activeDashboardID, activePath, onNewChat, onSelectThread, onDeletedThread, onSelectDashboard, onNavigate }: RailProps) {
+export default function Rail({ id, collapsed = false, agentAvailable, activeThreadID, activeDashboardID, activePath, onNewChat, onSelectThread, onDeletedThread, onSelectDashboard, onNavigate }: RailProps) {
   const history = useChatHistory(agentAvailable && !collapsed);
   const dashboards = useQuery({ queryKey: dashboardsKey, queryFn: listDashboards, refetchInterval: 30_000, staleTime: dashboardsStaleTime, enabled: !collapsed });
   const pages = history.data?.pages ?? [];
@@ -53,15 +54,27 @@ export default function Rail({ collapsed = false, agentAvailable, activeThreadID
     return () => resize.disconnect();
   }, []);
 
+  const revealKey = JSON.stringify([activePath, activeDashboardID, activeThreadID]);
+  const activeItemLoaded = Boolean(selectedThread || shownBoards.some(board => board.id === activeDashboardID));
+  const initialReveal = useRef<{ key: string; done: boolean } | null>(null);
   useEffect(() => {
-    const viewport = shortRail ? rail.current : lists.current;
-    const row = viewport?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!viewport || !row || !row.getClientRects().length) return;
-    const bounds = viewport.getBoundingClientRect();
-    const active = row.getBoundingClientRect();
-    if (active.top < bounds.top) viewport.scrollTop += active.top - bounds.top;
-    else if (active.bottom > bounds.bottom) viewport.scrollTop += active.bottom - bounds.bottom;
-  }, [activeDashboardID, activeThreadID, activePath, shortRail, collapsed, dashboards.data, history.data]);
+    if (initialReveal.current?.key !== revealKey) initialReveal.current = { key: revealKey, done: false };
+    const reveal = initialReveal.current;
+    if (reveal.done) return;
+    const frame = requestAnimationFrame(() => {
+      const viewport = shortRail ? rail.current : lists.current;
+      const row = viewport?.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!viewport || !row || !row.getClientRects().length) return;
+      const label = row.closest("section")?.querySelector(".rail-section-label");
+      const bounds = viewport.getBoundingClientRect();
+      const active = row.getBoundingClientRect();
+      const top = bounds.top + (label?.getBoundingClientRect().height ?? 0);
+      if (active.top < top) viewport.scrollTop += active.top - top;
+      else if (active.bottom > bounds.bottom) viewport.scrollTop += active.bottom - bounds.bottom;
+      reveal.done = true;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [revealKey, activeItemLoaded, shortRail, collapsed]);
 
   const label = (value: string) => collapsed ? undefined : value;
   const pageRow = ({ path, label: name, Icon }: typeof primaryPages[number] | typeof settingsPage) => <NavItem
@@ -69,7 +82,7 @@ export default function Rail({ collapsed = false, agentAvailable, activeThreadID
     active={activePath === path || ((collapsed || path !== "/dashboards") && activePath?.startsWith(`${path}/`))}
     leftSection={<Icon size={iconSize.navigation} />} label={label(name)} onClick={followLink(() => onNavigate(path))} />;
 
-  return <Stack ref={rail} gap="sm" h="100%" mih={0} component="nav" className="shell-rail" data-short={shortRail || undefined} aria-label="Navigation" data-rail-collapsed={collapsed || undefined}>
+  return <Stack id={id} ref={rail} gap="sm" h="100%" mih={0} component="nav" className="shell-rail" data-short={shortRail || undefined} aria-label="Navigation" data-rail-collapsed={collapsed || undefined}>
     <Stack ref={primary} gap={0} style={{ flexShrink: 0 }}>
       {agentAvailable && <NavItem component="button" type="button" className="shell-nav-item" aria-label={collapsed ? "New chat" : undefined}
         title={collapsed ? "New chat" : undefined} leftSection={<Plus size={iconSize.navigation} />} label={label("New chat")} onClick={onNewChat} />}

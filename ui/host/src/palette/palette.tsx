@@ -72,9 +72,9 @@ export function CommandPalette({ agentAvailable, onNewChat, onCreateWithAI, onNe
       .filter(match => serverMatches || match.rank < 2)
       .sort((a, b) => a.rank - b.rank || (b.result.updatedAt ?? "").localeCompare(a.result.updatedAt ?? ""))
       .map(match => match.result);
-    const showingAll = expanded === label;
-    const visible = ranked.slice(0, showingAll ? undefined : previewLimit);
-    if (ranked.length > previewLimit && !showingAll) {
+    const limited = ranked.length > previewLimit + 1 && expanded !== label;
+    const visible = ranked.slice(0, limited ? previewLimit : undefined);
+    if (limited) {
       visible.push({ id: `${label}-all`, label: `Show all ${ranked.length}`, icon: <ArrowRight />, keepOpen: true, select: () => setExpanded(label) });
     } else if (label === "Chats" && chats.hasNextPage) {
       visible.push({ id: "more-chats", label: chats.isFetchingNextPage ? "Loading more chats…" : "Load more chats", icon: <ArrowRight />, keepOpen: true, select: () => void chats.fetchNextPage() });
@@ -106,7 +106,11 @@ export function CommandPalette({ agentAvailable, onNewChat, onCreateWithAI, onNe
   const pending = services.pending || dashboards.isPending || (agentAvailable && (chatQuery !== needle || chats.isPending));
   const partial = services.error || dashboards.isError || (agentAvailable && chats.isError);
   return <Spotlight.Root store={store} title={<VisuallyHidden>Search or jump to</VisuallyHidden>} centered={false} yOffset="12dvh" transitionProps={{ transition: "fade", duration: 120 }} query={query}
-    onQueryChange={value => { setQuery(value); setExpanded(undefined); }}
+    onQueryChange={value => {
+      setQuery(value);
+      setExpanded(undefined);
+      store.setState({ ...store.getState(), selected: 0 });
+    }}
     shortcut={["ctrl + K", "meta + K"]} tagsToIgnore={[]} triggerOnContentEditable
     scrollable
     classNames={{ header: "palette-title", actionsList: "palette-actions", action: "palette-action", actionsGroup: "palette-group", footer: "palette-footer" }}>

@@ -37,9 +37,8 @@ test("keeps palette search steady and opens services, trace IDs and unsent draft
   const initialY = (await search.boundingBox())!.y;
   const pages = palette.getByRole("group", { name: "Pages, 6 results" });
   await expect(pages.getByRole("option", { name: "Explore", selected: true })).toBeVisible();
-  await expect(pages.getByRole("option", { name: "Settings" })).toHaveCount(0);
-  await pages.getByRole("option", { name: "Show all 6" }).click();
   await expect(pages.getByRole("option", { name: "Settings" })).toBeVisible();
+  await expect(pages.getByRole("option", { name: "Show all 6" })).toHaveCount(0);
   await search.fill("no-such-result");
   await expect(palette.getByText("No results found.")).toBeVisible();
   expect(Math.abs((await search.boundingBox())!.y - initialY)).toBeLessThan(2);
@@ -48,16 +47,18 @@ test("keeps palette search steady and opens services, trace IDs and unsent draft
   await expect(palette.getByRole("group", { name: "Chats, 1 result" })
     .getByRole("option", { name: "Payments follow-up" })).toBeVisible();
 
-  await search.fill("server", { timeout: 5000 });
-  await expect(palette.getByRole("option", { name: "monk/server" })).toBeVisible();
-  await expect(palette.getByRole("group", { name: "Services, 2 results" })).toBeVisible();
+  await search.fill("");
+  await expect(pages.getByRole("option", { name: "Explore", selected: true })).toBeVisible();
   await search.press("ArrowDown");
-  const highlighted = palette.getByRole("option", { selected: true });
-  await expect(highlighted).toBeVisible();
-  await expect(search).toHaveAttribute("aria-activedescendant", (await highlighted.getAttribute("id"))!);
-  await palette.getByRole("option", { name: "orbit/server" }).click();
+  await expect(pages.getByRole("option", { name: "Logs", selected: true })).toBeVisible();
+  await search.fill("server");
+  await expect(palette.getByRole("group", { name: "Services, 2 results" })).toBeVisible();
+  const firstMatch = palette.getByRole("option", { name: "monk/server", selected: true });
+  await expect(firstMatch).toBeVisible();
+  await expect(search).toHaveAttribute("aria-activedescendant", (await firstMatch.getAttribute("id"))!);
+  await search.press("Enter");
   await expect(page).toHaveURL(/\/traces\?/);
-  expect(decodeURIComponent(page.url())).toMatch(/namespace.*orbit/);
+  expect(decodeURIComponent(page.url())).toMatch(/namespace.*monk/);
   expect(decodeURIComponent(page.url())).toMatch(/service.*server/);
   await page.keyboard.press("Meta+k");
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);

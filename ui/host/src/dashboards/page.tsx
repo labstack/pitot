@@ -2,6 +2,7 @@ import { DashboardSkeleton } from "./dashboard-skeleton";
 import { LiveDataMeta } from "../live-data-meta";
 import { DataState, Notice, PageHeader } from "@labstack/ui";
 import { ActionIcon, Anchor, Box, Button, Center, Group, Stack, Title, Tooltip } from "@mantine/core";
+import { useMediaQuery } from "@mantine/hooks";
 import { Copy } from "@phosphor-icons/react";
 import { iconSize } from "../icons";
 import { Timestamp } from "../timestamp";
@@ -63,6 +64,7 @@ export function DashboardPage({ dashboardId, search, onSearch, onOpen }: { dashb
 }
 
 function Loaded({ id, version, spec, sourceChat, search, onSearch, onOpen, agentAvailable, openChat }: { id: string; version: number; spec: DashboardSpec; sourceChat?: ReactNode; search: DashboardSearch; onSearch(next: DashboardSearch, replace?: boolean): void; onOpen(id: string): void; agentAvailable: boolean; openChat(prompt?: string, options?: TurnOptions): void }) {
+  const phone = useMediaQuery("(width < 48em)", false, { getInitialValueInEffect: false });
   // Loading this owner-scoped record proves manage-own capability on the server.
   const canManage = true;
   const [duplicating, setDuplicating] = useState(false);
@@ -143,7 +145,7 @@ function Loaded({ id, version, spec, sourceChat, search, onSearch, onOpen, agent
         <PageHeader title={spec.name} description={spec.description || "Monitor your services and investigate changes."} meta={<Group gap="xs">
           <LiveDataMeta freshnessOnly updatedAt={data.updatedAt} />
           {sourceChat}
-        </Group>} actions={<Group gap="xs">{canManage && <Tooltip label="Duplicate dashboard"><ActionIcon variant="subtle" color="gray" aria-label="Duplicate dashboard" onClick={() => setDuplicating(true)}><Copy size={iconSize.action} /></ActionIcon></Tooltip>}</Group>} />
+        </Group>} actions={canManage && !phone ? <Tooltip label="Duplicate dashboard"><ActionIcon variant="subtle" color="gray" aria-label="Duplicate dashboard" onClick={() => setDuplicating(true)}><Copy size={iconSize.action} /></ActionIcon></Tooltip> : undefined} />
       <Toolbar selecting={ranges.size > 0} time={time} refresh={refresh} compare={compare} editing={search.edit === "1"} fetching={data.fetching} updatedAt={data.updatedAt}
           onRange={(range) => { resetBrush(); onSearch({ ...search, range, from: undefined, to: undefined }); }}
           onAbsolute={(from, to) => { resetBrush(); onSearch({ ...search, range: undefined, from, to }); }}
@@ -151,6 +153,7 @@ function Loaded({ id, version, spec, sourceChat, search, onSearch, onOpen, agent
           onRefresh={setRefresh} onRefreshNow={data.refetch}
           onCompare={(on) => onSearch({ ...search, compare: on ? "1" : "0" }, true)}
           onEdit={edit} onHistory={() => setHistoryOpen(true)}
+          onDuplicate={canManage ? () => setDuplicating(true) : undefined}
           variables={<VariableBar inline variables={spec.variables ?? []} vars={vars} options={options.data ?? {}} onChange={setVar} />} />
       {Object.entries(vars).filter(([, v]) => v !== ALL).length > 0 && <Group gap={6}>
         {Object.entries(vars).filter(([, v]) => v !== ALL).map(([name, value]) => <Button key={name} color="accent" size="compact-xs" variant="light" aria-label={`$${name} = ${Array.isArray(value) ? value.join(", ") : value} ×: remove filter`} onClick={() => setVar(name, undefined)}>${name} = {Array.isArray(value) ? value.join(", ") : value} ×</Button>)}

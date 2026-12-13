@@ -1,1 +1,0 @@
-import{M as e}from"./index-CBr5eCyt.js";var t=e;export{t as component};

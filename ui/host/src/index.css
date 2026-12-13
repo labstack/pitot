@@ -175,7 +175,11 @@ input.mantine-Spotlight-search.mantine-Input-input {
 }
 
 .rail-lists {
-  border-block: 1px solid var(--labstack-border-soft);
+  border-block: 1px solid var(--labstack-border);
+}
+
+.shell-drawer-body .rail-lists .mantine-ScrollArea-viewport {
+  padding-inline-end: 6px;
 }
 
 .rail-empty {
@@ -234,12 +238,24 @@ input.mantine-Spotlight-search.mantine-Input-input {
   gap: var(--mantine-spacing-xs);
 }
 
+.dashboard-toolbar-variables .mantine-InputWrapper-label {
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .dashboard-toolbar-variables .mantine-Input-wrapper {
   min-width: 0;
   flex: 1;
 }
 
 .rail-section-label {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--labstack-inset);
   display: flex;
   align-items: center;
   justify-content: space-between;
