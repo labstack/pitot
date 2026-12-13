@@ -1,7 +1,7 @@
 import { Box } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
 import { useEffect, useMemo, type ReactNode } from "react";
 import Rail from "./rail";
 
@@ -12,22 +12,24 @@ function RailFrame({ children }: { children: ReactNode }) {
 }
 const meta = {
   id: "layout-rail", title: "Layout/Rail", component: Rail,
-  args: { agentAvailable: true, activeThreadID: "commerce-review", onNewChat: fn(), onSelectThread: fn(), onDeletedThread: fn(), onSelectDashboard: fn(), onCreateDashboard: fn(), onNewDashboard: fn(), onNavigate: fn() },
+  args: { agentAvailable: true, activeThreadID: "commerce-review", onNewChat: fn(), onSelectThread: fn(), onDeletedThread: fn(), onSelectDashboard: fn(), onNavigate: fn() },
   parameters: { layout: "fullscreen" },
   decorators: [Story => <RailFrame><Story /></RailFrame>],
 } satisfies Meta<typeof Rail>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const Populated: Story = { play: async ({ canvas, userEvent, args }) => {
-  const dashboard = await canvas.findByRole("link", {name: /Commerce health/});
+  const saved = within(canvas.getByRole("region", { name: "Saved dashboards" }));
+  const dashboard = await saved.findByRole("link", { name: /Commerce health/ });
   const name = dashboard.querySelector<HTMLElement>('[title="Commerce health"]')!;
   await document.fonts.ready;
   await expect(name).toHaveTextContent("Commerce health");
   await expect(name.clientWidth).toBeGreaterThan(0);
   await expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
-  const chat = await canvas.findByRole("button", { name: /^Commerce health/ });
+  const chat = await canvas.findByRole("link", { name: /^Commerce health$/, current: "page" });
   await expect(chat).toHaveAttribute("aria-current", "page");
   await userEvent.click(chat);
+  chat.focus();
   await userEvent.tab();
   await expect(canvas.getByRole("button", { name: "Actions for Commerce health" })).toHaveFocus();
   await expect(args.onSelectThread).toHaveBeenCalledWith("commerce-review");

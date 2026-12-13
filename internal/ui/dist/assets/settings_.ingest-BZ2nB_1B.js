@@ -1,1 +1,0 @@
-import{t as e}from"./settings-Dbss1ku5.js";var t=e;export{t as component};

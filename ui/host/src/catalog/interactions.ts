@@ -1,6 +1,5 @@
 import type { StoryObj } from "@storybook/react-vite";
 import { expect, waitFor, within } from "storybook/test";
-import { exactTimestamp, formatTimestamp } from "../../../format";
 import { Product } from "./product";
 
 type Context = Parameters<NonNullable<StoryObj<typeof Product>["play"]>>[0];
@@ -23,22 +22,18 @@ export async function threadInRail({ canvas, step }: Context, question: string) 
   await step("Find the conversation in the navigation", async () => {
     const rail = within(await canvas.findByRole("navigation", { name: "Navigation" }));
     const prefix = question.slice(0, 24).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const thread = await rail.findByRole("button", { name: new RegExp(`^${prefix}`) });
+    const thread = await rail.findByRole("link", { name: new RegExp(`^${prefix}`) });
     await expect(thread).toBeVisible();
-    const time = thread.querySelector("time");
-    await expect(time).toBeVisible();
-    await expect(time).toHaveTextContent(formatTimestamp(time!.dateTime, "minute"));
-    await expect(thread).toHaveAccessibleDescription(exactTimestamp(time!.dateTime));
+    await expect(thread).toHaveAttribute("aria-current", "page");
     await expect(rail.queryByText("No chats yet")).not.toBeInTheDocument();
   });
 }
 
-export async function dashboardInRail({ canvas, step }: Context, question: string) {
-  await step("Find the saved dashboard and its originating request", async () => {
+export async function dashboardInRail({ canvas, step }: Context) {
+  await step("Find the saved dashboard in navigation", async () => {
     const rail = within(await canvas.findByRole("navigation", { name: "Navigation" }));
     await expect(await rail.findByRole("link", { name: /^Commerce health/ })).toBeVisible();
-    await expect(await rail.findByRole("link", { name: `Built from: ${question}` })).toBeVisible();
-    await expect(rail.getByRole("button", { name: "New dashboard" })).toBeVisible();
+
   });
 }
 

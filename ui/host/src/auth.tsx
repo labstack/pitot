@@ -1,5 +1,5 @@
 import { AuthFrame, CopyCode, DataState, EmailCodeSignIn, Notice, PageHeader, type SignInPending } from "@labstack/ui";
-import { Anchor, Button, Stack, Text, TextInput } from "@mantine/core";
+import { Anchor, Button, Stack, Text, TextInput, Title } from "@mantine/core";
 import { ArrowRight, UserPlus } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { createContext, FormEvent, ReactNode, useContext, useEffect, useRef, useState } from "react";
@@ -58,15 +58,54 @@ function viewerFromMe(user: unknown): Viewer | null {
   };
 }
 
-async function jsonRequest(path: string, body?: unknown) {
+function authRequestError(path: string, status?: number, reason?: string, runtime?: Status | null) {
+  switch (path) {
+    case "/api/auth/status":
+      return "Authentication status could not be loaded. Reload the page to try again.";
+    case "/api/auth/link/verify": {
+      if (status === 401 && reason === "user not found or suspended") return "This account cannot sign in. Contact your administrator.";
+      const recovery = runtime?.auth_mode === "oidc" ? "Sign in with SSO or ask your operator for a new link."
+        : runtime?.auth_mode === "local" && runtime.smtp_configured ? "Request a new link or sign in by email."
+        : "Ask your operator for a new link.";
+      const message = status === 401 ? "That sign-in link has expired or is invalid." : "The sign-in link could not be verified.";
+      return `${message} ${recovery}`;
+    }
+    case "/api/auth/code/send":
+      if (status === 429) return "Too many codes were requested. Wait a moment before trying again.";
+      if (status === 503) return "Email delivery is unavailable. Contact your Pitot administrator.";
+      if (status === 400) return "We couldn’t send a sign-in code. Check the email address and try again.";
+      return "We couldn’t send a sign-in code. Try again in a moment.";
+    case "/api/auth/code/verify":
+      if (status === 401 && reason === "user not found or suspended") return "This account cannot sign in. Contact your administrator.";
+      if (status === 401) return "That code is wrong or has expired. Try again or request a new code.";
+      return "The code could not be verified. Try again.";
+    case "/api/auth/setup":
+      if (status === 410 && reason?.includes("SCIM")) return "Browser setup is disabled. Ask your identity administrator to provision an account.";
+      if (status === 410) return "The setup window has closed. Restart Pitot to get a new setup token.";
+      if (reason === "setup already complete") return "Setup was completed in another request. Ask the existing administrator for access.";
+      if (reason === "failed to create session" || reason === "failed to issue ingest token") {
+        return "The admin account was created. Reload the page and sign in.";
+      }
+      if (status === 403) return "Check that the setup token is current and setup is still required.";
+      if (status === 400 || reason === "failed to create admin") return "The admin account could not be created. Check the setup details and try again.";
+      return "Setup could not finish. Reload the page to check whether setup is still required.";
+    default:
+      return "Try again in a moment.";
+  }
+}
+
+async function jsonRequest(path: string, body?: unknown, runtime?: Status | null) {
   const response = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "same-origin",
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.message ?? `Request failed (${response.status})`);
+  }).catch(() => undefined);
+  const payload = await response?.json().catch(() => ({}));
+  if (!response?.ok) {
+    const reason = typeof payload?.message === "string" ? payload.message : undefined;
+    throw new Error(authRequestError(path, response?.status, reason, runtime));
+  }
   return payload;
 }
 
@@ -184,15 +223,15 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!sessionReady || viewer !== "none" || !loginToken) return;
+    if (!sessionReady || !statusReady || viewer !== "none" || !loginToken) return;
     resetPendingCode(true);
     setBusy(true);
     setError("");
-    jsonRequest("/api/auth/link/verify", { token: loginToken })
+    jsonRequest("/api/auth/link/verify", { token: loginToken }, status)
       .then(() => { setViewer("user"); void refreshAccount(); })
       .catch((value) => setError(value instanceof Error ? value.message : String(value)))
       .finally(() => { setLoginToken(""); setBusy(false); });
-  }, [loginToken, sessionReady, viewer]);
+  }, [loginToken, sessionReady, statusReady, status, viewer]);
 
   useEffect(() => {
     if (authenticated && sessionReady && returnTo) window.location.replace(returnTo);
@@ -269,8 +308,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   if (status && !status.setup_required && status.auth_mode === "oidc") {
     const oidcReturn = oidcReturnTo();
     const target = oidcReturn ? `/api/auth/oidc/start?return_to=${encodeURIComponent(oidcReturn)}` : "/api/auth/oidc/start";
-    return <AuthFrame surface="plain" brand={<BrandMark />} footer={<Anchor href={docs.home} size="xs" target="_blank" rel="noopener noreferrer">Docs</Anchor>}><Stack gap={28}>
-      <PageHeader title="Sign in to Pitot" description="Use your organization’s identity provider to continue." />
+    return <AuthFrame surface="plain" brand={<BrandMark />} footer={<Anchor href={docs.home} size="xs" target="_blank" rel="noopener noreferrer">Docs</Anchor>}><Stack gap="xl">
+      <Stack gap={8}><Title order={1} size="h2">Sign in to Pitot</Title><Text size="sm" c="dimmed">Use your organization’s identity provider to continue.</Text></Stack>
       {error && <Notice tone="danger">{error}</Notice>}
       <Button component="a" href={target} size="md" radius="md" rightSection={<ArrowRight />}>Continue with SSO</Button>
     </Stack></AuthFrame>;
@@ -355,20 +394,20 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         onChangeEmail={changeEmail} onResend={() => void sendCode()} resendIn={resendWait}
         pending={signInPending} error={error || undefined}
         stepLabels={false} expiresInMinutes={5}
-        codeNote={<Text size="xs" c="dimmed">Codes expire in 5 minutes. Check your spam folder if the email hasn’t arrived.</Text>}
+        codeNote="Codes expire in 5 minutes. Check your spam folder if the email hasn’t arrived."
         labels={{ continue: "Continue with email", verify: "Verify code", resend: "Resend code", changeEmail: "Change email", codeSent: () => <>Enter the code sent to <Text span inherit fw={700}>{email}</Text>.</>, resendIn: countdown => `Resend in ${countdown}` }}
       />
     </fieldset>
   </AuthFrame>;
 
-  return <AuthFrame surface="plain" brand={<BrandMark />} footer={<Anchor href={docs.home} size="xs" target="_blank" rel="noopener noreferrer">Docs</Anchor>}><Stack gap={28}>
-    <PageHeader eyebrow="One-time setup" title="Create the first admin" description="Use the one-time token printed by the Pitot process." />
+  return <AuthFrame surface="plain" brand={<BrandMark />} footer={<Anchor href={docs.home} size="xs" target="_blank" rel="noopener noreferrer">Docs</Anchor>}><Stack gap="xl">
+    <Stack gap={8}><Title order={1} size="h2">Create the first admin</Title><Text size="sm" c="dimmed">Use the one-time token printed by the Pitot process.</Text></Stack>
     <form onSubmit={submit}><Stack gap="md">
-      <TextInput label="Email" placeholder="you@company.com" type="email" required value={email} onChange={event => setEmail(event.currentTarget.value)} autoFocus />
-      <TextInput label="Display name" placeholder="Your display name" value={displayName} onChange={event => setDisplayName(event.currentTarget.value)} />
-      <TextInput label="Setup token" placeholder="from the setup URL printed at startup" required value={setupToken} onChange={event => setSetupToken(event.currentTarget.value)} autoComplete="one-time-code" />
+      <TextInput size="md" label="Email" placeholder="you@company.com" type="email" required value={email} onChange={event => setEmail(event.currentTarget.value)} autoFocus />
+      <TextInput size="md" label="Display name" placeholder="Your display name" value={displayName} onChange={event => setDisplayName(event.currentTarget.value)} />
+      <TextInput size="md" label="Setup token" placeholder="Paste the token from the startup log" required value={setupToken} onChange={event => setSetupToken(event.currentTarget.value)} autoComplete="one-time-code" />
       {error && <Notice tone="danger">{error}</Notice>}
-      <Button type="submit" loading={busy} leftSection={<UserPlus />}>Create admin</Button>
+      <Button type="submit" size="md" loading={busy} leftSection={<UserPlus />}>Create admin</Button>
     </Stack></form>
   </Stack></AuthFrame>;
 }

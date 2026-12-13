@@ -1,296 +1,162 @@
-import { ConfirmDialog, DataState, NavItem, Notice } from "@labstack/ui";
-import { ActionIcon, Box, Button, Group, Kbd, Menu, Modal, ScrollArea, Stack, Text, TextInput, ThemeIcon, Tooltip } from "@mantine/core";
-import { useDebouncedValue } from "@mantine/hooks";
-import { Bell, ChatCircle, SquaresFour, Gear, Compass, DotsThree, ListMagnifyingGlass, MagnifyingGlass, Path, PencilSimple, Plus, Sparkle, Star, Trash } from "@phosphor-icons/react";
-import { iconSize } from "./icons";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
-import { threadHistoryQueryKey } from "./api";
-import { schemaQuery } from "./alerts/api";
-import { Timestamp } from "./timestamp";
-import { authorizedFetch } from "./auth";
+import { DataState, NavItem } from "@labstack/ui";
+import { Box, ScrollArea, Stack, Text, UnstyledButton } from "@mantine/core";
+import { ArrowClockwise, ArrowRight, CaretDown, CaretRight, ChatCircle, Plus, SquaresFour, Star } from "@phosphor-icons/react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ChatRows, useChatHistory } from "./chat-history";
 import { dashboardsKey, dashboardsStaleTime, listDashboards } from "./dashboards/api";
-
-export type RailHandle = { focusSearch(): void };
+import { iconSize } from "./icons";
+import { followLink, primaryPages, settingsPage, type PagePath } from "./navigation";
 
 export type RailProps = {
+  id?: string;
   agentAvailable: boolean;
   collapsed?: boolean;
   activeThreadID?: string;
   activeDashboardID?: string;
-  /** The current path, to mark the matching page link. */
   activePath?: string;
-  /** The mobile drawer mounts a second rail; it focuses search on open. */
-  autoFocusSearch?: boolean;
   onNewChat: () => void;
   onSelectThread: (threadID: string) => void;
   onDeletedThread: (threadID: string) => void;
   onSelectDashboard: (dashboardID: string) => void;
-  onCreateDashboard: () => void;
-  onNewDashboard: () => void;
   onNavigate: (path: PagePath) => void;
-  onInvestigateService?: (service: string) => void;
-  ref?: Ref<RailHandle>;
 };
 
-export type PagePath = "/explore" | "/logs" | "/traces" | "/alerts" | "/settings";
-const pages = [
-  { path: "/explore", label: "Explore", Icon: Compass },
-  { path: "/logs", label: "Logs", Icon: ListMagnifyingGlass },
-  { path: "/traces", label: "Traces", Icon: Path },
-  { path: "/alerts", label: "Alerts", Icon: Bell },
-  { path: "/settings", label: "Settings", Icon: Gear },
-] as const;
+const recentLimit = 5;
 
-type ThreadSummary = { id: string; title: string; updated_at: string };
-type ThreadPage = { items: ThreadSummary[]; next_cursor: string | null };
+export default function Rail({ id, collapsed = false, agentAvailable, activeThreadID, activeDashboardID, activePath, onNewChat, onSelectThread, onDeletedThread, onSelectDashboard, onNavigate }: RailProps) {
+  const history = useChatHistory(agentAvailable && !collapsed);
+  const dashboards = useQuery({ queryKey: dashboardsKey, queryFn: listDashboards, refetchInterval: 30_000, staleTime: dashboardsStaleTime, enabled: !collapsed });
+  const pages = history.data?.pages ?? [];
+  const threads = pages.flatMap(page => page.items);
+  const recentThreads = pages[0]?.items.slice(0, recentLimit) ?? [];
+  const selectedThread = threads.find(thread => thread.id === activeThreadID);
+  if (selectedThread && !recentThreads.includes(selectedThread)) recentThreads.push(selectedThread);
+  const boards = dashboards.data ?? [];
+  const recentBoards = boards.filter(board => !board.is_default).slice(0, recentLimit);
+  const shownBoards = boards.filter(board => board.is_default || recentBoards.includes(board) || board.id === activeDashboardID);
 
-async function fetchThreads(query: string, cursor: string): Promise<ThreadPage> {
-  const params = new URLSearchParams({ page_size: "30" });
-  if (query) params.set("q", query);
-  if (cursor) params.set("cursor", cursor);
-  const response = await authorizedFetch(`/api/agent/threads?${params}`);
-  if (!response.ok) throw new Error(`Unable to load chats (${response.status})`);
-  return response.json();
-}
+  const rail = useRef<HTMLDivElement>(null);
+  const primary = useRef<HTMLDivElement>(null);
+  const footer = useRef<HTMLDivElement>(null);
+  const lists = useRef<HTMLDivElement>(null);
+  const [shortRail, setShortRail] = useState(false);
 
-export default function Rail({ collapsed = false, agentAvailable, activeThreadID, activeDashboardID, activePath, autoFocusSearch = false, onNewChat, onSelectThread, onDeletedThread, onSelectDashboard, onCreateDashboard, onNewDashboard, onNavigate, onInvestigateService, ref }: RailProps) {
-  const queryClient = useQueryClient();
-  const [search, setSearch] = useState("");
-  const [query] = useDebouncedValue(search.trim(), 250);
-  const [renaming, setRenaming] = useState<ThreadSummary | null>(null);
-  const [deleting, setDeleting] = useState<ThreadSummary | null>(null);
-  const [renameTitle, setRenameTitle] = useState("");
-  const [mutationError, setMutationError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const searchRef = useRef<HTMLInputElement>(null);
-  useImperativeHandle(ref, () => ({ focusSearch: () => searchRef.current?.focus() }), []);
-  useEffect(() => { if (autoFocusSearch) requestAnimationFrame(() => searchRef.current?.focus()); }, [autoFocusSearch]);
+  useEffect(() => {
+    const nodes = [rail.current, primary.current, footer.current];
+    const [nav, top, bottom] = nodes;
+    if (!nav || !top || !bottom || typeof ResizeObserver === "undefined") return;
+    const resize = new ResizeObserver(() => {
+      const gap = parseFloat(getComputedStyle(nav).rowGap) || 0;
+      setShortRail(nav.clientHeight - top.clientHeight - bottom.clientHeight - gap * 2 < 120);
+    });
+    for (const node of [nav, top, bottom]) resize.observe(node);
+    return () => resize.disconnect();
+  }, []);
 
-  const history = useInfiniteQuery({
-    queryKey: [...threadHistoryQueryKey, query],
-    queryFn: ({ pageParam }) => fetchThreads(query, pageParam),
-    initialPageParam: "",
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-    enabled: agentAvailable,
-  });
-  const dashboards = useQuery({ queryKey: dashboardsKey, queryFn: listDashboards, refetchInterval: 30_000, staleTime: dashboardsStaleTime });
-  const threads = useMemo(() => history.data?.pages.flatMap((page) => page.items) ?? [], [history.data]);
-  const groups = useMemo(() => groupThreads(threads), [threads]);
-  // Searching for a service used to answer "No matching chats / No matching
-  // dashboards" while that service was live, traced and logged — the search
-  // looked only at what the user had already named. The catalogue is fetched
-  // only once someone is actually searching.
-  const schema = useQuery({
-    ...schemaQuery(),
-    select: data => data.services,
-    enabled: agentAvailable && Boolean(query) && Boolean(onInvestigateService),
-    staleTime: 60_000,
-  });
-  const matchingServices = useMemo(() => {
-    if (!query) return [];
-    const needle = query.toLowerCase();
-    return (schema.data ?? []).filter((service) => service.toLowerCase().includes(needle)).slice(0, 6);
-  }, [schema.data, query]);
-  const visibleDashboards = useMemo(() => {
-    const items = dashboards.data ?? [];
-    const needle = query.toLowerCase();
-    return needle ? items.filter((item) => item.name.toLowerCase().includes(needle)) : items;
-  }, [dashboards.data, query]);
+  const revealKey = JSON.stringify([activePath, activeDashboardID, activeThreadID]);
+  const activeItemLoaded = Boolean(selectedThread || shownBoards.some(board => board.id === activeDashboardID));
+  const initialReveal = useRef<{ key: string; viewport: HTMLElement; done: boolean } | null>(null);
+  const [revealRetry, setRevealRetry] = useState(0);
+  const retryReveal = () => {
+    if (!initialReveal.current?.done) setRevealRetry(value => value + 1);
+  };
+  useEffect(() => {
+    if (collapsed) {
+      initialReveal.current = null;
+      return;
+    }
+    const viewport = shortRail ? rail.current : lists.current;
+    if (!viewport) return;
+    if (initialReveal.current?.key !== revealKey || initialReveal.current.viewport !== viewport) {
+      initialReveal.current = { key: revealKey, viewport, done: false };
+    }
+    const reveal = initialReveal.current;
+    if (reveal.done) return;
+    const frame = requestAnimationFrame(() => {
+      const row = viewport.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!row?.getClientRects().length) return;
+      const label = row.closest("section")?.querySelector(".rail-section-label");
+      const bounds = viewport.getBoundingClientRect();
+      const active = row.getBoundingClientRect();
+      const top = bounds.top + (label?.getBoundingClientRect().height ?? 0);
+      if (active.top < top) viewport.scrollTop += active.top - top;
+      else if (active.bottom > bounds.bottom) viewport.scrollTop += active.bottom - bounds.bottom;
+      reveal.done = true;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [revealKey, activeItemLoaded, shortRail, collapsed, revealRetry]);
 
-  function beginRename(thread: ThreadSummary) { setMutationError(""); setRenameTitle(thread.title); setRenaming(thread); }
+  const label = (value: string) => collapsed ? undefined : value;
+  const pageRow = ({ path, label: name, Icon }: typeof primaryPages[number] | typeof settingsPage) => <NavItem
+    key={path} href={path} className="shell-nav-item" title={collapsed ? name : undefined} aria-label={collapsed ? name : undefined}
+    active={activePath === path || ((collapsed || path !== "/dashboards") && activePath?.startsWith(`${path}/`))}
+    leftSection={<Icon size={iconSize.navigation} />} label={label(name)} onClick={followLink(() => onNavigate(path))} />;
 
-  async function renameThread() {
-    if (!renaming || !renameTitle.trim()) return;
-    setBusy(true); setMutationError("");
-    try {
-      const response = await authorizedFetch(`/api/agent/threads/${encodeURIComponent(renaming.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: renameTitle.trim() }) });
-      if (!response.ok) throw new Error(`Unable to rename chat (${response.status})`);
-      await queryClient.invalidateQueries({ queryKey: threadHistoryQueryKey });
-      setRenaming(null);
-    } catch (cause) {
-      setMutationError(cause instanceof Error ? cause.message : "Unable to rename this chat.");
-    } finally { setBusy(false); }
-  }
-
-  async function deleteThread() {
-    if (!deleting) return;
-    setBusy(true); setMutationError("");
-    try {
-      const response = await authorizedFetch(`/api/agent/threads/${encodeURIComponent(deleting.id)}`, { method: "DELETE" });
-      if (!response.ok) throw new Error(`Unable to delete chat (${response.status})`);
-      const deletedID = deleting.id;
-      setDeleting(null);
-      await queryClient.invalidateQueries({ queryKey: threadHistoryQueryKey });
-      await queryClient.invalidateQueries({ queryKey: dashboardsKey });
-      onDeletedThread(deletedID);
-    } catch (cause) {
-      setMutationError(cause instanceof Error ? cause.message : "Unable to delete this chat.");
-    } finally { setBusy(false); }
-  }
-
-  /* Collapsed, the rail keeps every destination: chats and dashboards open as
-     menus beside it, so reaching one never means expanding the rail first. */
-  if (collapsed) return <Stack gap={4} component="nav" aria-label="Navigation">
-    {agentAvailable && <ActionIcon variant="subtle" color="gray" size={46} aria-label="New chat" title="New chat" onClick={onNewChat}><Plus size={iconSize.navigation} /></ActionIcon>}
-    {agentAvailable && <Menu position="right-start" withinPortal shadow="md">
-      <Menu.Target><ActionIcon variant={activeThreadID ? "light" : "subtle"} color={activeThreadID ? "accent" : "gray"} size={46} aria-label="Chats" title="Chats"><ChatCircle size={iconSize.navigation} /></ActionIcon></Menu.Target>
-      <Menu.Dropdown maw={280}>
-        <Menu.Label>Recent chats</Menu.Label>
-        {history.isPending ? <Menu.Item disabled>Loading chats…</Menu.Item>
-          : history.isError ? <Menu.Item onClick={() => void history.refetch()}>Chats could not be loaded. Retry</Menu.Item>
-          : threads.length === 0 && <Menu.Item disabled>No chats yet</Menu.Item>}
-        {threads.slice(0, 10).map(thread => <Menu.Item key={thread.id} aria-current={thread.id === activeThreadID ? "page" : undefined} fw={thread.id === activeThreadID ? 600 : undefined} onClick={() => onSelectThread(thread.id)}><Text size="sm" truncate>{thread.title || "Untitled chat"}</Text></Menu.Item>)}
-      </Menu.Dropdown>
-    </Menu>}
-    {pages.map(({ path, label, Icon }) => {
-      const active = activePath === path || activePath?.startsWith(`${path}/`);
-      return <ActionIcon key={path} component="a" href={path} title={label} aria-label={label} aria-current={active ? "page" : undefined} variant={active ? "light" : "subtle"} color={active ? "accent" : "gray"} size={46} onClick={event => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); onNavigate(path); }}><Icon size={iconSize.navigation} /></ActionIcon>;
-    })}
-    <Menu position="right-start" withinPortal shadow="md">
-      <Menu.Target><ActionIcon variant={activeDashboardID ? "light" : "subtle"} color={activeDashboardID ? "accent" : "gray"} size={46} aria-label="Dashboards" title="Dashboards"><SquaresFour size={iconSize.navigation} /></ActionIcon></Menu.Target>
-      <Menu.Dropdown maw={280}>
-        <Menu.Label>Dashboards</Menu.Label>
-        {dashboards.isPending && <Menu.Item disabled>Loading dashboards…</Menu.Item>}
-        {dashboards.isError && <Menu.Item onClick={() => void dashboards.refetch()}>Dashboards could not be loaded. Retry</Menu.Item>}
-        {(dashboards.data ?? []).map(dashboard => <Menu.Item key={dashboard.id} aria-current={dashboard.id === activeDashboardID ? "page" : undefined} fw={dashboard.id === activeDashboardID ? 600 : undefined} onClick={() => onSelectDashboard(dashboard.id)}><Text size="sm" truncate>{dashboard.name}</Text></Menu.Item>)}
-        {dashboards.data?.length ? <Menu.Divider /> : null}
-        <Menu.Item leftSection={<Plus size={iconSize.inline} />} onClick={onNewDashboard}>New dashboard</Menu.Item>
-      </Menu.Dropdown>
-    </Menu>
-  </Stack>;
-
-  return <Stack gap="sm" h="100%" component="nav" aria-label="Navigation">
-    {agentAvailable && <Button leftSection={<Plus />} onClick={onNewChat}>New chat</Button>}
-    <ScrollArea type="auto" offsetScrollbars flex={1} mx={-4} px={4}>
-      <Stack gap="lg" pb="sm">
-        {agentAvailable && <Stack gap={4}>
-          <SectionLabel>Chats</SectionLabel>
-          {history.isLoading && <DataState state="loading" rows={3} />}
-          {history.isError && <DataState state="error" error={{ message: "Chats could not be loaded.", onRetry: () => void history.refetch() }} />}
-          {!history.isLoading && !history.isError && threads.length === 0 && <Text size="xs" c="dimmed" px="sm">{query ? "No matching chats. Try another name." : "No chats yet. Start one above."}</Text>}
-          {groups.map((group) => <Stack key={group.label} gap={2}>
-            {groups.length > 1 && <Text c="dimmed" size="xs" px="sm" pt={4}>{group.label}</Text>}
-            {group.threads.map((thread) => <ThreadRow key={thread.id} thread={thread} active={(activePath ? activePath.startsWith("/chat/") : !activeDashboardID) && thread.id === activeThreadID} onSelect={() => onSelectThread(thread.id)} onRename={() => beginRename(thread)} onDelete={() => { setMutationError(""); setDeleting(thread); }} />)}
-          </Stack>)}
-          {history.hasNextPage && <Button variant="subtle" color="gray" size="compact-sm" loading={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>See all</Button>}
-        </Stack>}
-        {agentAvailable && query && onInvestigateService && schema.isLoading && <DataState state="loading" rows={3} />}
-        {agentAvailable && query && onInvestigateService && (schema.isSuccess || schema.isError) && <Stack gap={4}>
-          <SectionLabel>Services</SectionLabel>
-          {schema.isError && <Text c="dimmed" size="sm" px="sm">Services could not be searched</Text>}
-          {schema.isSuccess && matchingServices.length === 0 && <DataState state="empty" variant="inline" empty={{title: "No matching services", description: "Try a different service name.", action: <Button variant="subtle" size="compact-xs" onClick={() => setSearch("")}>Clear search</Button>}} />}
-          {matchingServices.map(service => <NavItem key={service} component="button" type="button" label={<Text span inherit display="block" truncate title={service}>{service}</Text>} onClick={() => onInvestigateService(service)} />)}
-        </Stack>}
-        {/* Direct paths to ad-hoc queries; they work without chat. */}
-        <Stack gap={0}>
-          {pages.map(({ path, label, Icon }) => <NavItem key={path} href={path} label={label} leftSection={<Icon size={iconSize.navigation} />} active={activePath === path} onClick={event => {
-            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            onNavigate(path);
-          }} />)}
+  return <Stack id={id} ref={rail} gap="sm" h="100%" mih={0} component="nav" className="shell-rail" data-short={shortRail || undefined} aria-label="Navigation" data-rail-collapsed={collapsed || undefined}>
+    <Stack ref={primary} gap={0} style={{ flexShrink: 0 }}>
+      {agentAvailable && <NavItem component="button" type="button" className="shell-nav-item" aria-label={collapsed ? "New chat" : undefined}
+        title={collapsed ? "New chat" : undefined} leftSection={<Plus size={iconSize.navigation} />} label={label("New chat")} onClick={onNewChat} />}
+      {collapsed && agentAvailable && <NavItem href="/chat/history" className="shell-nav-item" title="Chats" aria-label="Chats"
+        active={activePath === "/chat/history" || Boolean(activeThreadID)} leftSection={<ChatCircle size={iconSize.navigation} />} onClick={followLink(() => onNavigate("/chat/history"))} />}
+      {primaryPages.map(pageRow)}
+    </Stack>
+    {collapsed ? <Box flex={1} /> :
+      // Canon @labstack/ui 2026.12.10 supplies the hover-only, overlay rail scrollbar.
+      <ScrollArea className="rail-lists" viewportRef={lists} type="hover" scrollbarSize={6} scrollbars={shortRail ? false : "y"}
+        flex={shortRail ? "none" : 1} mih={0}>
+        <Stack gap="sm">
+          {agentAvailable && <RailSection title="Recent" storageKey="chats" onOpen={retryReveal}>
+            {history.isPending && <DataState state="loading" loadingLabel="Loading chats" rows={0} />}
+            {history.isError && <NavItem component="button" className="shell-nav-item" leftSection={<ArrowClockwise size={iconSize.navigation} />} label="Retry loading chats" onClick={() => void history.refetch()} />}
+            {history.isSuccess && threads.length === 0 && <RailEmpty>No chats yet.</RailEmpty>}
+            <ChatRows threads={recentThreads} activeID={activeThreadID} onSelect={onSelectThread} onDeleted={onDeletedThread} />
+            {(history.hasNextPage || threads.length > recentThreads.length) && <ViewAll href="/chat/history" name="chats" active={activePath === "/chat/history"} onNavigate={onNavigate} />}
+          </RailSection>}
+          <RailSection title="Saved dashboards" storageKey="dashboards" onOpen={retryReveal}>
+            {dashboards.isPending && <DataState state="loading" loadingLabel="Loading dashboards" rows={0} />}
+            {dashboards.isError && <NavItem component="button" className="shell-nav-item" leftSection={<ArrowClockwise size={iconSize.navigation} />} label="Retry loading dashboards" onClick={() => void dashboards.refetch()} />}
+            {dashboards.isSuccess && boards.length === 0 && <RailEmpty>No dashboards yet.</RailEmpty>}
+            {shownBoards.map(board => <NavItem key={board.id} href={`/dashboards/${encodeURIComponent(board.id)}`} className="shell-nav-item"
+              active={board.id === activeDashboardID} leftSection={<SquaresFour size={iconSize.navigation} />}
+              label={<Text span inherit display="block" truncate title={board.name}>{board.name}</Text>}
+              rightSection={board.is_default && <Star size={iconSize.inline} weight="fill" className="default-dashboard-star" role="img" aria-label="Default" />}
+              onClick={followLink(() => onSelectDashboard(board.id))} />)}
+            {boards.length > shownBoards.length && <ViewAll href="/dashboards" name="dashboards" onNavigate={onNavigate} />}
+          </RailSection>
         </Stack>
-        <Stack gap={4}>
-          <SectionLabel>Dashboards</SectionLabel>
-          {dashboards.isLoading && <DataState state="loading" rows={3} />}
-          {dashboards.isError && <Notice tone="danger">Dashboards could not be loaded.</Notice>}
-          {/* A search that matches nothing here would otherwise leave the
-              label sitting on top of the Create button with no word about
-              why the list emptied. */}
-          {!dashboards.isLoading && !dashboards.isError && query && visibleDashboards.length === 0 && <DataState state="empty" variant="inline" empty={{title: "No matching dashboards", description: "Try a different dashboard name.", action: <Button variant="subtle" size="compact-xs" onClick={() => setSearch("")}>Clear search</Button>}} />}
-          {visibleDashboards.map((dashboard) => {
-            const active = (!activePath || activePath.startsWith("/dashboards")) && dashboard.id === activeDashboardID;
-            return <Stack key={dashboard.id} gap={0}>
-              <NavItem href={`/dashboards/${encodeURIComponent(dashboard.id)}`} active={active} leftSection={<SquaresFour size={iconSize.navigation} />}
-                label={<Text span inherit display="block" truncate title={dashboard.name}>{dashboard.name}</Text>}
-                rightSection={dashboard.is_default ? <Tooltip label="Default"><ThemeIcon size={16} variant="light" color="gray" role="img" aria-label="Default"><Star size={12} weight="fill" aria-hidden="true" /></ThemeIcon></Tooltip> : undefined}
-                onClick={event => {
-                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                  event.preventDefault();
-                  onSelectDashboard(dashboard.id);
-                }} />
-              {agentAvailable && dashboard.origin && <NavItem href={`/chat/${encodeURIComponent(dashboard.origin.thread_id)}`} data-request-provenance py={4}
-                label={<Text span size="xs" c="dimmed" lineClamp={2} title={`Built from: ${dashboard.origin.request_excerpt}`}>Built from: {dashboard.origin.request_excerpt}</Text>}
-                onClick={event => {
-                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                  event.preventDefault();
-                  onSelectThread(dashboard.origin!.thread_id);
-                }} />}
-            </Stack>;
-          })}
-          <Button variant="subtle" color="gray" size="sm" px="sm" justify="flex-start" leftSection={<Plus size={iconSize.navigation} />} onClick={onNewDashboard}>New dashboard</Button>
-          {agentAvailable && <Button variant="subtle" color="gray" size="sm" px="sm" justify="flex-start" leftSection={<Sparkle size={iconSize.navigation} />} onClick={onCreateDashboard}>Create with AI</Button>}
-        </Stack>
-      </Stack>
-    </ScrollArea>
-    <TextInput ref={searchRef} value={search} onChange={(event) => setSearch(event.currentTarget.value)} leftSection={<MagnifyingGlass />} rightSection={<Kbd size="xs">⌘K</Kbd>} rightSectionWidth={44} placeholder="Search" aria-label="Search chats, dashboards and services" size="sm" />
-    <Modal opened={renaming !== null} onClose={() => !busy && setRenaming(null)} title="Rename chat" centered>
-      <form onSubmit={(event) => { event.preventDefault(); void renameThread(); }}>
-        <Stack>
-          <TextInput label="Name" value={renameTitle} onChange={(event) => setRenameTitle(event.currentTarget.value)} maxLength={120} autoFocus />
-          {mutationError && <Notice tone="danger">{mutationError}</Notice>}
-          <Group justify="flex-end">
-            <Button variant="default" onClick={() => setRenaming(null)} disabled={busy}>Cancel</Button>
-            <Button type="submit" loading={busy} disabled={!renameTitle.trim()}>Save</Button>
-          </Group>
-        </Stack>
-      </form>
-    </Modal>
-    <ConfirmDialog opened={deleting !== null} onClose={() => setDeleting(null)} title="Delete chat?" confirmLabel="Delete chat" tone="danger" pending={busy ? "confirm" : null} error={mutationError || undefined} onConfirm={() => void deleteThread()}>
-      This permanently removes {deleting?.title} and its saved messages.
-    </ConfirmDialog>
+      </ScrollArea>}
+    <Stack ref={footer} gap={0} style={{ flexShrink: 0 }}>{pageRow(settingsPage)}</Stack>
   </Stack>;
 }
 
-function SectionLabel({ children }: { children: string }) {
-  return <Text c="dimmed" size="xs" fw={500} px="sm">{children}</Text>;
+function ViewAll({ href, name, active, onNavigate }: { href: "/dashboards" | "/chat/history"; name: string; active?: boolean; onNavigate(path: PagePath): void }) {
+  return <NavItem href={href} className="shell-nav-item" active={active} label="View all" aria-label={`View all ${name}`}
+    leftSection={<ArrowRight size={iconSize.navigation} />} onClick={followLink(() => onNavigate(href))} />;
 }
 
-function ThreadRow({ thread, active, onSelect, onRename, onDelete }: { thread: ThreadSummary; active: boolean; onSelect: () => void; onRename: () => void; onDelete: () => void }) {
-  const updatedAt = parseSQLiteTime(thread.updated_at);
-  return <Group gap={2} wrap="nowrap" className="rail-chat">
-    <Timestamp value={updatedAt} precision="minute" renderTarget={(text, description) =>
-      <NavItem component="button" type="button" flex={1} miw={0} active={active} onClick={onSelect} {...description}
-        leftSection={<ChatCircle size={iconSize.navigation} />}
-        label={<Text span inherit display="block" truncate title={thread.title}>{thread.title}</Text>}
-        description={description ? <time dateTime={updatedAt.toISOString()}>{text}</time> : text} />} />
-    {/* The action trigger is a sibling so both buttons get their own focus and activation. */}
-    <Menu position="bottom-end" withinPortal>
-      <Menu.Target>
-        <ActionIcon className="rail-chat-actions" variant="subtle" color="gray" size="sm" mr={4} aria-label={`Actions for ${thread.title}`}><DotsThree size={iconSize.action} /></ActionIcon>
-      </Menu.Target>
-      <Menu.Dropdown>
-        <Menu.Item leftSection={<PencilSimple />} onClick={onRename}>Rename</Menu.Item>
-        <Menu.Item color="bad" leftSection={<Trash />} onClick={onDelete}>Delete</Menu.Item>
-      </Menu.Dropdown>
-    </Menu>
-  </Group>;
+function RailEmpty({ children }: { children: string }) {
+  // Canon @labstack/ui 2026.12.10 replaces this line with compact DataState.
+  return <Text size="sm" c="dimmed" className="rail-empty">{children}</Text>;
 }
 
-function parseSQLiteTime(value: string): Date {
-  if (value.includes("T")) return new Date(value);
-  return new Date(`${value.replace(" ", "T")}Z`);
-}
-
-function dayStart(value: Date): number {
-  return new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
-}
-
-// Sections read top to bottom as most to least recent regardless of the
-// order threads arrive from the API, so the label order is fixed here
-// rather than derived from insertion order.
-const GROUP_ORDER = ["Today", "Yesterday", "Previous 7 days", "Older"];
-
-function groupThreads(threads: ThreadSummary[]): Array<{ label: string; threads: ThreadSummary[] }> {
-  const today = dayStart(new Date());
-  const day = 24 * 60 * 60 * 1000;
-  const groups = new Map<string, ThreadSummary[]>();
-  for (const thread of threads) {
-    const age = Math.floor((today - dayStart(parseSQLiteTime(thread.updated_at))) / day);
-    const label = age <= 0 ? "Today" : age === 1 ? "Yesterday" : age <= 7 ? "Previous 7 days" : "Older";
-    const group = groups.get(label) ?? [];
-    group.push(thread);
-    groups.set(label, group);
-  }
-  return GROUP_ORDER.filter((label) => groups.has(label)).map((label) => ({ label, threads: groups.get(label)! }));
+function RailSection({ title, storageKey, onOpen, children }: { title: string; storageKey: string; onOpen(): void; children: ReactNode }) {
+  const id = useId();
+  const key = `pitot.rail.${storageKey}`;
+  const [open, setOpen] = useState(() => {
+    try { return localStorage.getItem(key) !== "closed"; } catch { return true; }
+  });
+  const toggle = () => {
+    setOpen(!open);
+    try { localStorage.setItem(key, open ? "closed" : "open"); } catch { /* Storage can be disabled. */ }
+    if (!open) onOpen();
+  };
+  return <Box component="section" aria-labelledby={`${id}-label`}>
+    <UnstyledButton id={`${id}-label`} className="rail-section-label" w="100%" px="sm" py={4}
+      aria-expanded={open} aria-controls={id} onClick={toggle}>
+      <Text span size="xs" c="dimmed" fw={500}>{title}</Text>
+      {open ? <CaretDown size={12} /> : <CaretRight size={12} />}
+    </UnstyledButton>
+    <div id={id} hidden={!open}>{children}</div>
+  </Box>;
 }

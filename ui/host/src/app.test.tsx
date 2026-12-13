@@ -10,7 +10,7 @@ import { ChatPage } from "./chat";
 import { createDashboardPrompt, usePitotApp } from "./app-context";
 import { parseSearch, toSearchParams } from "./dashboards/search";
 import { Route as indexRoute } from "./routes/index";
-import { DashboardPage } from "./dashboards/page";
+import { DashboardsIndexPage } from "./dashboards/index-page";
 
 declare global {
   interface Window { happyDOM: { setURL(url: string): void } }
@@ -104,10 +104,10 @@ describe("Session", () => {
     });
     function Dashboards() {
       const navigate = useNavigate();
-      return <DashboardPage search={{}} onSearch={() => undefined} onOpen={(dashboardId, replace) => void navigate({ to: "/dashboards/$dashboardId", params: { dashboardId }, search: {}, replace })} />;
+      return <DashboardsIndexPage onOpen={dashboardId => void navigate({ to: "/dashboards/$dashboardId", params: { dashboardId }, search: {} })} />;
     }
     const rootRoute = createRootRoute({ component: App });
-    const index = createRoute({ getParentRoute: () => rootRoute, path: "/", component: indexRoute.options.component });
+    const index = createRoute({ getParentRoute: () => rootRoute, path: "/", component: indexRoute.options.component, validateSearch: indexRoute.options.validateSearch });
     const dashboards = createRoute({ getParentRoute: () => rootRoute, path: "/dashboards", component: Dashboards });
     const detail = createRoute({ getParentRoute: () => rootRoute, path: "/dashboards/$dashboardId", component: () => <div>Default dashboard content</div> });
     const chat = createRoute({ getParentRoute: () => rootRoute, path: "/chat", component: () => <div>Chat</div> });
@@ -119,7 +119,6 @@ describe("Session", () => {
       await vi.waitFor(() => expect(router.state.location.pathname).toBe("/dashboards/default"));
       expect(host.textContent).toContain("Default dashboard content");
       expect(Boolean(button("New chat"))).toBe(available);
-      expect(Boolean(button("Create with AI"))).toBe(available);
       await act(async () => history.back());
       await vi.waitFor(() => expect(router.state.location.pathname).toBe("/chat"));
     } finally { await act(async () => root.unmount()); }
@@ -221,7 +220,7 @@ describe("Session", () => {
     await act(async () => root.unmount());
   });
 
-  it("opens chat from the empty rail with the dashboard page starter prompt", async () => {
+  it("opens chat from the palette with the dashboard starter prompt", async () => {
     const rootRoute = createRootRoute({ component: App });
     const chatIndex = createRoute({ getParentRoute: () => rootRoute, path: "/chat/", component: ChatPage });
     const chatThread = createRoute({ getParentRoute: () => rootRoute, path: "/chat/$threadId", component: ChatPage });
@@ -230,11 +229,16 @@ describe("Session", () => {
     document.body.append(container);
     const root = createRoot(container);
     await act(async () => root.render(<MantineProvider><RouterProvider router={router} /></MantineProvider>));
-    await vi.waitFor(() => expect(button("Create with AI")).not.toBeUndefined());
-    await act(async () => button("Create with AI")!.click());
-    await vi.waitFor(() => expect(agentMocks.runAgent).toHaveBeenCalledOnce());
+    await act(async () => document.querySelector<HTMLButtonElement>("header button[aria-label=Search]")!.click());
+    await vi.waitFor(() => expect(button("Create dashboard with AI")).toBeDefined());
+    await act(async () => button("Create dashboard with AI")!.click());
+    const composer = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message Pitot"]')!;
+    await vi.waitFor(() => expect(composer().value).toBe(createDashboardPrompt));
     expect(window.location.pathname).toMatch(/^\/chat\/[0-9a-f-]{36}$/);
-    expect(document.body.textContent).toContain(createDashboardPrompt);
+    expect(document.activeElement).toBe(composer());
+    expect(agentMocks.runAgent).not.toHaveBeenCalled();
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Send message"]')!.click());
+    await vi.waitFor(() => expect(agentMocks.runAgent).toHaveBeenCalledOnce());
     expect(createDashboardPrompt).toBe("Build me a dashboard for my services, showing request volume, latency, and errors. Ask me which services to monitor first.");
     await act(async () => root.unmount());
   });

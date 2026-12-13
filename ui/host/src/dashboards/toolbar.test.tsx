@@ -15,22 +15,36 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function render() {
+async function render(openRange = true) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   const onRange = vi.fn();
   const onAbsolute = vi.fn();
   const onHistory = vi.fn();
+  const onCompare = vi.fn();
   await act(async () => {
     root.render(<MantineProvider><Toolbar time={{ range: "1h" }} refresh="off" compare={false} editing={false} fetching={false} updatedAt={null}
-      onRange={onRange} onAbsolute={onAbsolute} onZoomOut={vi.fn()} onRefresh={vi.fn()} onRefreshNow={vi.fn()} onCompare={vi.fn()} onEdit={vi.fn()} onHistory={onHistory} /></MantineProvider>);
+      onRange={onRange} onAbsolute={onAbsolute} onZoomOut={vi.fn()} onRefresh={vi.fn()} onRefreshNow={vi.fn()} onCompare={onCompare} onEdit={vi.fn()} onHistory={onHistory} /></MantineProvider>);
   });
   const trigger = [...host.querySelectorAll("button")].find((button) => button.textContent === "Last hour")!;
-  await act(async () => trigger.click());
-  expect(trigger.getAttribute("aria-expanded")).toBe("true");
-  return { trigger, onRange, onAbsolute, onHistory };
+  if (openRange) {
+    await act(async () => trigger.click());
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  }
+  return { trigger, onRange, onAbsolute, onHistory, onCompare };
 }
+
+it("toggles comparison through the phone toolbar menu", async () => {
+  const { onCompare } = await render(false);
+  const more = document.querySelector<HTMLButtonElement>('button[aria-label="More dashboard controls"]')!;
+  await act(async () => more.click());
+  const item = document.querySelector<HTMLButtonElement>('[role="menuitemcheckbox"]')!;
+  expect(item.textContent).toBe("Compare with previous period");
+  expect(item.getAttribute("aria-checked")).toBe("false");
+  await act(async () => item.click());
+  expect(onCompare).toHaveBeenCalledWith(true);
+});
 
 describe("dashboard range menu", () => {
   it("opens history through an accessible toolbar button", async () => {

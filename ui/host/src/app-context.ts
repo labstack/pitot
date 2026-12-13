@@ -27,6 +27,7 @@ export type PitotAppContextValue = {
   reloadThread: () => void;
   openChat: (prompt?: string, options?: TurnOptions) => void;
   newThread: () => void;
+  composeChat: (prompt: string) => void;
   selectThread: (threadID: string) => void;
 };
 

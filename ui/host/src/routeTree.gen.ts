@@ -17,6 +17,7 @@ import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as TracesRouteImport } from './routes/traces'
 import { Route as ChatIndexRouteImport } from './routes/chat.index'
 import { Route as ChatThreadIdRouteImport } from './routes/chat.$threadId'
+import { Route as ChatHistoryRouteImport } from './routes/chat.history'
 import { Route as DashboardsIndexRouteImport } from './routes/dashboards.index'
 import { Route as DashboardsDashboardIdRouteImport } from './routes/dashboards.$dashboardId'
 import { Route as SettingsIngestRouteImport } from './routes/settings_.ingest'
@@ -61,6 +62,11 @@ const ChatThreadIdRoute = ChatThreadIdRouteImport.update({
   path: '/chat/$threadId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ChatHistoryRoute = ChatHistoryRouteImport.update({
+  id: '/chat/history',
+  path: '/chat/history',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DashboardsIndexRoute = DashboardsIndexRouteImport.update({
   id: '/dashboards/',
   path: '/dashboards/',
@@ -85,6 +91,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRoute
   '/traces': typeof TracesRoute
   '/chat/$threadId': typeof ChatThreadIdRoute
+  '/chat/history': typeof ChatHistoryRoute
   '/dashboards/$dashboardId': typeof DashboardsDashboardIdRoute
   '/settings/ingest': typeof SettingsIngestRoute
   '/chat/': typeof ChatIndexRoute
@@ -98,6 +105,7 @@ export interface FileRoutesByTo {
   '/settings': typeof SettingsRoute
   '/traces': typeof TracesRoute
   '/chat/$threadId': typeof ChatThreadIdRoute
+  '/chat/history': typeof ChatHistoryRoute
   '/dashboards/$dashboardId': typeof DashboardsDashboardIdRoute
   '/settings/ingest': typeof SettingsIngestRoute
   '/chat': typeof ChatIndexRoute
@@ -112,6 +120,7 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRoute
   '/traces': typeof TracesRoute
   '/chat/$threadId': typeof ChatThreadIdRoute
+  '/chat/history': typeof ChatHistoryRoute
   '/dashboards/$dashboardId': typeof DashboardsDashboardIdRoute
   '/settings_/ingest': typeof SettingsIngestRoute
   '/chat/': typeof ChatIndexRoute
@@ -127,6 +136,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/traces'
     | '/chat/$threadId'
+    | '/chat/history'
     | '/dashboards/$dashboardId'
     | '/settings/ingest'
     | '/chat/'
@@ -140,6 +150,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/traces'
     | '/chat/$threadId'
+    | '/chat/history'
     | '/dashboards/$dashboardId'
     | '/settings/ingest'
     | '/chat'
@@ -153,6 +164,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/traces'
     | '/chat/$threadId'
+    | '/chat/history'
     | '/dashboards/$dashboardId'
     | '/settings_/ingest'
     | '/chat/'
@@ -167,6 +179,7 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRoute
   TracesRoute: typeof TracesRoute
   ChatThreadIdRoute: typeof ChatThreadIdRoute
+  ChatHistoryRoute: typeof ChatHistoryRoute
   DashboardsDashboardIdRoute: typeof DashboardsDashboardIdRoute
   SettingsIngestRoute: typeof SettingsIngestRoute
   ChatIndexRoute: typeof ChatIndexRoute
@@ -231,6 +244,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatThreadIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/chat/history': {
+      id: '/chat/history'
+      path: '/chat/history'
+      fullPath: '/chat/history'
+      preLoaderRoute: typeof ChatHistoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/dashboards/': {
       id: '/dashboards/'
       path: '/dashboards'
@@ -263,6 +283,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRoute,
   TracesRoute: TracesRoute,
   ChatThreadIdRoute: ChatThreadIdRoute,
+  ChatHistoryRoute: ChatHistoryRoute,
   DashboardsDashboardIdRoute: DashboardsDashboardIdRoute,
   SettingsIngestRoute: SettingsIngestRoute,
   ChatIndexRoute: ChatIndexRoute,

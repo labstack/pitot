@@ -1,9 +1,9 @@
-import { Button, Group, Menu, SegmentedControl, Switch, Text, TextInput, Tooltip } from "@mantine/core";
-import { ArrowClockwise, CaretDown, Clock, ClockCounterClockwise, MagnifyingGlassMinus, PencilSimple } from "@phosphor-icons/react";
+import { ActionIcon, Button, Group, Menu, Switch, Text, TextInput, Tooltip } from "@mantine/core";
+import { ArrowClockwise, CaretDown, Clock, ClockCounterClockwise, Copy, DotsThree, MagnifyingGlassMinus, PencilSimple } from "@phosphor-icons/react";
 import { iconSize } from "../icons";
 import { useMediaQuery } from "@mantine/hooks";
 import { createPortal } from "react-dom";
-import { cloneElement, useEffect, useState } from "react";
+import { cloneElement, useEffect, useState, type ReactNode } from "react";
 import type { DashboardTime } from "../../../panels/types";
 import { Timestamp, type TimestampDescription } from "../timestamp";
 import { ranges, refreshes } from "./search";
@@ -28,10 +28,10 @@ export function RangeMenu({ time, onRange, onAbsolute, inHeader = false }: { tim
   const portal = inHeader && !phone;
   useEffect(() => { setHost(portal ? document.getElementById("shell-time-range") : null); }, [portal]);
   const trigger = (text: string, description?: TimestampDescription) => <Menu.Target>
-    <Button variant="default" size="sm" leftSection={<Clock />} rightSection={<CaretDown />} {...description}>{text}</Button>
+    <Button variant="default" size="sm" maw={300} leftSection={<Clock />} rightSection={<CaretDown />} {...description}><Text span inherit fw={400} truncate>{text}</Text></Button>
   </Menu.Target>;
   const menu = <Menu position="bottom-end" withinPortal opened={opened} onChange={setOpened}>
-    {time.from && time.to ? <Timestamp value={time.from} end={time.to} renderTarget={trigger} /> : trigger(timeLabel(time))}
+    {time.from && time.to ? <Timestamp value={time.from} end={time.to} precision="minute" renderTarget={trigger} /> : trigger(timeLabel(time))}
     <Menu.Dropdown miw={260}>
       <Menu.Label>Relative</Menu.Label>
       {ranges.map((range) => <Menu.Item key={range} onClick={() => onRange(range)} fw={time.range === range ? 600 : undefined}>{rangeLabel[range]}</Menu.Item>)}
@@ -49,22 +49,44 @@ export function RangeMenu({ time, onRange, onAbsolute, inHeader = false }: { tim
   return host ? createPortal(menu, host) : menu;
 }
 
-export function Toolbar({ time, refresh, compare, editing, fetching, updatedAt, onRange, onAbsolute, onZoomOut, onRefresh, onRefreshNow, onCompare, onEdit, onHistory, selecting = false }: {
+export function Toolbar({ time, refresh, compare, editing, fetching, updatedAt, onRange, onAbsolute, onZoomOut, onRefresh, onRefreshNow, onCompare, onEdit, onHistory, onDuplicate, selecting = false, variables }: {
   time: DashboardTime; refresh: string; compare: boolean; editing: boolean; fetching: boolean; updatedAt: number | null;
   onRange(range: string): void; onAbsolute(from: string, to: string): void; onZoomOut(): void; onRefresh(refresh: string): void; onRefreshNow(): void; onCompare(on: boolean): void; onEdit(): void; onHistory(): void;
+  onDuplicate?(): void;
   selecting?: boolean;
+  variables?: ReactNode;
 }) {
   const refreshButton = <Button variant="default" size="sm" px={10} aria-label="Refresh now" loading={fetching} onClick={onRefreshNow}><ArrowClockwise size={iconSize.action} /></Button>;
   return <Group gap="xs" wrap="wrap" role="group" aria-label="Dashboard controls">
     <RangeMenu inHeader time={time} onRange={onRange} onAbsolute={onAbsolute} />
     <Tooltip label="Zoom out"><Button variant="default" size="sm" px={10} aria-label="Zoom out" onClick={onZoomOut}><MagnifyingGlassMinus size={iconSize.action} /></Button></Tooltip>
-    <Group data-refresh-controls gap={4} wrap="nowrap">
+    <Button.Group data-refresh-controls>
       {updatedAt ? <Timestamp value={updatedAt} renderTarget={(_, exact) => cloneElement(refreshButton, exact)} /> : <Tooltip label="Refresh now">{refreshButton}</Tooltip>}
-      <SegmentedControl size="sm" aria-label="Auto refresh" value={refresh} onChange={onRefresh} data={refreshes.map((r) => ({ value: r, label: r === "off" ? "Off" : r }))} />
-    </Group>
-    <Switch size="sm" label="Compare with previous period" checked={compare} onChange={(e) => onCompare(e.currentTarget.checked)} />
-    <Button variant={editing ? "filled" : "default"} size="sm" leftSection={<PencilSimple />} onClick={onEdit}>{editing ? "Done" : "Edit layout"}</Button>
-    <Button variant="default" size="sm" leftSection={<ClockCounterClockwise />} onClick={onHistory}>History</Button>
+      <Menu position="bottom-end" withinPortal>
+        <Menu.Target>
+          <Button variant="default" size="sm" px={8} rightSection={<CaretDown />} aria-label={`Auto refresh: ${refresh}`}>{refresh === "off" ? "Off" : refresh}</Button>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Menu.Label>Auto refresh</Menu.Label>
+          {refreshes.map(value => <Menu.Item key={value} fw={value === refresh ? 600 : undefined} onClick={() => onRefresh(value)}>{value === "off" ? "Off" : `Every ${value}`}</Menu.Item>)}
+        </Menu.Dropdown>
+      </Menu>
+    </Button.Group>
+    <Switch visibleFrom="sm" size="sm" label="Compare with previous period" checked={compare} onChange={(e) => onCompare(e.currentTarget.checked)} />
+    <Button visibleFrom="sm" variant={editing ? "filled" : "default"} size="sm" leftSection={<PencilSimple />} onClick={onEdit}>{editing ? "Done" : "Edit layout"}</Button>
+    <Button visibleFrom="sm" variant="default" size="sm" leftSection={<ClockCounterClockwise />} onClick={onHistory}>History</Button>
+    <Menu position="bottom-end" withinPortal>
+      <Menu.Target>
+        <ActionIcon hiddenFrom="sm" variant="default" size="input-sm" aria-label="More dashboard controls"><DotsThree size={iconSize.action} /></ActionIcon>
+      </Menu.Target>
+      <Menu.Dropdown>
+        <Menu.CheckboxItem checked={compare} onChange={onCompare} closeMenuOnClick>Compare with previous period</Menu.CheckboxItem>
+        <Menu.Item leftSection={<PencilSimple />} onClick={onEdit}>{editing ? "Done editing" : "Edit layout"}</Menu.Item>
+        <Menu.Item leftSection={<ClockCounterClockwise />} onClick={onHistory}>History</Menu.Item>
+        {onDuplicate && <Menu.Item leftSection={<Copy />} onClick={onDuplicate}>Duplicate dashboard</Menu.Item>}
+      </Menu.Dropdown>
+    </Menu>
+    {variables}
     {selecting && <Text data-range-paused size="sm" c="dimmed" role="status">Paused while selecting</Text>}
   </Group>;
 }

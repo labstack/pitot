@@ -19,7 +19,7 @@ export const Code: Story = { play: enterCode };
 export const Error: Story = { parameters: { scenario: { signedOut: true, signInError: true } }, play: async context => {
   await enterCode(context);
   for (let i = 1; i <= 6; i++) await context.userEvent.type(context.canvas.getByRole("textbox", { name: `Verification code, digit ${i} of 6` }), String(i));
-  await expect(await context.canvas.findByRole("alert")).toHaveTextContent("Invalid or expired code");
+  await expect(await context.canvas.findByRole("alert")).toHaveTextContent("That code is wrong or has expired.");
   await expect(context.canvas.getByRole("textbox", { name: "Verification code, digit 1 of 6" })).toHaveFocus();
   await expect(context.canvas.getByRole("textbox", { name: "Verification code, digit 1 of 6" })).toHaveValue("");
 } };

@@ -17,6 +17,7 @@ import { pitotTheme, pitotCssVariables } from "../../theme";
 import { makeService, type CatalogService, type Scenario } from "../src/catalog/requests";
 import { createID } from "../src/id";
 import { storyNow } from "../src/catalog/fixtures";
+import { paletteControls } from "../src/palette/palette";
 import { pinUTC } from "./utc";
 import { assertTextLayout } from "./checks";
 import { assertScrollbarsClear } from "./scrollbars";
@@ -75,7 +76,14 @@ const preview: Preview = {
       await context.renderToCanvas();
     };
     if (context.parameters.__isPortableStory) channel.on(UPDATE_STORY_ARGS, onUpdate);
-    return () => { service.dispose(); services.delete(context); globalThis.Date = RealDate; restoreTimezone(); channel.off(UPDATE_STORY_ARGS, onUpdate); };
+    return () => {
+      paletteControls.close();
+      service.dispose();
+      services.delete(context);
+      globalThis.Date = RealDate;
+      restoreTimezone();
+      channel.off(UPDATE_STORY_ARGS, onUpdate);
+    };
   },
   afterEach: async context => {
     await document.fonts.ready;
