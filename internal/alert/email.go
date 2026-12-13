@@ -55,6 +55,7 @@ type EmailConfig struct {
 type EmailOptions struct {
 	Available          bool   `json:"available"`
 	Message            string `json:"message,omitempty"`
+	Reason             string `json:"reason,omitempty"`
 	DefaultDestination bool   `json:"default_destination"`
 	MaxRecipients      int    `json:"max_recipients"`
 	HourlyLimit        int    `json:"hourly_limit,omitempty"`
@@ -70,10 +71,12 @@ func (e *Engine) EnableEmail(cfg EmailConfig) {
 func (e *Engine) EmailOptions() EmailOptions {
 	options := EmailOptions{MaxRecipients: auth.MaxAlertEmailRecipients}
 	if e == nil {
+		options.Reason = "alerts_disabled"
 		options.Message = "Alert delivery is unavailable because alerts are disabled on this instance."
 		return options
 	}
 	if e.email == nil {
+		options.Reason = "email_not_configured"
 		options.Message = EmailUnavailableMessage
 		return options
 	}

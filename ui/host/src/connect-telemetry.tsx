@@ -82,7 +82,7 @@ service:
 
 const ingestTokensQuery = { queryKey: ingestTokensQueryKey, queryFn: () => getJSON<IngestTokenList>("/api/settings/ingest/tokens") };
 
-export function IngestTokensSummary() {
+export function IngestTokensSummary({ endpointOverride }: { endpointOverride: string }) {
   const canManage = useViewer().role === "admin";
   const tokens = useQuery({ ...ingestTokensQuery, enabled: canManage });
   const count = tokens.data?.tokens?.length;
@@ -90,7 +90,7 @@ export function IngestTokensSummary() {
   return <Stack gap="sm" align="flex-start">
     {count === 0 ? <Notice tone="warning" title="No active tokens">Create a token to start sending telemetry.</Notice>
       : count !== undefined && <Text size="sm" c="dimmed">{count} active {count === 1 ? "token" : "tokens"}</Text>}
-    <Anchor component={Link} to="/settings/ingest" size="sm" underline="always">Manage ingest tokens</Anchor>
+    <Anchor component={Link} to="/settings/ingest" state={{ ingestEndpointOverride: endpointOverride.trim() || undefined }} size="sm" underline="always">Manage ingest tokens</Anchor>
   </Stack>;
 }
 
@@ -115,12 +115,12 @@ function CreatedToken({ created, config, onDone }: { created: { name: string; va
   </Paper>;
 }
 
-export function IngestTokens() {
+export function IngestTokens({ endpointOverride }: { endpointOverride?: string }) {
   const canManage = useViewer().role === "admin";
-  return canManage ? <TokenManager /> : <Notice tone="info">Ask an administrator to create or revoke an ingest token.</Notice>;
+  return canManage ? <TokenManager endpointOverride={endpointOverride} /> : <Notice tone="info">Ask an administrator to create or revoke an ingest token.</Notice>;
 }
 
-function TokenManager() {
+function TokenManager({ endpointOverride }: { endpointOverride?: string }) {
   const queryClient = useQueryClient();
   const tokens = useQuery(ingestTokensQuery);
   const [name, setName] = useState("");
@@ -152,7 +152,7 @@ function TokenManager() {
       return response.json() as Promise<CreatedIngestToken>;
     },
     onSuccess: (data) => {
-      setCreated({ name: data.token.name, value: data.ingest_token, config: collectorConfig(data.suggested_endpoint, data.header_name, data.tls_configured) });
+      setCreated({ name: data.token.name, value: data.ingest_token, config: collectorConfig(endpointOverride || data.suggested_endpoint, data.header_name, data.tls_configured) });
       setName("");
       void refreshAfterChange();
     },
@@ -235,9 +235,8 @@ function TokenManager() {
   </>;
 }
 
-export function ConnectTelemetry() {
+export function ConnectTelemetry({ endpointOverride, onEndpointOverride }: { endpointOverride: string; onEndpointOverride(value: string): void }) {
   const settings = useQuery({ queryKey: ingestQueryKey, queryFn: () => getJSON<IngestSettings>("/api/settings/ingest") });
-  const [endpointOverride, setEndpointOverride] = useState("");
 
   // A page that has loaded stays loaded: one failed background refetch is not
   // a reason to replace a working screen with an alert.
@@ -258,7 +257,7 @@ export function ConnectTelemetry() {
         <Stack gap="xs" className="settings-connection-fields">
           <CopyCode key={endpoint} value={endpoint} field={{ label: "Endpoint" }} label="Copy endpoint" />
           <Text c="dimmed" size="sm">{overTLS(endpoint, tlsConfigured) ? "OTLP over gRPC, secured with TLS." : "OTLP over gRPC without TLS. Use a secure endpoint if you send telemetry across a public network."}</Text>
-          <TextInput label="Endpoint override" description="Enter the hostname and port your collector uses to reach Pitot." value={endpointOverride} onChange={event => setEndpointOverride(event.currentTarget.value)}
+          <TextInput label="Endpoint override" description="Enter the hostname and port your collector uses to reach Pitot." value={endpointOverride} onChange={event => onEndpointOverride(event.currentTarget.value)}
             className="settings-short-input" classNames={{ input: "code-entry-input" }} />
         </Stack>
         <Box className="settings-connection-fields">

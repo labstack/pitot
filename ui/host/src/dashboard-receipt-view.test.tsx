@@ -96,7 +96,7 @@ it.each(['create_dashboard','edit_dashboard'])('renders interrupted %s with mute
  const receipt=receiptForTurn([user(),call('save',name),result('save',{error:{code:'interrupted',message:'Tool execution was interrupted. The save may have completed.'}},'interrupted')],'u')!;
  const host=document.createElement('div');const root=createRoot(host);
  try{await act(async()=>root.render(view(receipt)));
- const notice=Array.from(host.querySelectorAll<HTMLElement>('[data-receipt-attention]')).find(el=>el.textContent==='The save was interrupted. It may still have completed.');
+ const notice=Array.from(host.querySelectorAll<HTMLElement>('[data-receipt-attention]')).find(el=>el.textContent==='The save was interrupted. It may have completed.');
  expect(notice).toBeDefined();expect(notice!.style.color).toBe('var(--mantine-color-dimmed)');expect(notice!.getAttribute('role')).not.toBe('alert');
  expect(host.textContent).not.toMatch(/Save failed|not saved/);
  expect(host.textContent?.match(/save was interrupted/g)).toHaveLength(1);

@@ -157,6 +157,22 @@ describe("AlertsPage", () => {
     expect(ui.getByText("35,712")).toBeTruthy();
   });
 
+  it("keeps a server rejection beside the fixed phone actions", async () => {
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media, matches: media.includes("48em"), addEventListener() {}, removeEventListener() {},
+    }));
+    create = async () => json({ code: "invalid_input", message: "The expression must return true or false." }, 400);
+    const { ui, wait, input } = await render();
+    const newRule = await ui.findByRole("button", { name: "New rule" });
+    await act(async () => newRule.click());
+    await input("Name", "Errors");
+    await input("Expression", "1");
+    const submit = ui.getByRole("button", { name: "Create rule" });
+    await act(async () => submit.click());
+    await wait(() => expect(within(submit.closest<HTMLElement>(".rule-form-footer")!).getByRole("alert").textContent)
+      .toContain("The expression must return true or false."));
+  });
+
   it("creates a rule from a template and shows the server's reason when it is rejected", async () => {
     create = async () => json({ code: "invalid_input", message: "invalid expression: undeclared reference to 'errors'" }, 400);
     const { ui, wait, input } = await render();

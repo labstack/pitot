@@ -13,7 +13,7 @@ export type Rule = {
 };
 export type RuleDraft = Omit<Rule, "id" | "created_at" | "updated_at" | "email_status" | "email_status_detail" | "email_status_at">;
 /** internal/alert/email.go EmailOptions. */
-export type EmailOptions = { available: boolean; message?: string; default_destination: boolean; max_recipients: number; hourly_limit?: number };
+export type EmailOptions = { available: boolean; message?: string; reason?: "alerts_disabled" | "email_not_configured"; default_destination: boolean; max_recipients: number; hourly_limit?: number };
 export type Alert = {
   id: string; rule_id: string; namespace: string; service: string; state: "pending" | "firing" | "resolved" | string; value?: number;
   fired_at?: string; resolved_at?: string; last_evaluated_at?: string; last_delivery_status?: string; last_delivery_at?: string; created_at: string;

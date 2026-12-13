@@ -1,1 +1,0 @@
-import{n as e}from"./settings-G-C8BlIR.js";var t=e;export{t as component};

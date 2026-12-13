@@ -88,6 +88,7 @@ function SettingsSection({ id, title, description, children }: { id: string; tit
 export default function Settings() {
   const { agentAvailable } = usePitotApp();
   const [hash] = useHash();
+  const [endpointOverride, setEndpointOverride] = useState("");
   const currentSection = hash || "#telemetry";
   const { account_ownership: ownership } = useRuntimeStatus();
   const canManage = useViewer().role === "admin";
@@ -98,17 +99,17 @@ export default function Settings() {
     <Box className="settings-layout">
       <Stack component="nav" aria-label="Settings sections" className="settings-navigation" gap={4}>
         <NavItem label="Telemetry" href="#telemetry" active={currentSection === "#telemetry"} current="location" />
-        <NavItem label="Ingest tokens" renderRoot={props => <Link {...props} to="/settings/ingest" />} />
+        <NavItem label="Ingest tokens" renderRoot={props => <Link {...props} to="/settings/ingest" state={{ ingestEndpointOverride: endpointOverride.trim() || undefined }} />} />
         {!agentAvailable && <NavItem label="Chat" href="#chat" active={currentSection === "#chat"} current="location" />}
         {account && <NavItem label="User accounts" href="#user-accounts" active={currentSection === "#user-accounts"} current="location" />}
         <NavItem label="Connected agents" href="#connected-agents" active={currentSection === "#connected-agents"} current="location" />
       </Stack>
       <Stack gap="xl" className="settings-content">
         <SettingsSection id="telemetry" title="Connect telemetry" description={<>Point an OpenTelemetry collector or SDK at this workspace. See <Anchor href={docs.ingest} underline="always">Sending telemetry</Anchor> for setup instructions.</>}>
-          <ConnectTelemetry />
+          <ConnectTelemetry endpointOverride={endpointOverride} onEndpointOverride={setEndpointOverride} />
         </SettingsSection>
         <SettingsSection id="ingest-tokens" title="Ingest tokens">
-          <IngestTokensSummary />
+          <IngestTokensSummary endpointOverride={endpointOverride} />
         </SettingsSection>
         {!agentAvailable && <SettingsSection id="chat" title="Chat">
           <Notice title="Chat is off" tone="info">
@@ -129,11 +130,11 @@ export default function Settings() {
 }
 
 /** /settings/ingest also serves as a sign-in return path. */
-export function IngestSettings() {
+export function IngestSettings({ endpointOverride }: { endpointOverride?: string } = {}) {
   return <Stack px={{ base: "md", sm: "xl" }} pt="lg" pb="xl" gap="lg">
     <BreadcrumbNav items={[{ label: "Settings", href: "/settings" }, { label: "Ingest tokens" }]}
       renderLink={({ href }, children) => <Anchor component={Link} to={href} inherit>{children}</Anchor>} />
     <PageHeader title="Ingest tokens" description="Create and revoke the tokens your collectors use to send telemetry." />
-    <Stack className="settings-content" gap="sm"><IngestTokens /></Stack>
+    <Stack className="settings-content" gap="sm"><IngestTokens endpointOverride={endpointOverride} /></Stack>
   </Stack>;
 }

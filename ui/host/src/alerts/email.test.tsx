@@ -13,7 +13,7 @@ import { AlertsPage } from "./page";
 const rule: Rule = { id: "r1", name: "Checkout errors", enabled: true, service: "checkout", expression: "error_rate > 0.05", for_seconds: 60, cooldown_s: 300, repeat_interval_s: 3600, notify_on_resolve: false, created_at: "", updated_at: "" };
 const available: EmailOptions = { available: true, default_destination: true, max_recipients: 3, hourly_limit: 30 };
 const smtpMessage = "Email delivery is unavailable because SMTP is not configured.";
-const unavailable: EmailOptions = { available: false, message: smtpMessage, default_destination: false, max_recipients: 3 };
+const unavailable: EmailOptions = { available: false, message: smtpMessage, reason: "email_not_configured", default_destination: false, max_recipients: 3 };
 const fetchMock = vi.fn<typeof fetch>();
 const cleanups: (() => void)[] = [];
 let rules: Rule[];
@@ -91,6 +91,15 @@ describe("alert rule email", () => {
     await wait(() => ui.getByText("Email isn't set up. Ask your server administrator to set it up."));
     expect(ui.queryByText(smtpMessage)).toBeNull();
     expect(field(ui).disabled).toBe(true);
+  });
+
+  it("explains that alerts are disabled without suggesting email setup", async () => {
+    options = { ...unavailable, reason: "alerts_disabled", message: "Alert delivery is unavailable because alerts are disabled on this instance." };
+    const { ui, wait, openNew } = await render();
+    await openNew();
+    await wait(() => expect(ui.getByText("Alerts are disabled on this server.")).toBeTruthy());
+    expect(field(ui).disabled).toBe(true);
+    expect(ui.queryByText(/Ask your server administrator to set it up/)).toBeNull();
   });
 
   it("keeps a saved rule editable without SMTP so its recipients can be removed", async () => {

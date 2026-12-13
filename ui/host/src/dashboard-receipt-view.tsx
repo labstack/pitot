@@ -44,9 +44,9 @@ export function DashboardReceiptView({ receipt, running = false, activity = "", 
     : diagnostics.has("dashboard") || receipt.stages.validation.state === "failed" || receipt.stages.preview.state === "failed"
       ? "Couldn't check the dashboard"
       : undefined;
-  const outcome = saveState === "interrupted" ? "The save was interrupted. It may still have completed."
+  const outcome = saveState === "interrupted" || (saveState === "incomplete" && !running)
+    ? "The save was interrupted. It may have completed."
     : saveState === "failed" ? saved ? `Couldn't save the latest changes. Version ${saved.version} is still saved.` : "Couldn't save the dashboard."
-    : !running && saveState === "incomplete" && !saved && !failure ? "The dashboard wasn't saved."
     : !running && !failure && !saved && panels.some(panel => panel.status === "not_run") ? "Some panels couldn't be checked."
     : undefined;
   const summary = [

@@ -27,6 +27,14 @@ export const CreatedToken: Story = { args: { path: "/settings/ingest" }, play: a
   await expect(canvas.getByRole("button", { name: "Copy token" })).toBeVisible();
 } };
 
+export const CreatedTokenWithOverride: Story = { play: async ({ canvas, userEvent }) => {
+  await userEvent.type(await canvas.findByLabelText("Endpoint override"), "https://custom.example.test:4317");
+  await userEvent.click(canvas.getByRole("link", { name: /^Ingest tokens$/ }));
+  await userEvent.type(await canvas.findByLabelText("Token name"), "edge-collector");
+  await userEvent.click(canvas.getByRole("button", { name: "Create token" }));
+  await expect(await canvas.findByText(/endpoint: "https:\/\/custom\.example\.test:4317"/)).toBeVisible();
+} };
+
 export const RevokeToken: Story = { args: { path: "/settings/ingest" }, play: async ({ canvas, userEvent }) => {
   const revoke = await canvas.findAllByRole("button", { name: "Revoke" });
   await userEvent.click(revoke[0]);

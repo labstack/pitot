@@ -63,6 +63,12 @@ export function RuleForm({ rule, onClose, onSave }: { rule?: Rule; onClose(): vo
   // Like the server, check headers only when they change, so other edits still save.
   const headers = draft.webhook_headers === rule?.webhook_headers ? undefined : headersProblem(draft.webhook_headers);
   const email = useQuery({ queryKey: emailOptionsKey, queryFn: ({ signal }) => getEmailOptions(signal), staleTime: 60_000, retry: false });
+  const emailHelp = email.data?.available
+    ? `Separate up to ${email.data.max_recipients} addresses with commas.${email.data.default_destination ? " Leave this and the webhook empty to use the default destination." : ""}`
+    : email.data?.reason === "alerts_disabled" ? "Alerts are disabled on this server."
+    : email.data?.reason === "email_not_configured" ? "Email isn't set up. Ask your server administrator to set it up."
+    : email.isError ? "Couldn't check whether email is available."
+    : email.data ? "Email delivery is unavailable." : undefined;
   const [emailText, setEmailText] = useState(() => (rule?.email_recipients ?? []).join(", "));
   const savedRecipients = (rule?.email_recipients?.length ?? 0) > 0;
   const recipientsChanged = JSON.stringify(draft.email_recipients ?? []) !== JSON.stringify(rule?.email_recipients ?? []);
@@ -136,8 +142,7 @@ export function RuleForm({ rule, onClose, onSave }: { rule?: Rule; onClose(): vo
       <Stack component="section" gap="md">
         <Title order={3}>Notifications</Title>
         <TextInput label="Email recipients" placeholder="oncall@example.com, team@example.com" disabled={!email.data?.available && !savedRecipients} value={emailText} error={recipients}
-          description={email.data?.available ? `Separate up to ${email.data.max_recipients} addresses with commas.${email.data.default_destination ? " Leave this and the webhook empty to use the default destination." : ""}`
-            : email.isError ? "Couldn't check whether email is set up." : email.data ? "Email isn't set up. Ask your server administrator to set it up." : undefined}
+          description={emailHelp}
           onChange={event => { const text = event.currentTarget.value, parsed = parseRecipients(text); setEmailText(text); set({ email_recipients: parsed.length > 0 ? parsed : undefined }); }} />
         <TextInput label="Webhook URL" value={draft.webhook_url ?? ""} onChange={event => set({ webhook_url: event.currentTarget.value })} />
         <Textarea label="Webhook headers" description="A JSON object with header names and values." autosize minRows={1} classNames={{ input: "code-entry-input" }} value={draft.webhook_headers ?? ""} error={headers} onChange={event => set({ webhook_headers: event.currentTarget.value })} />
@@ -146,14 +151,16 @@ export function RuleForm({ rule, onClose, onSave }: { rule?: Rule; onClose(): vo
         <Switch label="Notify when resolved" description="Send another notification when the alert clears." checked={draft.notify_on_resolve} onChange={event => set({ notify_on_resolve: event.currentTarget.checked })} />
         <Switch label="Enabled" description="Start evaluating this rule after you save it." checked={draft.enabled} onChange={event => set({ enabled: event.currentTarget.checked })} />
       </Stack>
-      {error && <Notice tone="danger" title="Couldn't save the rule">{error}</Notice>}
     </Stack>
-    <Group className="rule-form-footer" justify="space-between" gap="xs">
-      <Text size="sm" c="dimmed" id={reasonId} role="status">{blocked}</Text>
-      <Group gap="xs" ml="auto">
-        <Button variant="default" disabled={saving} onClick={discard.request}>Cancel</Button>
-        <Button loading={saving} disabled={!!blocked} aria-describedby={blocked ? reasonId : undefined} onClick={() => void save()}>{rule ? "Save rule" : "Create rule"}</Button>
+    <Stack className="rule-form-footer" gap="xs">
+      {error && <Notice tone="danger" title="Couldn't save the rule">{error}</Notice>}
+      <Group justify="space-between" gap="xs">
+        <Text size="sm" c="dimmed" id={reasonId} role="status">{blocked}</Text>
+        <Group gap="xs" ml="auto">
+          <Button variant="default" disabled={saving} onClick={discard.request}>Cancel</Button>
+          <Button loading={saving} disabled={!!blocked} aria-describedby={blocked ? reasonId : undefined} onClick={() => void save()}>{rule ? "Save rule" : "Create rule"}</Button>
+        </Group>
       </Group>
-    </Group>
+    </Stack>
   </Modal>;
 }

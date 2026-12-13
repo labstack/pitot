@@ -696,9 +696,44 @@ it('shows progress while the dashboard builds and reports an unfinished save',as
  const {root,emit,close}=await mountStreamChat();
  try{await emit({type:'RUN_STARTED',threadId:'thread-stream',runId:'run'});await emit({type:'TOOL_CALL_START',toolCallId:'pending',toolCallName:'create_dashboard',parentMessageId:'step'});await emit({type:'TOOL_CALL_ARGS',toolCallId:'pending',delta:'{}'});await emit({type:'TOOL_CALL_END',toolCallId:'pending'});
  expect(document.querySelector('[data-receipt-attention]')).toBeNull();expect(document.querySelector('[data-build-running]')).not.toBeNull();
- await emit({type:'RUN_FINISHED',threadId:'thread-stream',runId:'run'});await close();await vi.waitFor(()=>expect(document.querySelector('[data-build-running]')).toBeNull());expect(document.querySelector('[data-receipt-attention]')?.textContent).toContain("The dashboard wasn't saved.");
+ await emit({type:'RUN_FINISHED',threadId:'thread-stream',runId:'run'});await close();await vi.waitFor(()=>expect(document.querySelector('[data-build-running]')).toBeNull());expect(document.querySelector('[data-receipt-attention]')?.textContent).toContain("The save was interrupted. It may have completed.");
  }finally{await act(async()=>root.unmount());vi.unstubAllGlobals();document.body.innerHTML='';}
 });
+it.each([false, true])("reports an unknown save outcome after Stop and reload (earlier save: %s)", async earlierSave => {
+ const {root, emit, requests}=await mountStreamChat([], true);
+ const message = "The save was interrupted. It may have completed.";
+ const beginSave = async (id: string, toolCallName: string) => {
+  await emit({type:'TOOL_CALL_START',toolCallId:id,toolCallName,parentMessageId:id+'-step'});
+  await emit({type:'TOOL_CALL_ARGS',toolCallId:id,delta:'{}'});
+  await emit({type:'TOOL_CALL_END',toolCallId:id});
+ };
+ const confirmed = earlierSave ? [call('confirmed','create_dashboard'),result('confirmed',receiptFixture)] : [];
+ const pending = earlierSave ? 'edit_dashboard' : 'create_dashboard';
+ try {
+  await emit({type:'RUN_STARTED',threadId:'thread-stream',runId:'run'});
+  if(earlierSave) {
+   await beginSave('confirmed','create_dashboard');
+   await emit({type:'TOOL_CALL_RESULT',toolCallId:'confirmed',messageId:'confirmed-result',content:JSON.stringify(receiptFixture)});
+   await vi.waitFor(()=>expect(document.querySelector('[data-build-receipt]')?.textContent).toContain('Saved v2'));
+  }
+  await beginSave('pending',pending);
+  const stop = document.querySelector<HTMLButtonElement>('button[aria-label="Stop"]')!;
+  expect(stop).toBeTruthy();
+  expect(document.querySelector('[data-build-receipt]')?.textContent).not.toContain(message);
+  await act(async()=>stop.click());
+  await vi.waitFor(()=>expect(document.querySelector('[data-build-receipt]')?.textContent).toContain(message));
+  expect(document.querySelector('[data-build-receipt]')?.textContent?.includes('Saved v2')).toBe(earlierSave);
+ } finally { await act(async()=>root.unmount()); vi.unstubAllGlobals(); document.body.innerHTML=''; }
+ const stored = [...requests[0].messages, ...confirmed, call('pending',pending),
+  result('pending',{error:{code:'interrupted',message}},'interrupted')];
+ const loaded = await mountStreamChat(stored,false);
+ try {
+  const receipt = document.querySelector('[data-build-receipt]');
+  expect(receipt?.textContent).toContain(message);
+  expect(receipt?.textContent?.includes('Saved v2')).toBe(earlierSave);
+ } finally { await act(async()=>loaded.root.unmount()); vi.unstubAllGlobals(); document.body.innerHTML=''; }
+});
+
 it('renders nothing for an empty final-answer slot after the run',async()=>{
  const {root}=await mountStreamChat([{id:'user',role:'user',content:'Explain'},{id:'empty',role:'assistant',content:''}],false);
  try{expect(document.querySelector('[data-answer-position]')).toBeNull();expect(document.querySelector('.chat-message-meta')).toBeNull();}
@@ -708,7 +743,7 @@ it('renders nothing for an empty final-answer slot after the run',async()=>{
 it.each(['create_dashboard','edit_dashboard','restore_dashboard_version'])('keeps an interrupted %s out of chat error groups',async name=>{
  const messages=[user(),call('save',name),result('save',{error:{code:'interrupted',message:'Tool execution was interrupted. The save may have completed.'}},'interrupted')];
  const {root}=await mountStreamChat(messages,false);
- try{expect(document.body.textContent).toContain('The save was interrupted. It may still have completed.');expect(document.body.textContent).not.toMatch(/tool calls? failed|Save failed|not saved/);}
+ try{expect(document.body.textContent).toContain('The save was interrupted. It may have completed.');expect(document.body.textContent).not.toMatch(/tool calls? failed|Save failed|not saved/);}
  finally{await act(async()=>root.unmount());vi.unstubAllGlobals();document.body.innerHTML='';}
 });
 
