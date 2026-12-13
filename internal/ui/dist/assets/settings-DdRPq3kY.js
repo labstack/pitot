@@ -1,1 +1,0 @@
-import{n as e}from"./settings-vVYbq6Ae.js";var t=e;export{t as component};

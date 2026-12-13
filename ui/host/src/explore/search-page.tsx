@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChartBar, FloppyDisk, MagnifyingGlass, Question } from "@phosphor-icons/react";
 import { SearchDistribution } from "./search-distribution";
-import { rowModel } from "../../../panels/rows";
+import { logConstants, rowModel } from "../../../panels/rows";
 import type { DashboardSpec, Panel, PanelResult, Selection } from "../../../panels/types";
 import { ApiError, type Problem } from "../api-error";
 import { queryPanels, telemetrySchemaQuery } from "../dashboards/api";
@@ -54,6 +54,27 @@ function pickTerms(preset: Preset, picks: Picks): string {
   return terms.join(" ");
 }
 const volumeID = "log_volume";
+const unspecifiedID = "log_volume_unspecified";
+const histogramID = "trace_duration";
+const logLevels = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"];
+
+function distributionPanels(query: NonNullable<Panel["query"]>): Panel[] {
+  if (query.from === "spans") return [{
+    id: histogramID, title: "Trace duration", viz: "histogram",
+    query: { from: "spans", where: query.where, measures: ["count()"], histogram: { field: "trace_duration_ms", buckets: "log2" } },
+  }];
+  // Fixed measure columns bypass the categorical top-N folding. The engine
+  // accepts six measures per query, so count unrecognised and unspecified logs separately.
+  const volumeQuery = { from: "logs" as const, where: query.where, bucket: "auto" };
+  return [{
+    id: volumeID, title: "Log volume", viz: "timeseries",
+    query: { ...volumeQuery, measures: logLevels.map(level => `count_if(severity = '${level}') as ${level.toLowerCase()}`) },
+  }, {
+    id: unspecifiedID, title: "Unspecified log volume", viz: "timeseries",
+    query: { ...volumeQuery, measures: ["count() as unspecified"],
+      where: [...(query.where ?? []), `severity IS NULL OR severity NOT IN (${logLevels.map(level => `'${level}'`).join(", ")})`] },
+  }];
+}
 /** Rows rendered before "Show more": the search returns up to 1,000. */
 const rowPage = 100;
 /** The server's busy message tells a dashboard to refresh; this page runs one search. */
@@ -82,7 +103,7 @@ async function servicesQuery(query: Panel["query"]): Promise<string> {
   return `spans${filters ? ` where ${filters}` : ""} | count(), error_rate(), p95(duration) by service sort error_rate`;
 }
 
-type Ran = { text: string; terms: string; sort: string; window: string; panel: Panel; result: PanelDisplayResult; volume?: PanelResult };
+type Ran = { text: string; terms: string; sort: string; window: string; panel: Panel; result: PanelDisplayResult; distribution: PanelResult[] };
 
 export function SearchPage({ preset, search, onSearch, onSaved, onExplore }: {
   preset: Preset; search: ExploreSearch; onSearch(next: ExploreSearch, replace?: boolean): void; onSaved(dashboardId: string): void;
@@ -136,11 +157,10 @@ export function SearchPage({ preset, search, onSearch, onSaved, onExplore }: {
       written.current = filters;
       // A changed search is a new history entry; reruns of the same one replace it.
       onSearch({ ...searchNow.current, q: filters, sort: order, ...(changed ? { drill: undefined } : {}) }, !changed);
-      const volume: Panel = { id: volumeID, title: "Log volume", viz: "timeseries", query: { from: "logs", where: parsed.query.where, measures: ["count()"], by: ["severity"], bucket: "auto" } };
-      const panels = preset.viz === "logs" ? [panel, volume] : [panel];
+      const panels = [panel, ...distributionPanels(panel.query!)];
       const dashboard: DashboardSpec = { version: 1, name: preset.name, time, panels };
       const width = resultBox.current?.clientWidth || 960;
-      const results = await queryPanels({ dashboard, panels: panels.map(item => item.id), time, widths: { [panelID]: width, [volumeID]: width } }, abort.signal);
+      const results = await queryPanels({ dashboard, panels: panels.map(item => item.id), time, widths: Object.fromEntries(panels.map(item => [item.id, width])) }, abort.signal);
       if (abort.signal.aborted) return;
       const result = results.find(r => r.id === panelID);
       if (!result) throw new Error("The search returned no result.");
@@ -149,7 +169,7 @@ export function SearchPage({ preset, search, onSearch, onSaved, onExplore }: {
         return;
       }
       setRanAt(Date.now());
-      setRan({ text: filters, terms: picked, sort: order, window: windowKey, panel, result: classifyPanelResult(searchCopy(result), [panelID]), volume: results.find(item => item.id === volumeID) });
+      setRan({ text: filters, terms: picked, sort: order, window: windowKey, panel, result: classifyPanelResult(searchCopy(result), [panelID]), distribution: results.filter(item => item.id !== panelID) });
     } catch (failure) {
       if (abort.signal.aborted) return;
       if (failure instanceof ApiError && failure.problems.length > 0) { if (current.current === filters) setProblems(failure.problems); }
@@ -185,7 +205,10 @@ export function SearchPage({ preset, search, onSearch, onSaved, onExplore }: {
     const selected = drillSelection(last.panel, last.result, selection, {});
     if (selected) onSearchNow.current({ ...searchNow.current, drill: JSON.stringify(selected.target) });
   }, []);
+  const resultFrame = ran?.result.frame;
+  const ranPanel = ran?.panel;
   const controls = useMemo<RowControls>(() => ({
+    hiddenColumns: preset.viz === "traces" && ranPanel ? logConstants(ranPanel, resultFrame, true).map(item => item.name) : undefined,
     page: rowPage,
     columnOrder: preset.viz === "traces" ? ["start", "service", "operation", "trace_id", "duration_ms", "status"] : undefined,
     details: preset.viz === "logs" ? row => <LogDetails row={row} onTrace={() => { const last = ranNow.current; if (last) openRow(rowModel(last.panel, last.result).selection(row)); }} /> : undefined,
@@ -195,8 +218,9 @@ export function SearchPage({ preset, search, onSearch, onSaved, onExplore }: {
       const next = [/\bor\b/i.test(typedText) ? `(${typedText})` : typedText, `-${field}:${quoted(value)}`].filter(Boolean).join(" ");
       setText(next); void executeNow.current(next, sortNow.current);
     } : undefined,
-  }), [preset.viz, openRow]);
+  }), [preset.viz, openRow, ranPanel, resultFrame]);
   const stale = ran !== undefined && (ran.text !== text || ran.terms !== terms || ran.sort !== sort || ran.window !== windowKey);
+  const hasRows = ran?.result.status === "ok" && Boolean(ran.result.frame?.rows);
   const canSave = ran !== undefined && !stale && !running && ran.result.status === "ok" && (ran.result.frame?.rows ?? 0) > 0;
 
   return <Stack gap="md" px={{base:"md",sm:"xl"}} pt="lg" pb="xl" maw={1600} mx="auto" data-search-page={preset.viz}>
@@ -229,16 +253,15 @@ export function SearchPage({ preset, search, onSearch, onSaved, onExplore }: {
         {stale && <Text size="sm" fw={600} role="status">Result of the last search · filters have changed</Text>}
         <PanelCard resultMode panel={ran.panel} title={`${preset.name} results`} result={ran.result} loading={running} group={`search-${preset.viz}`} editing={false} agentAvailable={false}
           range={time.range} onRetry={() => void execute(ran.text, ran.sort)}
-          beforeResult={<Stack gap="xs" px="md" py="sm">
-            {ran.result.status === "ok" && <SearchDistribution logs={preset.viz === "logs"} result={ran.result} volume={ran.volume} />}
-            <Group justify="flex-end"><NativeSelect size="xs" aria-label="Order" value={sort} data={[...preset.sorts]} onChange={event => onSearch({ ...search, sort: event.currentTarget.value })} /></Group>
-          </Stack>}
-          resultActions={<>
-            <Menu.Item leftSection={<FloppyDisk />} disabled={!canSave} onClick={() => setSaving(ran.panel)}>Save to dashboard</Menu.Item>
+          resultHeading={hasRows ? (preset.viz === "logs" ? "Log volume by severity" : "Trace duration") : undefined}
+          resultControls={hasRows && <NativeSelect size="xs" aria-label="Order" value={sort} data={[...preset.sorts]} onChange={event => onSearch({ ...search, sort: event.currentTarget.value })} />}
+          beforeResult={hasRows && <Box px="md" pb="sm"><SearchDistribution logs={preset.viz === "logs"} results={ran.distribution} /></Box>}
+          resultActions={(canSave || hasRows && preset.viz === "traces" && onExplore) ? <>
+            {canSave && <Menu.Item leftSection={<FloppyDisk />} onClick={() => setSaving(ran.panel)}>Save to dashboard</Menu.Item>}
             {preset.viz === "traces" && onExplore && <Menu.Item leftSection={<ChartBar />} onClick={() => {
               void servicesQuery(ran.panel.query).then(onExplore, (failure: unknown) => setError(failure instanceof Error ? failure.message : "Request failed"));
             }}>Span error rates by service</Menu.Item>}
-          </>}
+          </> : undefined}
           onClearFilter={stale || (!ran.text && !ran.terms) ? undefined : () => {
             setText("");
             onSearch({ ...search, q: "", picks: undefined });
@@ -259,5 +282,5 @@ function SlowerThan({ value, onCommit }: { value?: string; onCommit(value?: stri
     const next = typeof draft === "number" && draft >= 1 ? String(Math.min(maxSlower, Math.floor(draft))) : undefined;
     if (next !== value) onCommit(next);
   };
-  return <NumberInput aria-label="Slower than (ms)" placeholder="Min duration (ms)" hideControls size="sm" w={142} min={1} max={maxSlower} clampBehavior="strict" value={draft} onChange={setDraft} onBlur={commit} onKeyDown={event => { if (event.key === "Enter") commit(); }} />;
+  return <NumberInput aria-label="Min duration (ms)" placeholder="Min duration (ms)" hideControls size="sm" w={142} min={1} max={maxSlower} clampBehavior="strict" value={draft} onChange={setDraft} onBlur={commit} onKeyDown={event => { if (event.key === "Enter") commit(); }} />;
 }

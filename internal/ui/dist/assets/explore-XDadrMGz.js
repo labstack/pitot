@@ -1,0 +1,1 @@
+import{Ar as e,_n as t,l as n,o as r,u as i}from"./index-k-HUokMy.js";import{t as a}from"./page-DCdpmJGp.js";var o=e();function s(){let e=n(r.useSearch()),s=t();return(0,o.jsx)(a,{search:e,onSearch:(e,t)=>void s({to:`/explore`,search:i(e),replace:t}),onSaved:e=>void s({to:`/dashboards/$dashboardId`,params:{dashboardId:e}})})}export{s as component};

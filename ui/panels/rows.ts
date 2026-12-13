@@ -10,9 +10,10 @@ export function frameRows(frame: Frame): Record<string, Cell>[] {
 }
 
 /** Only context dimensions can be folded; messages, IDs and severity remain. */
-export function logConstants(panel: Panel, frame?: Frame): { name: string; value: string }[] {
-  if (panel.viz !== "logs" || !frame || frame.rows < 2) return [];
+export function logConstants(panel: Panel, frame?: Frame, foldTraceNamespace = false): { name: string; value: string }[] {
+  if (!frame || frame.rows < 2 || panel.viz !== "logs" && !(foldTraceNamespace && panel.viz === "traces")) return [];
   return frame.columns.flatMap((c,i) => {
+    if (panel.viz === "traces" && c.name !== "namespace") return [];
     if (c.role !== "dimension" || c.type !== "string" || ["body","body_template","severity","status"].includes(c.name) || /(^id$|_id$)/.test(c.name)) return [];
     const value = frame.values[i][0];
     return typeof value === "string" && value !== "" && frame.values[i].slice(0,frame.rows).every(v => v === value) ? [{name:c.name,value}] : [];

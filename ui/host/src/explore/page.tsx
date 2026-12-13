@@ -1,5 +1,5 @@
 import { LiveDataMeta } from "../live-data-meta";
-import { PageHeader, Notice } from "@labstack/ui";
+import { DataState, PageHeader, Notice } from "@labstack/ui";
 import { Box, Button, Group, SegmentedControl, Stack, Tabs, Text, Tooltip, VisuallyHidden } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
@@ -332,7 +332,7 @@ export function ExplorePage({ search, onSearch, onSaved, context }: {
       </Group>;
 
   return <Stack gap="md" px={context?.footer ? 0 : {base:"md",sm:"xl"}} pt={context?.footer ? 0 : "lg"} pb={context?.footer ? 0 : "xl"} w="100%" maw={1600} mx="auto" data-explore>
-    {!context && <PageHeader title="Explore" description="Ask a question of your telemetry." meta={runAt && <LiveDataMeta freshnessOnly updatedAt={runAt} />} />}
+    {!context && <PageHeader title="Explore" description="Ask a question of your telemetry."  />}
     <RangeMenu inHeader={!context} time={time} onRange={range => pickWindow({ ...search, range, from: undefined, to: undefined })} onAbsolute={(from, to) => pickWindow({ ...search, from, to })} />
     <Tabs value={search.tab} onChange={value => void openTab(value === "sql" || value === "builder" ? value : "query")} keepMounted={false}>
       <Tabs.List>
@@ -342,11 +342,11 @@ export function ExplorePage({ search, onSearch, onSaved, context }: {
       </Tabs.List>
       <Tabs.Panel value="query" pt="sm">
         <Stack gap="xs">
-          {text.trim() && !problems.length && <Text id={help} size="xs" c="dimmed">Press Enter to run.</Text>}
           {readOnlyText && <Text size="xs" c="dimmed" data-pitotql-readonly>This query is edited in the Builder: {formatted?.reason ?? "it is too large for the text editor"}.</Text>}
           <div>
             <PitotqlEditor value={text} readOnly={readOnlyText} placeholder="spans | count() by service" onChange={(value, kept) => { cancelFormat(); setText(value); setProblems(kept?.problems ?? []); setNotices(kept?.notices ?? []); setFormatted(undefined); }} onRun={() => { if (!text.trim()) setEmptyRun(count => count + 1); void execute("query", text, search.viz, readOnlyText ? built : undefined); }} problems={problems} notices={notices} describedBy={text.trim() && !problems.length ? help : undefined}
               complete={(value, cursor, signal) => completePitotql({ text: value, cursor, ...(time.from && time.to ? { from: time.from, to: time.to } : { window: time.range }) }, signal)} />
+            {text.trim() && !problems.length && <Text id={help} size="xs" c="dimmed" mt={4}>Press Enter to run.</Text>}
             {/* The live region stays mounted so additions to it are announced; each Enter adds a new node. It sits with the editor so it takes no gap while empty. */}
             <Text size="xs" c="dimmed" mt={emptyShown ? 4 : 0} aria-live="polite" data-pitotql-empty>{emptyShown && <span key={emptyRun}>Type a query to run, for example <code>spans | count() by service</code>.</span>}</Text>
           </div>
@@ -379,7 +379,7 @@ export function ExplorePage({ search, onSearch, onSaved, context }: {
       <Group gap="xs">
         <Button ref={runButton} loading={running} disabled={search.tab === "builder" ? !built || formatProblems.length > 0 || builderInvalid : !source.trim()}
           onClick={() => void (search.tab === "builder" ? runBuilder(search.viz) : execute(kind, source, search.viz, readOnlyText ? built : undefined))}>Run</Button>
-        {kind === "query" && compatible.length > 0 && <SegmentedControl size="xs" aria-label="Visualization" value={run?.panel.viz ?? search.viz ?? ""}
+        {kind === "query" && compatible.length > 0 && <SegmentedControl className="explore-viz-picker" size="xs" aria-label="Visualization" value={run?.panel.viz ?? search.viz ?? ""}
           onChange={value => void (search.tab === "builder" ? runBuilder(value as Viz) : execute("query", text, value as Viz, readOnlyText ? built : undefined))}
           data={compatible.map(c => ({ value: c.viz, disabled: !satisfied(c), label: !satisfied(c)
             ? <Tooltip label={`Needs ${c.requires.map(r => requirementLabel[r]).join(" and ")}; set them after saving`}><span>{vizLabel[c.viz]}</span></Tooltip>
@@ -394,11 +394,15 @@ export function ExplorePage({ search, onSearch, onSaved, context }: {
     {savingError && <Notice tone="danger" title="Not saved">{savingError}</Notice>}
     <Box ref={resultBox}>
       {run ? <Stack gap="xs">
+        {runAt && !context && <LiveDataMeta freshnessOnly updatedAt={runAt} />}
         {resultMessage ? <Text size="sm" role="status">{resultMessage}</Text> : <VisuallyHidden role="status">Result</VisuallyHidden>}
         <PanelCard resultMode panel={run.panel} title="Query results" result={run.result} loading={running} group="explore" editing={false} agentAvailable={false}
             range={time.range} onRetry={() => void execute(run.kind, run.source, run.panel.viz, readOnlyText ? built : undefined)} traceLinks="button"
             onPoint={drills ? selection => { const selected = drillSelection(run.panel, run.result, selection, vars); if (selected) onSearch({ ...search, drill: JSON.stringify(selected.target) }); } : undefined} />
-      </Stack> : running ? <Text c="dimmed" size="sm" role="status" data-explore-running>Running the query…</Text> : search.tab === "query" && !text.trim() && !emptyShown && <Text c="dimmed" size="sm" data-explore-empty>Type a query above and press Enter.</Text>}
+      </Stack> : running ? <Text c="dimmed" size="sm" role="status" data-explore-running>Running the query…</Text> : search.tab === "query" && !text.trim() && !emptyShown && <Box data-explore-empty>{context
+        ? <Text c="dimmed" size="sm">Type a query above and press Enter.</Text>
+        : <DataState state="empty" empty={{ title: "No query run", description: "Type a query above and press Enter." }} />}
+      </Box>}
     </Box>
     {context?.footer && <Group justify="flex-end" pt="md" style={{ borderTop: "1px solid var(--labstack-border-soft)" }}>{saveActions}</Group>}
     {run && <DrillDrawer client={exploreDrillClient} spec={{ version: 1, name: context?.spec.name ?? "Explore", time, variables, panels: [run.panel] }} time={time} vars={vars} target={parseDrill(search.drill)}

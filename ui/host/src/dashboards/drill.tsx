@@ -99,14 +99,14 @@ export function DrillDrawer({
       closeButtonProps={{ "aria-label": target?.trace_id ? "Close trace" : "Close selection" }}
       title={
         !panel ? "Panel selection unavailable"
+          : target?.trace_id ? <Text size="sm" c="dimmed">Trace</Text>
           : traceList ? "Example traces"
-          : target?.trace_id ? "Trace"
           : `Logs in ${panel.title}`
       }
       position="right"
       size={target?.trace_id ? "100%" : "xl"}
     >
-      {traceList && panel && <Text c="dimmed" size="sm" mb="sm">{panel.title}</Text>}
+      {traceList && !target?.trace_id && panel && <Text c="dimmed" size="sm" mb="sm">{panel.title}</Text>}
       {target?.trace_id && !directTrace && <Button variant="subtle" leftSection={<ArrowLeft />} px={0} mb="sm" onClick={() => {
         const { trace_id: _traceId, namespace: _namespace, ...next } = target;
         onChange(next);

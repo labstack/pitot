@@ -70,4 +70,21 @@ func TestTracesNegatedTermExcludesWholeTraces(t *testing.T) {
 			}
 		})
 	}
+	t.Run("histogram counts each matching root once after whole-trace exclusions", func(t *testing.T) {
+		where := []string{"(service IS NULL OR service != 'load-generator')"}
+		d := Dashboard{Name: "Traces", Time: Time{Range: "1h"}, Panels: []Panel{{
+			ID: "h", Title: "Trace duration", Viz: "histogram",
+			Query: &Spec{From: "spans", Where: where, Measures: []string{"count()"}, Histogram: &Histogram{Field: "trace_duration_ms", Buckets: "log2"}},
+		}}}
+		got, err := e.Run(t.Context(), RunRequest{Dashboard: d})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Front has a 30 ms root and a 10 ms child. The other roots were excluded.
+		f := got[0].Frame
+		if got[0].Status != StatusOK || f == nil || f.Rows != 1 || f.Values[0][0] != float64(16) || f.Values[2][0] != float64(1) {
+			t.Fatalf("expected one matching root in [16, 32), got %+v", got[0])
+		}
+	})
+
 }

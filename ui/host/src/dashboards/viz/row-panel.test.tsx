@@ -67,9 +67,9 @@ it.each(["text", "link", "button"])("names trace ID %s from its visible text and
   expect(link.style.overflow).toBe("hidden");
   expect(link.style.textOverflow).toBe("ellipsis");
   expect(link.style.whiteSpace).toBe("nowrap");
-  expect(link.textContent).toBe(id.slice(-8));
+  expect(link.textContent).toBe(id.slice(0, 8));
   expect(link.hasAttribute("aria-label")).toBe(false);
-  if (surface !== "text") expect(within(container).getByRole(surface, {name: id.slice(-8)})).toBe(link);
+  if (surface !== "text") expect(within(container).getByRole(surface, {name: id.slice(0, 8)})).toBe(link);
   expect(link.title).toBe(id);
 });
 

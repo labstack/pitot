@@ -32,11 +32,11 @@ export function TraceDetailView({ result, dark, onSpan, loadSpan }: { result: Re
   return <Stack gap="md">
     <Stack gap={4}>
       <Group gap="xs">
-        <Title order={2} size="h3" style={{ overflowWrap: "anywhere" }}>{root ? <>{root.operation} <Text span inherit fw={400} c="dimmed">· {root.service}</Text></> : "Trace details"}</Title>
+        <Title order={2} fz="xl" style={{ overflowWrap: "anywhere" }}>{root ? <>{root.operation} <Text span inherit fw={400} c="dimmed">· {root.service}</Text></> : "Trace details"}</Title>
         <StatusBadge tone={data.has_error ? "danger" : "success"}>{data.has_error ? "Error" : "OK"}</StatusBadge>
       </Group>
       <Text size="sm" c="dimmed">{duration(data.duration_ms)} · {plural(data.span_count, "span")} · {plural(data.service_count, "service")}{root && <> · <Timestamp inherit value={root.start} /></>}</Text>
-      <Box w="fit-content"><TraceIdCopy value={data.trace_id}><Text size="sm" ff="monospace" title={data.trace_id}>Trace {shortTraceId(data.trace_id)}</Text></TraceIdCopy></Box>
+      <Box w="fit-content"><TraceIdCopy value={data.trace_id}><Text size="sm" c="dimmed">Trace <Text span inherit ff="monospace" title={data.trace_id}>{shortTraceId(data.trace_id)}</Text></Text></TraceIdCopy></Box>
     </Stack>
     {data.spans.length > 0 ? <>
       <Tabs value={view} onChange={value => value && setView(value)} keepMounted={false}><Group justify="space-between"><Tabs.List aria-label="Trace view"><Tabs.Tab value="waterfall">Waterfall</Tabs.Tab><Tabs.Tab value="flame">Flame graph</Tabs.Tab></Tabs.List>{view === "waterfall" && <Switch label="Critical path" checked={showCriticalPath} onChange={event => setShowCriticalPath(event.currentTarget.checked)} />}</Group>

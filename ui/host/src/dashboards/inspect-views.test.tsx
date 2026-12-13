@@ -11,6 +11,29 @@ vi.mock("./echart-canvas",()=>({EChartCanvas:()=> <div/>}));
 const cleanups:(()=>void)[]=[];
 afterEach(async()=>{await act(async()=>cleanups.splice(0).forEach(fn=>fn()));vi.restoreAllMocks();document.body.innerHTML="";});
 const result:PanelResult={id:"p",status:"ok",elapsed_ms:1,frame:{columns:[{name:"calls",type:"number",role:"measure"}],values:[[1]],rows:1}};
+it("can leave result Data view after switching visualization to table", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  cleanups.push(() => root.unmount());
+  const draw = (viz: Panel["viz"]) => act(async () => root.render(<MantineProvider env="test"><PanelCard
+    resultMode panel={{ id: "p", title: "Query", viz }} title="Query results" result={result}
+    loading={false} group="g" editing={false} agentAvailable={false}
+  /></MantineProvider>));
+  const choose = async (view: "Data" | "Chart") => {
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Results menu"]')!.click());
+    await vi.waitFor(() => expect(document.querySelector(`[data-panel-view="${view}"]`)).not.toBeNull());
+    await act(async () => document.querySelector<HTMLElement>(`[data-panel-view="${view}"]`)!.click());
+  };
+  await draw("bar");
+  await choose("Data");
+  await draw("table");
+  expect(host.querySelector("[data-panel-data] tbody tr")).not.toBeNull();
+  await choose("Chart");
+  expect(host.querySelector("[data-panel-data]")).toBeNull();
+  expect(host.querySelector("tbody tr")).not.toBeNull();
+});
+
 it("uses the panel description as the subtitle and offers inspection in the menu", async () => {
   const host = await render({ id: "p", title: "Requests", description: "Requests grouped by service.", viz: "table", drill: "traces" });
   expect(host.querySelector("[data-panel-subtitle]")?.textContent).toBe("Requests grouped by service.");

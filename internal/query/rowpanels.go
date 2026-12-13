@@ -34,14 +34,13 @@ func compileRows(p *Panel, filters []Filter, scope Scope) (Compiled, error) {
 	return compileRowsWhere(p, where, args, scope)
 }
 
-// compileTraceRows lists traces with a span in the window that matches every
-// filter. A negated term (Filter.Negated) instead drops each trace with a span
-// in the window that the term excludes, so excluding a row's service removes
-// that row.
-func compileTraceRows(p *Panel, sig *signal, filters []Filter, scope Scope) (Compiled, error) {
+// traceCandidates finds traces with a span in the window that matches every
+// filter. A negated filter excludes the whole trace if any span violates it.
+// A list ranks and limits candidates. A distribution needs every candidate.
+func traceCandidates(p *Panel, sig *signal, filters []Filter, scope Scope, limit int) (string, []any, error) {
 	window, windowArgs, err := buildWhere(sig, nil, scope)
 	if err != nil {
-		return Compiled{}, err
+		return "", nil, err
 	}
 	var hits, misses []string
 	var hitArgs, missArgs []any
@@ -51,7 +50,7 @@ func compileTraceRows(p *Panel, sig *signal, filters []Filter, scope Scope) (Com
 		}
 		clause, values, err := filterClause(f, scope)
 		if err != nil {
-			return Compiled{}, err
+			return "", nil, err
 		}
 		if f.Negated {
 			misses, missArgs = append(misses, clause+" IS NOT TRUE"), append(missArgs, values...)
@@ -62,27 +61,37 @@ func compileTraceRows(p *Panel, sig *signal, filters []Filter, scope Scope) (Com
 	if p.Query.Sort == "errors" {
 		hits = append(hits, "status = 'STATUS_CODE_ERROR'")
 	}
-	order, rank := "duration_ms DESC,trace_id,namespace", "max(duration_ms) DESC"
+	rank := "max(duration_ms) DESC"
 	if p.Query.Sort == "+start" {
-		order, rank = "start_time ASC,trace_id,namespace", "min(start_time) ASC"
+		rank = "min(start_time) ASC"
 	}
-	limit := min(rowLimitForPanel(p)+1, 1001)
-	var candidates string
-	var args []any
-	if len(misses) == 0 {
-		candidates = fmt.Sprintf("SELECT namespace,trace_id FROM spans WHERE %s AND trace_id<>'' GROUP BY namespace,trace_id ORDER BY %s,namespace,trace_id LIMIT %d", strings.Join(append([]string{window}, hits...), " AND "), rank, limit)
-		args = append(windowArgs, hitArgs...)
-	} else {
-		// One scan flags each span as a hit and as a miss; a trace qualifies
-		// with a hit and no miss, ranked by its hits alone.
-		hit := "TRUE"
-		if len(hits) > 0 {
-			hit = "coalesce(" + strings.Join(hits, " AND ") + ", FALSE)"
+	order := func(rank string) string {
+		if limit == 0 {
+			return ""
 		}
-		rank = strings.Replace(rank, ")", ") FILTER (WHERE hit)", 1)
-		candidates = fmt.Sprintf("SELECT namespace,trace_id FROM (SELECT namespace,trace_id,duration_ms,start_time,%s AS hit,%s AS miss FROM spans WHERE %s AND trace_id<>'') WHERE hit OR miss GROUP BY namespace,trace_id HAVING bool_or(hit) AND NOT bool_or(miss) ORDER BY %s,namespace,trace_id LIMIT %d",
-			hit, strings.Join(misses, " OR "), window, rank, limit)
-		args = append(append(hitArgs, missArgs...), windowArgs...)
+		return fmt.Sprintf(" ORDER BY %s,namespace,trace_id LIMIT %d", rank, limit)
+	}
+	if len(misses) == 0 {
+		return fmt.Sprintf("SELECT namespace,trace_id FROM spans WHERE %s AND trace_id<>'' GROUP BY namespace,trace_id%s", strings.Join(append([]string{window}, hits...), " AND "), order(rank)), append(windowArgs, hitArgs...), nil
+	}
+	hit := "TRUE"
+	if len(hits) > 0 {
+		hit = "coalesce(" + strings.Join(hits, " AND ") + ", FALSE)"
+	}
+	rank = strings.Replace(rank, ")", ") FILTER (WHERE hit)", 1)
+	return fmt.Sprintf("SELECT namespace,trace_id FROM (SELECT namespace,trace_id,duration_ms,start_time,%s AS hit,%s AS miss FROM spans WHERE %s AND trace_id<>'') WHERE hit OR miss GROUP BY namespace,trace_id HAVING bool_or(hit) AND NOT bool_or(miss)%s",
+		hit, strings.Join(misses, " OR "), window, order(rank)), append(append(hitArgs, missArgs...), windowArgs...), nil
+}
+
+func compileTraceRows(p *Panel, sig *signal, filters []Filter, scope Scope) (Compiled, error) {
+	limit := min(rowLimitForPanel(p)+1, 1001)
+	candidates, args, err := traceCandidates(p, sig, filters, scope, limit)
+	if err != nil {
+		return Compiled{}, err
+	}
+	order := "duration_ms DESC,trace_id,namespace"
+	if p.Query.Sort == "+start" {
+		order = "start_time ASC,trace_id,namespace"
 	}
 	text := checkedTraceRowsSQL(candidates, order, limit)
 	args = append(args, scope.Start.UTC(), scope.End.UTC())

@@ -1,4 +1,4 @@
-import { Stack, Text, useComputedColorScheme } from "@mantine/core";
+import { Text, useComputedColorScheme } from "@mantine/core";
 import { useMemo } from "react";
 import { seriesSlot, statusHex } from "../../../chart";
 import { duration, exactTimestamp, formatTimeAxis } from "../../../format";
@@ -12,15 +12,17 @@ import { statusLabel } from "../dashboards/viz/status-label";
 
 const severities = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL", "—"];
 
-function logVolume(result: PanelResult, dark: boolean) {
-  if (result.status !== "ok" || !result.frame?.rows) return;
+function logVolume(results: PanelResult[], dark: boolean) {
+  const result = results.find(item => item.status === "ok" && item.frame?.rows);
+  if (!result) return;
   const byLevel = new Map<string, Map<number, number>>();
-  for (const series of toSeries(result.frame)) {
-    // Fold spelling and numeric variants into the same severity.
-    const level = severityLabel(series.name);
-    const counts = byLevel.get(level) ?? new Map<number, number>();
-    for (const [at, count] of series.points) counts.set(at, (counts.get(at) ?? 0) + (count ?? 0));
-    byLevel.set(level, counts);
+  for (const item of results) {
+    if (item.status !== "ok" || !item.frame) continue;
+    for (const series of toSeries(item.frame)) {
+      if (!series.points.some(([, count]) => count && count > 0)) continue;
+      const level = severityLabel(series.name);
+      byLevel.set(level, new Map(series.points.map(([at, count]) => [at, count ?? 0])));
+    }
   }
   const populated = [...new Set([...byLevel.values()].flatMap(counts => [...counts.keys()]))].sort((a, b) => a - b);
   if (!populated.length) return;
@@ -34,7 +36,7 @@ function logVolume(result: PanelResult, dark: boolean) {
     : populated;
   const status = statusHex(dark);
   const theme = chartThemeFor(dark);
-  const colors = [theme.muted, theme.text, status.info, status.warn, status.bad, status.bad, theme.muted];
+  const colors = [theme.muted, theme.muted, status.info, status.warn, status.bad, status.bad, theme.muted];
   return {
     categories: times.map(time => exactTimestamp(time)),
     format: (_label: string, i: number) => formatTimeAxis(times[i], step && step >= 86_400_000 ? "day" : undefined),
@@ -48,41 +50,46 @@ function logVolume(result: PanelResult, dark: boolean) {
       return counts ? [{
         type: "bar", name: level === "—" ? "Unspecified" : statusLabel(level),
         stack: "severity", data: times.map(time => counts.get(time) ?? 0),
-        itemStyle: { color: colors[i], ...(level === "FATAL" ? { decal: { symbol: "rect", dashArrayX: [1, 0], dashArrayY: [2, 4] } } : {}) },
+        itemStyle: { color: colors[i], opacity: level === "TRACE" ? 0.66 : level === "—" ? 0.46 : 1, ...(level === "FATAL" ? { decal: { symbol: "rect", dashArrayX: [1, 0], dashArrayY: [2, 4] } } : {}) },
       }] : [];
     }),
   };
 }
 
-const durationBounds = [1, 10, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
-
 function traceHistogram(frame: Frame, dark: boolean) {
-  const durations = frame.values[frame.columns.findIndex(column => column.name === "duration_ms")];
-  if (!durations?.length) return;
-  const counts = Array<number>(durationBounds.length + 1).fill(0);
-  for (const ms of durations) {
-    if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) continue;
-    const bin = durationBounds.findIndex(bound => ms < bound);
-    counts[bin === -1 ? durationBounds.length : bin]++;
+  const column = (name: string) => frame.values[frame.columns.findIndex(item => item.name === name)] ?? [];
+  const lower = column("bucket_lower"), upper = column("bucket_upper"), count = column("count");
+  const buckets = new Map<number, { high: number | null; count: number }>();
+  lower.forEach((low, i) => {
+    if (typeof low === "number" && typeof count[i] === "number" && count[i] > 0) {
+      buckets.set(low, { high: typeof upper[i] === "number" ? upper[i] : null, count: count[i] });
+    }
+  });
+  if (!buckets.size) return;
+  // Fill only the missing bins between the server's first and last populated bins.
+  const first = Math.min(...buckets.keys()), last = Math.max(...buckets.keys());
+  const categories: string[] = [], counts: number[] = [];
+  for (let low = first; low <= last;) {
+    const bucket = buckets.get(low);
+    const high = bucket ? bucket.high : low === 0 ? 1 : low * 2;
+    categories.push(high === null ? `${duration(low)} and above` : `${duration(low)}–${duration(high)}`);
+    counts.push(bucket?.count ?? 0);
+    if (high === null || high <= low) break;
+    low = high;
   }
-  let end = counts.length - 1;
-  while (end >= 0 && counts[end] === 0) end--;
-  if (end < 0) return;
   return {
-    categories: counts.slice(0, end + 1).map((_, i) => i === 0 ? `Under ${duration(durationBounds[0])}`
-      : i === durationBounds.length ? `${duration(durationBounds[i - 1])} and above`
-      : `${duration(durationBounds[i - 1])} to <${duration(durationBounds[i])}`),
-    format: (_label: string, i: number) => i === 0 ? `<${duration(durationBounds[0])}`
-      : i === durationBounds.length ? `≥${duration(durationBounds[i - 1])}`
-      : `<${duration(durationBounds[i])}`,
+    categories,
+    format: (label: string) => label,
     interval: () => "auto",
-    series: [{ type: "bar", name: "Traces", data: counts.slice(0, end + 1), itemStyle: { color: seriesSlot(0, dark) } }],
+    series: [{ type: "bar", name: "Traces", data: counts, itemStyle: { color: seriesSlot(0, dark) } }],
   };
 }
 
-export function SearchDistribution({ logs, result, volume }: { logs: boolean; result: PanelResult; volume?: PanelResult }) {
+export function SearchDistribution({ logs, results }: { logs: boolean; results: PanelResult[] }) {
   const dark = useComputedColorScheme("light") === "dark";
-  const model = useMemo(() => logs ? volume && logVolume(volume, dark) : result.frame && traceHistogram(result.frame, dark), [logs, volume, result.frame, dark]);
+  const histogram = results[0]?.status === "ok" ? results[0].frame : undefined;
+  const failed = results.some(result => result.status === "error" || result.status === "invalid");
+  const model = useMemo(() => failed ? undefined : logs ? logVolume(results, dark) : histogram && traceHistogram(histogram, dark), [logs, results, histogram, dark, failed]);
   const optionForSize = useMemo(() => ({ width }: { width: number }) => {
     if (!model) return {};
     const theme = chartThemeFor(dark);
@@ -96,14 +103,11 @@ export function SearchDistribution({ logs, result, volume }: { logs: boolean; re
       legend: { show: legend, top: 0, left: 0, itemWidth: 10, itemHeight: 8, textStyle: { color: theme.text } },
       xAxis: { ...axis, type: "category", data: model.categories, axisLabel: { ...axisLabel, formatter: model.format, interval: model.interval(width) } },
       yAxis: { ...axis, type: "value", minInterval: 1, splitNumber: 3, axisLabel, splitLine: { lineStyle: { color: theme.grid } } },
-      series: model.series,
+      series: model.series.map(series => ({ ...series, ...(!logs ? { barCategoryGap: "0%" } : {}) })),
     };
   }, [dark, logs, model]);
   const option = useMemo(() => optionForSize({ width: 600 }), [optionForSize]);
-  if (!model) return volume?.status === "error" || volume?.status === "invalid" ? <Text size="sm" c="dimmed">Log volume is unavailable. Run the search again to retry.</Text> : null;
-  const label = logs ? "Log volume by severity" : "Duration of returned traces";
-  return <Stack gap={4}>
-    <Text component="h2" size="sm" fw={600}>{label}</Text>
-    <EChartCanvas option={option} optionForSize={optionForSize} height={150} label={label} />
-  </Stack>;
+  if (!model) return failed ? <Text size="sm" c="dimmed">The chart is unavailable. Run the search again to retry.</Text> : null;
+  const label = logs ? "Log volume by severity" : "Trace duration";
+  return <EChartCanvas option={option} optionForSize={optionForSize} height={150} label={label} keyboard={{}} />;
 }

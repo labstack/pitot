@@ -54,7 +54,11 @@ describe("SearchPage", () => {
     const { wait } = await render(logsPreset);
     await wait(() => expect(bodies("/api/queries/run")).toHaveLength(1));
     expect(bodies("/api/pitotql/parse")[0]).toEqual({ text: "", window: "1h", source: "logs", viz: "logs" });
-    expect(bodies("/api/queries/run")[0].dashboard.panels[0]).toMatchObject({ viz: "logs", query: { from: "logs", sort: "time" } });
+    const [list, volume, unspecified] = bodies("/api/queries/run")[0].dashboard.panels;
+    expect(list).toMatchObject({ viz: "logs", query: { from: "logs", sort: "time" } });
+    expect(volume.query.by).toBeUndefined();
+    expect(volume.query.measures).toEqual(["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"].map(level => `count_if(severity = '${level}') as ${level.toLowerCase()}`));
+    expect(unspecified.query).toMatchObject({ measures: ["count() as unspecified"], where: [expect.stringContaining("severity NOT IN")] });
   });
 
   it("shows invalid panel problems at the search editor without a failed result", async () => {
@@ -249,13 +253,13 @@ describe("SearchPage", () => {
     await wait(() => expect(bodies("/api/pitotql/parse").at(-1)).toEqual({ text: "(operation:GET) status:error", window: "1h", source: "spans", viz: "traces" }));
     expect(search().picks).toEqual({ errors: "1" });
     const runs = bodies("/api/queries/run").length;
-    await act(async () => { fireEvent.change(ui.getByRole("textbox", { name: "Slower than (ms)" }), { target: { value: "500" } }); });
+    await act(async () => { fireEvent.change(ui.getByRole("textbox", { name: "Min duration (ms)" }), { target: { value: "500" } }); });
     // Typing alone does not search; leaving the field commits it.
     expect(bodies("/api/queries/run")).toHaveLength(runs);
-    await act(async () => { fireEvent.keyDown(ui.getByRole("textbox", { name: "Slower than (ms)" }), { key: "Enter" }); });
+    await act(async () => { fireEvent.keyDown(ui.getByRole("textbox", { name: "Min duration (ms)" }), { key: "Enter" }); });
     await wait(() => expect(bodies("/api/pitotql/parse").at(-1).text).toBe("(operation:GET) status:error duration>500ms"));
-    await act(async () => { fireEvent.change(ui.getByRole("textbox", { name: "Slower than (ms)" }), { target: { value: "800" } }); });
-    await act(async () => { fireEvent.focusOut(ui.getByRole("textbox", { name: "Slower than (ms)" })); });
+    await act(async () => { fireEvent.change(ui.getByRole("textbox", { name: "Min duration (ms)" }), { target: { value: "800" } }); });
+    await act(async () => { fireEvent.focusOut(ui.getByRole("textbox", { name: "Min duration (ms)" })); });
     await wait(() => expect(bodies("/api/pitotql/parse").at(-1).text).toBe("(operation:GET) status:error duration>800ms"));
   });
 

@@ -1,7 +1,7 @@
-import { DataState, Notice, StatusBadge } from "@labstack/ui";
-import { Accordion, Box, Button, Code, Drawer, Group, Paper, ScrollArea, Stack, Text, Title, VisuallyHidden } from "@mantine/core";
+import { CopyCode, DataState, Notice, StatusBadge } from "@labstack/ui";
+import { Box, Button, Collapse, Drawer, Group, Paper, ScrollArea, Stack, Text, Title, VisuallyHidden } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { plural, relativeTime } from "../../../format";
 import { Timestamp } from "../timestamp";
 import { changeChips } from "../dashboard-receipt";
@@ -120,7 +120,7 @@ function HistoryContent({ id, opened, currentVersion, currentSpec, selected, onS
       {detail.error && <Box><Notice tone="danger" title={detail.error instanceof ApiError && detail.error.code === "dashboard_version_not_found" ? "This version is no longer available" : "Version unavailable"}>
         {detail.error.message}<Button mt="xs" variant="default" size="xs" onClick={() => void detail.refetch()}>Retry version</Button>
       </Notice></Box>}
-      {detail.data && !detail.error && <VersionDetails record={detail.data} currentVersion={currentVersion} current={JSON.stringify(detail.data.dashboard.spec) === JSON.stringify(currentSpec)} pending={pending} onRestore={() => onRestore(detail.data.dashboard.version)} />}
+      {detail.data && !detail.error && <VersionDetails key={detail.data.dashboard.version} record={detail.data} currentVersion={currentVersion} current={JSON.stringify(detail.data.dashboard.spec) === JSON.stringify(currentSpec)} pending={pending} onRestore={() => onRestore(detail.data.dashboard.version)} />}
     </Box>
   </Stack>;
 }
@@ -138,25 +138,31 @@ function VersionTime({ at }: { at: string }) {
 /** current: the version's spec is the dashboard's, so restoring it would only add a duplicate. */
 function VersionDetails({ record, currentVersion, current, pending, onRestore }: { record: VersionRecord; currentVersion: number; current: boolean; pending: boolean; onRestore(): void }) {
   const { dashboard } = record;
+  const [showAdded, setShowAdded] = useState(false);
+  const [showJSON, setShowJSON] = useState(false);
+  const id = useId();
   const added = record.changes.filter(change => change.kind === "added");
   const labels = changeChips({ ...record, changes: record.changes.filter(change => change.kind !== "added") });
   return <Stack gap="sm" data-history-version={dashboard.version}>
     <Group justify="space-between" align="flex-start">
-      <Box miw={0}><Title order={2} fz="lg">{dashboard.name} · v{dashboard.version}</Title><Text size="sm" c="dimmed">{authorLabel(record)} · {record.message || "No edit message"}</Text><VersionTime at={record.created_at} /></Box>
+      <Box miw={0}><Title order={2} fz="lg">{dashboard.name} · v{dashboard.version}</Title></Box>
       {dashboard.version === currentVersion ? <Button size="sm" variant="default" disabled>Current version</Button> : current ? <Button size="sm" variant="default" disabled>Same as current</Button> : <Button size="sm" disabled={pending} loading={pending} onClick={onRestore}>Restore version {dashboard.version}</Button>}
     </Group>
     {dashboard.description && <Text size="sm">{dashboard.description}</Text>}
     {record.changes_available ? <>
       <DashboardChangeChips labels={labels} />
-      {added.length > 0 && <Box component="details">
-        <Text component="summary" size="sm" style={{ cursor: "pointer" }}>{plural(added.length, "panel")} added</Text>
-        <ul>{added.map(change => <li key={change.panel_id}>{change.title}</li>)}</ul>
+      {added.length > 0 && <Box>
+        <Button variant="subtle" size="compact-sm" aria-expanded={showAdded} aria-controls={`${id}-added`} onClick={() => setShowAdded(open => !open)}>{plural(added.length, "panel")} added</Button>
+        <Collapse id={`${id}-added`} expanded={showAdded}><ul>{added.map(change => <li key={change.panel_id}>{change.title}</li>)}</ul></Collapse>
       </Box>}
       {!labels.length && !added.length && !record.layout_changed && <DataState state="empty" empty={{ title: "No authored changes." }} />}
     </> : <Box><Notice tone="warning" title="Changes unavailable">The preceding version is no longer retained. This saved spec is still available.</Notice></Box>}
-    <Accordion variant="contained">
-      <Accordion.Item value="spec"><Accordion.Control>View JSON</Accordion.Control><Accordion.Panel><Code block tabIndex={0} style={{ maxHeight: 320, overflow: "auto" }}>{JSON.stringify(dashboard.spec, null, 2)}</Code></Accordion.Panel></Accordion.Item>
-    </Accordion>
+    <Box>
+      <Button variant="subtle" size="compact-sm" aria-expanded={showJSON} aria-controls={`${id}-json`} onClick={() => setShowJSON(open => !open)}>{showJSON ? "Hide JSON" : "View JSON"}</Button>
+      <Collapse id={`${id}-json`} expanded={showJSON} transitionDuration={0}>
+        {showJSON && <CopyCode value={JSON.stringify(dashboard.spec, null, 2)} label="Copy JSON" codeLabel="Saved dashboard JSON" />}
+      </Collapse>
+    </Box>
   </Stack>;
 }
 

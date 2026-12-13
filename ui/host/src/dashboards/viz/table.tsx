@@ -206,7 +206,7 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
             const column=frame.columns.find(c=>c.name===cell.column.id)!;
             const content = expandable(column) ? <div data-row-text style={{display:expanded.has(row.index)?"block":"-webkit-box",WebkitLineClamp:expanded.has(row.index)?undefined:1,WebkitBoxOrient:"vertical",maxHeight:expanded.has(row.index)?undefined:"1.5em",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"normal",overflowWrap:"anywhere"}}><table.FlexRender cell={cell}/></div> : <table.FlexRender cell={cell}/>;
             return <Table.Td key={cell.id} data-field={column.name} data-label={!inspect && panel.viz === "table" ? cell.column.columnDef.header as string : undefined} className={column.type === "number" ? "dashboard-table-number" : undefined} style={{ minWidth: columnWidth(column.name), ...(panel.viz === "traces" && column.type !== "time" && column.name !== "trace_id" ? { overflow: "hidden" } : {}) }}>
-              {controls?.details && expandable(column) ? <UnstyledButton style={{width:"100%", textAlign:"left"}} aria-expanded={expanded.has(row.index)} onClick={event => {event.stopPropagation(); toggle(row.index);}}>{content}</UnstyledButton> : content}
+              {controls?.details && expandable(column) ? <UnstyledButton className="dashboard-log-body" style={{width:"100%", textAlign:"left"}} aria-expanded={expanded.has(row.index)} onClick={event => {event.stopPropagation(); toggle(row.index);}}>{content}</UnstyledButton> : content}
             </Table.Td>;
           })}
         </Table.Tr>

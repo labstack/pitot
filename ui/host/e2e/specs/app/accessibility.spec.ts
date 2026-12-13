@@ -84,15 +84,11 @@ test("dashboard controls satisfy WCAG AA", async ({ page, request }, info) => {
   await page.getByRole("button", { name: "History", exact: true }).click();
   await expect(page.locator("[data-version-history]")).toBeVisible();
   await expect(page.locator("[data-version-history]").getByText("Loading history…")).toHaveCount(0);
-  await expect(page.locator("[data-version-history]").getByRole("button", { name: "Spec", exact: true })).toBeVisible();
-  for (const name of ["Spec", "Data"]) {
-    await page.locator("[data-version-history]").getByRole("button", { name, exact: true }).click();
-    await settle(page);
-    // Opening a long section scrolls the drawer, leaving the version list under
-    // its sticky header, where axe cannot see the background. Scan from the top.
-    await page.locator('[role="dialog"]').evaluate(node => { node.scrollTop = 0; });
-    await scan(page, info, `history-${name}`, '[role="dialog"]');
-  }
+  await page.locator("[data-version-history]").getByRole("button", { name: "View JSON", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Copy JSON", exact: true })).toBeVisible();
+  await settle(page);
+  await page.locator('[role="dialog"]').evaluate(node => { node.scrollTop = 0; });
+  await scan(page, info, "history-json", '[role="dialog"]');
 });
 
 test("SQL editor satisfies WCAG AA while editing, previewing and reporting validation errors", async ({ page, request }, info) => {

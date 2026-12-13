@@ -258,7 +258,7 @@ it("renders the existing waterfall and correlated logs with visible truncation",
   const row = document.body.querySelector('[aria-label^="cart on checkout took"]')!.closest("tr")!;
   try {
     expect(document.body.querySelector('[role="dialog"]')?.getAttribute("aria-labelledby")).toBeTruthy();
-    expect(document.getElementById(document.body.querySelector('[role="dialog"]')!.getAttribute("aria-labelledby")!)?.textContent).toBe("Example traces");
+    expect(document.getElementById(document.body.querySelector('[role="dialog"]')!.getAttribute("aria-labelledby")!)?.textContent).toBe("Trace");
     // A span opens its details, read through the client.
     await act(async () => { row.click(); await tick(); });
     expect(wire.span).toHaveBeenCalledWith("abc", expect.objectContaining({ span_id: "root" }), expect.anything());
@@ -312,6 +312,22 @@ it("focuses the drawer, closes on Escape, and returns focus to its trigger", asy
     await drawer.render(undefined);
     await act(async () => { await vi.waitFor(() => expect(document.activeElement).toBe(trigger), { interval: 5, timeout: 3000 }); });
   } finally { await drawer.cleanup(); trigger.remove(); }
+});
+
+it("opens the selected exemplar row with its trace ID and namespace", async () => {
+  wire.exemplars.mockResolvedValue({ traces: [
+    { trace_id: "dcb907fe", namespace: "shop", service: "checkout", operation: "GET /cart", duration_ms: 42, status: "OK", start: target.from },
+  ] });
+  const drawer = await mountDrawer();
+  try {
+    const row = await vi.waitFor(() => {
+      const row = document.querySelector<HTMLTableRowElement>('[role="dialog"] tbody tr');
+      expect(row?.textContent).toContain("GET /cart");
+      return row!;
+    });
+    await act(async () => row.click());
+    expect(drawer.change).toHaveBeenCalledWith({ ...target, trace_id: "dcb907fe", namespace: "shop" });
+  } finally { await drawer.cleanup(); }
 });
 
 it("returns to exemplar traces by clearing only the trace identity", async () => {

@@ -20,8 +20,8 @@ import { Viz } from "./viz";
 import type { RowControls } from "./viz/table";
 import { PanelTooltipContext } from "./panel-fullscreen";
 
-export function PanelCard({ panel, title, result, loading, compare, range, height, group, editing, agentAvailable, annotations, vars, onSelect, onPoint, onVariable, onZoom, onRangePending, onZoomReset, onWiden, zoomed, onView, onCopyLink, onExplain, onFix, onRetry, onRemove, onDuplicate, onEdit, staleAt, traceLinks, controls, suspended = false, menuRef, onClearFilter, clearableVariables, onHeightChange, selectedForEdit, initialView = "Chart", resultMode = false, resultActions, beforeResult }: {
-  resultMode?: boolean; resultActions?: ReactNode; beforeResult?: ReactNode;
+export function PanelCard({ panel, title, result, loading, compare, range, height, group, editing, agentAvailable, annotations, vars, onSelect, onPoint, onVariable, onZoom, onRangePending, onZoomReset, onWiden, zoomed, onView, onCopyLink, onExplain, onFix, onRetry, onRemove, onDuplicate, onEdit, staleAt, traceLinks, controls, suspended = false, menuRef, onClearFilter, clearableVariables, onHeightChange, selectedForEdit, initialView = "Chart", resultMode = false, resultActions, resultHeading, resultControls, beforeResult }: {
+  resultMode?: boolean; resultActions?: ReactNode; resultHeading?: string; resultControls?: ReactNode; beforeResult?: ReactNode;
   initialView?: "Chart" | "Data" | "Spec";
   compare?: boolean; range?: string; panel: Panel; title: string; result?: PanelDisplayResult; loading: boolean; height?: number; group: string; editing: boolean; agentAvailable: boolean;
   annotations?: AnnotationsResponse; vars?: Record<string, VarValue>; traceLinks?: "button"; controls?: RowControls;
@@ -67,14 +67,14 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
     void document.fonts?.ready?.then(measure);
     return () => observer.disconnect();
   }, [subtitle]);
-  const constants = logConstants(panel, result?.frame);
+  const constants = logConstants(panel, result?.frame, resultMode);
   const empty = emptyCopy(result?.diagnosis, panel, vars);
   const filter = empty.filter;
   const resetFilter = filter && clearableVariables?.includes(filter) && onVariable ? () => onVariable(filter, ALL) : onClearFilter;
   const canvas = ["timeseries", "bar", "heatmap", "histogram", "scatter", "state_timeline", "gauge", "service_map"].includes(panel.viz);
   const scrolls = !resultMode && (view !== "Chart" || !canvas || !result || result.status !== "ok" || result.frame?.truncated || result.previous?.truncated);
   const rows = ["table", "logs", "traces", "log_patterns", "text"].includes(panel.viz);
-  const hasViewMenu = !resultMode || !rows && panel.viz !== "text" && Boolean(result?.frame);
+  const hasViewMenu = !resultMode || view !== "Chart" || !rows && Boolean(result?.frame);
   const note = result?.frame?.note;
   const refreshError = result?.frame && result.error;
   const retryable = Boolean(result?.request_error?.length);
@@ -196,35 +196,7 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
           : onWiden && !panel.time?.range ? <Button variant="default" size="sm" onClick={onWiden}>Widen time range</Button> : undefined}} />
         : <ChartHintContext.Provider value={chartHint}><Viz traceLinks={traceLinks} controls={controls} onMapView={onMapView} compare={compare} range={range} panel={panel} title={title} result={result} dark={dark} height={bodyHeight} group={group} annotations={annotations} vars={vars} onSelect={onSelect} onPoint={onPoint} onVariable={onVariable} onZoom={onZoom} onRangePending={onRangePending} /></ChartHintContext.Provider>}
   </>;
-  return <Paper ref={card} withBorder radius="md" h={height === undefined ? undefined : "100%"} p={0} className={editing ? "dashboard-panel-editing" : undefined}
-    style={{ display: "flex", flexDirection: "column", minWidth: 0, position:"relative" }} data-panel={panel.id} data-panel-mode={view} data-panel-edit-selected={selectedForEdit || undefined}>
-    {(!resultMode || hasViewMenu || resultActions || loading || constants.length > 0 || panel.options?.highlight) && <Group ref={header} className={editing ? "panel-drag" : undefined} justify="space-between" align="flex-start" wrap="nowrap" gap="xs" px={16} pt={12} pb={tableView && !beforeResult ? 12 : 0} style={{ flexShrink: 0 }}>
-      <Box miw={0} style={{ flex: 1 }}>
-        <Group gap={6} wrap="nowrap">
-          {editing && <Box role="img" aria-label="Drag handle" className="panel-drag-icon"><DotsSixVertical size={iconSize.action} aria-hidden /></Box>}
-          {!resultMode && <Text data-panel-title fw={600} fz="lg" truncate title={title}>{title}</Text>}
-          {description && truncatedSubtitle && <Tooltip label={description} multiline w={260}><ActionIcon variant="transparent" color="gray" size="xs" aria-label={`${title} description`}><Info size={iconSize.inline} /></ActionIcon></Tooltip>}
-          {loading && result && <Loader size={12} aria-label="Refreshing" />}
-        </Group>
-        {subtitle && <Tooltip label={description} disabled={truncatedSubtitle || description === subtitle} multiline w={260} events={{ hover: true, focus: true, touch: true }}>
-          <Text ref={subtitleText} data-panel-subtitle tabIndex={!truncatedSubtitle && description !== subtitle ? 0 : undefined} fz="xs" c="dimmed" truncate>{subtitle}</Text>
-        </Tooltip>}
-        {constants.length > 0 && <Group gap={4} mt={4}>{constants.map(({name, value}) =>
-          <Badge key={name} size="xs" variant="outline" color="gray" title={`${name}: ${value}`}>{value}</Badge>)}</Group>}
-        {panel.options?.highlight && <Text component="span" data-highlight-term title={`highlight: ${panel.options.highlight}`} fz="xs" c="dimmed" style={{display:"inline-block",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",border:"1px solid var(--labstack-border-soft)",borderRadius:4,padding:"0 5px"}}>highlight: {panel.options.highlight}</Text>}
-      </Box>
-      <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
-      {view !== "Chart" && <Badge variant="outline" color="gray" size="sm">{view}</Badge>}
-      {panelTimeLabel(panel) && <Text size="xs" c="dimmed" role="status">{panelTimeLabel(panel)}</Text>}
-      {horizontalFade && <Tooltip label="Show more columns"><ActionIcon size="sm" variant="subtle" color="gray" aria-label="Show more columns" onClick={() => {
-        const scrollport = body.current;
-        if (!scrollport) return;
-        scrollport.focus({ preventScroll: true });
-        scrollport.scrollLeft = scrollport.scrollWidth;
-      }}><CaretRight size={iconSize.inline} /></ActionIcon></Tooltip>}
-      {panel.viz === "service_map" && mapView?.canFit && <ActionIcon variant="subtle" color="gray" size="sm" aria-label={mapView.overview ? `Return to readable ${title} view` : `Show whole ${title} graph`} onClick={mapView.fit}><ArrowsOut size={iconSize.action} /></ActionIcon>}
-      {zoomed && onZoomReset && ["timeseries", "heatmap", "state_timeline"].includes(panel.viz) && <ActionIcon variant="subtle" color="gray" size="sm" aria-label={`Reset ${title} zoom`} onClick={onZoomReset}><ArrowCounterClockwise size={iconSize.action} /></ActionIcon>}
-      {(hasViewMenu || resultActions) && <Menu position="bottom-end" withinPortal onChange={opened => {if (opened) closeTooltip();}}>
+  const menu = (hasViewMenu || resultActions) && <Menu position="bottom-end" withinPortal onChange={opened => {if (opened) closeTooltip();}}>
         <Menu.Target><ActionIcon ref={buttonRef} variant="subtle" color="gray" size="sm" aria-label={`${resultMode ? "Results" : title} menu${refreshDescription ? ", refresh failed" : ""}`} aria-describedby={refreshDescription ? refreshDescriptionId : undefined} onFocus={event => {
           const visible = event.currentTarget.matches(":focus-visible");
           setMenuFocused(visible);
@@ -248,7 +220,48 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
           {onDuplicate && <Menu.Item leftSection={<CopySimple />} onClick={onDuplicate}>Duplicate</Menu.Item>}
           {onRemove && <><Menu.Divider /><Menu.Item color="bad" leftSection={<Trash />} onClick={onRemove}>Remove panel</Menu.Item></>}
         </Menu.Dropdown>
-      </Menu>}
+      </Menu>;
+  return <Paper ref={card} withBorder radius="md" h={height === undefined ? undefined : "100%"} p={0} className={editing ? "dashboard-panel-editing" : undefined}
+    style={{ display: "flex", flexDirection: "column", minWidth: 0, position:"relative" }} data-panel={panel.id} data-panel-mode={view} data-panel-edit-selected={selectedForEdit || undefined}>
+    {!resultMode && <Group ref={header} className={editing ? "panel-drag" : undefined} justify="space-between" align="flex-start" wrap="nowrap" gap="xs" px={16} pt={12} pb={tableView && !beforeResult ? 12 : 0} style={{ flexShrink: 0 }}>
+      <Box miw={0} style={{ flex: 1 }}>
+        <Group gap={6} wrap="nowrap">
+          {editing && <Box role="img" aria-label="Drag handle" className="panel-drag-icon"><DotsSixVertical size={iconSize.action} aria-hidden /></Box>}
+          <Text data-panel-title fw={600} fz="lg" truncate title={title}>{title}</Text>
+          {description && truncatedSubtitle && <Tooltip label={description} multiline w={260}><ActionIcon variant="transparent" color="gray" size="xs" aria-label={`${title} description`}><Info size={iconSize.inline} /></ActionIcon></Tooltip>}
+          {loading && result && <Loader size={12} aria-label="Refreshing" />}
+        </Group>
+        {subtitle && <Tooltip label={description} disabled={truncatedSubtitle || description === subtitle} multiline w={260} events={{ hover: true, focus: true, touch: true }}>
+          <Text ref={subtitleText} data-panel-subtitle tabIndex={!truncatedSubtitle && description !== subtitle ? 0 : undefined} fz="xs" c="dimmed" truncate>{subtitle}</Text>
+        </Tooltip>}
+        {constants.length > 0 && <Group gap={4} mt={4}>{constants.map(({name, value}) =>
+          <Badge key={name} size="xs" variant="outline" color="gray" title={`${name}: ${value}`}>{value}</Badge>)}</Group>}
+        {panel.options?.highlight && <Text component="span" data-highlight-term title={`highlight: ${panel.options.highlight}`} fz="xs" c="dimmed" style={{display:"inline-block",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",border:"1px solid var(--labstack-border-soft)",borderRadius:4,padding:"0 5px"}}>highlight: {panel.options.highlight}</Text>}
+      </Box>
+      <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
+      {view !== "Chart" && <Badge variant="outline" color="gray" size="sm">{view}</Badge>}
+      {panelTimeLabel(panel) && <Text size="xs" c="dimmed" role="status">{panelTimeLabel(panel)}</Text>}
+      {horizontalFade && <Tooltip label="Show more columns"><ActionIcon size="sm" variant="subtle" color="gray" aria-label="Show more columns" onClick={() => {
+        const scrollport = body.current;
+        if (!scrollport) return;
+        scrollport.focus({ preventScroll: true });
+        scrollport.scrollLeft = scrollport.scrollWidth;
+      }}><CaretRight size={iconSize.inline} /></ActionIcon></Tooltip>}
+      {panel.viz === "service_map" && mapView?.canFit && <ActionIcon variant="subtle" color="gray" size="sm" aria-label={mapView.overview ? `Return to readable ${title} view` : `Show whole ${title} graph`} onClick={mapView.fit}><ArrowsOut size={iconSize.action} /></ActionIcon>}
+      {zoomed && onZoomReset && ["timeseries", "heatmap", "state_timeline"].includes(panel.viz) && <ActionIcon variant="subtle" color="gray" size="sm" aria-label={`Reset ${title} zoom`} onClick={onZoomReset}><ArrowCounterClockwise size={iconSize.action} /></ActionIcon>}
+      {menu}
+
+      </Group>
+    </Group>}
+    {resultMode && (resultHeading || menu) && <Group className="result-card-heading" justify="space-between" gap="xs" wrap="nowrap" px="md" pt="sm" pb="xs">
+      <Group className="result-card-title" gap="xs" miw={0}>
+        <Text component="h2" fw={600} size="sm">{view === "Data" ? "Result data" : resultHeading ?? title}</Text>
+        {constants.map(({ name, value }) => <Text key={name} size="xs" c="dimmed">{name === "namespace" ? "Namespace" : name}: {value}</Text>)}
+      </Group>
+      <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
+        {resultHeading && <Loader size="xs" aria-label={loading ? "Refreshing" : undefined} style={{ visibility: loading ? "visible" : "hidden" }} />}
+        {resultControls}
+        {menu}
       </Group>
     </Group>}
     {beforeResult}
@@ -257,7 +270,9 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
         an opaque backdrop that spans it, which contrast checks need, and keeps
         the card's rounded bottom corners so that ground does not square them. */}
     <Box ref={body} data-panel-body data-panel-loading={loadingBody || undefined} className="dashboard-panel-padding" data-panel-table-scroll={tableView || undefined} tabIndex={view !== "Chart" || horizontalFade || fade ? 0 : undefined} style={{ flex: height === undefined ? "0 0 auto" : "1 1 0px", position: "relative", isolation: "isolate", contain: !resultMode && (rows || view === "Data") ? "paint" : undefined, minHeight: 0, minWidth: 0, padding, marginInline: tableView ? 16 : undefined, maxHeight: !resultMode && height === undefined && !(chartTable && stackedTable) ? contentLimit : undefined, overflow: resultMode ? "visible" : !loadingBody && scrolls ? "auto" : "hidden", display: !loadingBody && (rows || view !== "Chart") ? "block" : "flex", flexDirection: "column", backgroundColor: "inherit", borderBottomLeftRadius: "inherit", borderBottomRightRadius: "inherit" }}>
-      {onHeightChange ? <div ref={intrinsic} className="dashboard-panel-intrinsic">{content}</div> : content}
+      {onHeightChange ? <div ref={intrinsic} className="dashboard-panel-intrinsic">{content}</div>
+        : resultMode && tableView && (panel.viz !== "logs" || view === "Data")
+        ? <Box className="result-table-scroll" role="region" aria-label="Query result table" tabIndex={0}>{content}</Box> : content}
       {view === "Chart" && keyboardHint && <Text data-chart-hint aria-hidden="true" size="xs" truncate className="dashboard-chart-hint">{compactHint(keyboardHint)}</Text>}
     </Box>
     {notes.length > 0 && <Box ref={footer} data-panel-notes className="dashboard-panel-padding" pb={12} style={{ display: "flex", flexDirection: "column", gap: 4, flexShrink: 0, position: "relative", zIndex: 1, paddingTop: 8, background: "inherit", borderTop: "1px solid var(--labstack-border-soft)", borderBottomLeftRadius: "inherit", borderBottomRightRadius: "inherit" }}>

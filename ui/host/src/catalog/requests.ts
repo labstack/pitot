@@ -155,11 +155,30 @@ export function makeService(scenario: Scenario = {}, staticFetch: typeof fetch =
     if (path === "/api/pitotql/complete" && method === "POST") return json({ replace: { start: body.cursor, end: body.cursor }, items: [], schema: { window: "1h", sampled: true, warm: true, recent: true } });
     if (path === "/api/queries/run" && method === "POST") {
       const requested = body.dashboard.panels as { id: string; viz: string }[];
-      if (requested.length === 1 && ["explore", "search"].includes(requested[0].id)) {
-        const panel = requested[0];
-        if (scenario.explore === "invalid") return panelResponse([{ ...invalidResult, id: panel.id }]);
-        const fixture = results.find(result => result.id === (panel.viz === "logs" ? "logs" : panel.viz === "traces" ? "traces" : "traffic"))!;
-        return panelResponse([{ ...fixture, id: panel.id }]);
+      if (requested[0]?.id === "search") {
+        const logs = requested[0].viz === "logs";
+        const fixture = results.find(result => result.id === (logs ? "logs" : "traces"))!;
+        const time = fixture.from_ms ?? Date.parse(dashboard.created_at);
+        const measure = (name: string) => ({ name, type: "number" as const, role: "measure" as const });
+        return panelResponse([{ ...fixture, id: "search" }, ...requested.slice(1).map(panel => ({
+          ...fixture, id: panel.id, interval: "1m", frame: logs ? {
+            columns: [{ name: "time", type: "time" as const, role: "time" as const }, ...(
+              panel.id === "log_volume" ? ["trace", "debug", "info", "warn", "error", "fatal"] : ["unspecified"]
+            ).map(measure)],
+            values: [[time, time + 60_000], ...(panel.id === "log_volume" ? [[1, 0], [2, 1], [4, 3], [2, 2], [1, 2], [0, 1]] : [[1, 0]])], rows: 2,
+          } : {
+            columns: [
+              { name: "bucket_lower", type: "number" as const, role: "dimension" as const },
+              { name: "bucket_upper", type: "number" as const, role: "dimension" as const },
+              measure("count"),
+            ], values: [[64, 128, 256], [128, 256, 512], [2, 4, 1]], rows: 3,
+          },
+        }))]);
+      }
+      if (requested.length === 1 && requested[0].id === "explore") {
+        if (scenario.explore === "invalid") return panelResponse([{ ...invalidResult, id: "explore" }]);
+        const fixture = results.find(result => result.id === "traffic")!;
+        return panelResponse([{ ...fixture, id: "explore" }]);
       }
       return panelResponse(results.filter(result => (!body.panels || body.panels.includes(result.id)) && requested.some(panel => panel.id === result.id)).map(result => scenario.dashboard === "invalid" && result.id === invalidResult.id ? invalidResult : result));
     }

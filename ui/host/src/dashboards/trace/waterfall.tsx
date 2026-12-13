@@ -87,14 +87,14 @@ export function Waterfall({ spans, dark, onSpan, selected, showCriticalPath = tr
             style={{ cursor: onSpan ? "pointer" : undefined }}>
             <Table.Td title={label}>
               <Box className="waterfall-operation" style={{ "--span-depth": Math.min(depth, 16), "--span-color": color } as React.CSSProperties}>
-                {parent ? <ActionIcon size="xs" variant="subtle" color="gray" aria-expanded={expanded} aria-label={`${expanded ? "Collapse" : "Expand"} ${span.operation}`} onClick={event => {
+                {parent ? <ActionIcon size={20} className="waterfall-toggle" variant="subtle" color="gray" aria-expanded={expanded} aria-label={`${expanded ? "Collapse" : "Expand"} ${span.operation}`} onClick={event => {
                   event.stopPropagation();
                   setCollapsed(previous => {
                     const next = new Set(previous);
                     if (expanded) next.add(span.span_id); else next.delete(span.span_id);
                     return next;
                   });
-                }}>{expanded ? <CaretDown /> : <CaretRight />}</ActionIcon> : <Box w={20} style={{ flexShrink: 0 }} />}
+                }}>{expanded ? <CaretDown /> : <CaretRight />}</ActionIcon> : <span className="waterfall-toggle" aria-hidden="true" />}
                 {failed && <WarningCircle aria-label="Error" color="var(--mantine-color-bad-text)" />}
                 <Text inherit truncate>{span.operation}</Text>
                 <Text inherit c="dimmed" truncate>{span.service}</Text>
@@ -103,7 +103,7 @@ export function Waterfall({ spans, dark, onSpan, selected, showCriticalPath = tr
             <Table.Td>
               <Box pos="relative" h={14} bg="var(--mantine-color-default-hover)" role="img" title={label}
                 aria-label={`${span.operation} on ${span.service} took ${duration(span.duration_ms)}${criticalLabel}`} style={{ borderRadius: "var(--mantine-radius-sm)" }}>
-                <Box pos="absolute" left={`${offset}%`} w={`${width}%`} h="100%" bg={fill} style={{ borderRadius: "var(--mantine-radius-sm)", minWidth: 3 }} />
+                <Box pos="absolute" left={`${offset}%`} w={`${width}%`} h="100%" bg={fill} style={{ opacity: segments.length ? 0.55 : undefined, borderRadius: "var(--mantine-radius-sm)", minWidth: 3 }} />
                 {segments.map((segment, i) => <Box key={i} data-critical-path-segment={span.span_id} aria-hidden="true"
                   pos="absolute" left={`${segment.start / total * 100}%`} w={`${(segment.end - segment.start) / total * 100}%`} top={0} className="waterfall-critical-segment"
                   style={{ height: "100%", "--span-fill": fill } as React.CSSProperties} />)}
