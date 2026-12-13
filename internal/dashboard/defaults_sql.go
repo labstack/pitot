@@ -120,6 +120,9 @@ const (
 var capacityStatusSQL = fmt.Sprintf(`CASE WHEN reporting<>'reporting' THEN 'Not reporting' WHEN pressure IS NULL THEN NULL
  WHEN pressure>=%d THEN 'Unhealthy' WHEN pressure>=%d THEN 'Degraded' ELSE 'Healthy' END`, capacityUnhealthy, capacityDegraded)
 
+// Match the dashboard Status column's descending severity order.
+const capacityStatusOrderSQL = `CASE status WHEN 'Unhealthy' THEN 4 WHEN 'Not reporting' THEN 3 WHEN 'Degraded' THEN 2 WHEN 'Healthy' THEN 1 ELSE 0 END DESC`
+
 func hostCapacitySQL() string {
 	return capacityCTE(false) + `,
  cpu_minutes AS (SELECT namespace,host,series_id,state,temporality,
@@ -154,7 +157,7 @@ func hostCapacitySQL() string {
  FROM inventory i LEFT JOIN cadence c USING(namespace,entity) LEFT JOIN cpu USING(namespace,entity) LEFT JOIN memory m USING(namespace,entity) LEFT JOIN fullest f USING(namespace,entity))
  SELECT namespace,host,` + capacityStatusSQL + ` AS status,pressure,cpu_percent,memory_percent,filesystem_percent,mountpoint,used_bytes,total_bytes,last_seen,
  CASE WHEN memory_percent IS NULL OR filesystem_percent IS NULL OR cpu_percent IS NULL THEN 'measurement missing, unsupported, stale or denominator unavailable' END AS measurement
- FROM results ORDER BY (reporting<>'reporting') DESC,pressure DESC NULLS LAST,namespace,host`
+ FROM results ORDER BY ` + capacityStatusOrderSQL + `,pressure DESC NULLS LAST,namespace,host`
 }
 func containerCapacitySQL() string {
 	// docker_stats reports percent of one core despite declaring unit "1".
@@ -169,7 +172,7 @@ func containerCapacitySQL() string {
  SELECT namespace,host,container,` + capacityStatusSQL + ` AS status,pressure,cpu_percent,memory_percent,total_bytes,limit_bytes,last_seen,
  nullif(concat_ws('; ',CASE WHEN cpu_limit IS NULL THEN 'cpu limit not reported' END,
  CASE WHEN limit_bytes IS NULL OR limit_bytes=0 THEN 'memory limit not reported' WHEN cpu_percent IS NULL OR memory_percent IS NULL THEN 'measurement missing, unsupported or stale' END),'') AS measurement
- FROM results ORDER BY (reporting<>'reporting') DESC,pressure DESC NULLS LAST,namespace,host,container`
+ FROM results ORDER BY ` + capacityStatusOrderSQL + `,pressure DESC NULLS LAST,namespace,host,container`
 }
 
 // Resource summaries retain the first observation of each projected tuple per minute.

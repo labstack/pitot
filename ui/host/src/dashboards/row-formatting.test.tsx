@@ -92,7 +92,7 @@ it.each([false,true])("templates use five neutral chips, numeric dimensions alig
   expect(toHex(chip.style.color).toLowerCase()).toBe(surfaces[dark ? "dark" : "light"].text.toLowerCase());
  }
  expect(host.querySelector("mark")).toBeNull();
- const cells=host.querySelectorAll<HTMLElement>("tbody td"); expect(cells[1].textContent).toContain("1.45 s"); expect(cells[2].style.textAlign).toBe("right");
+ const cells=host.querySelectorAll<HTMLElement>("tbody td"); expect(cells[1].textContent).toContain("1.45 s"); expect(cells[2].classList.contains("dashboard-table-number")).toBe(true);
  expect(cells[2].querySelector<HTMLElement>("p")?.style.fontFamily).toContain("monospace");
  expect(cells[3].textContent).toBe(`${id.slice(0,16)}…`); expect(cells[3].querySelector("[title]")?.getAttribute("title")).toBe(id);
 });
@@ -164,7 +164,7 @@ it.each([false,true])("short OTLP labels, full titles and isolated service/count
  const value=service.querySelector<HTMLElement>("[title]")!;
  expect(value.title).toBe(services[0]);expect(value.style.textOverflow).toBe("ellipsis");expect(value.style.overflow).toBe("hidden");expect(value.style.whiteSpace).toBe("nowrap");
  const count=host.querySelector<HTMLElement>('tbody td[data-field="count"]')!;
- expect(count.style.textAlign).toBe("right");expect(count.style.paddingLeft).toBe("");
+ expect(count.classList.contains("dashboard-table-number")).toBe(true);expect(count.style.paddingLeft).toBe("");
  expect(host.querySelector<HTMLTableColElement>('col[data-field="count"]')?.style.width).toBe("140px");
 });
 

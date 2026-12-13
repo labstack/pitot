@@ -9,13 +9,8 @@ import { isOtherSeries, seriesGroups, sumPresent, wrappingLegend } from "./serie
 import { statusFor } from "./thresholds";
 import type { Cell, Panel, PanelResult } from "./types";
 import { formatTimestampRange } from "../format";
-import { formatAxis, formatBucket, ticksShowUnit, formatValue, valueAxis, valueAxisTicks } from "./units";
+import { formatAxis, formatBucket, spanMs, ticksShowUnit, formatValue, valueAxis, valueAxisTicks } from "./units";
 import { markStyle } from "./style";
-
-function spanMs(interval?: string): number {
-  const match = /^(\d+)(s|m|h|d)$/.exec(interval ?? "");
-  return match ? Number(match[1]) * ({ s: 1000, m: 60000, h: 3600000, d: 86400000 }[match[2] as "s" | "m" | "h" | "d"]) : 60000;
-}
 
 const bucketLabel = (row: Record<string, Cell>, unit?: string) => formatBucket(typeof row.bucket_lower === "number" ? row.bucket_lower : null, typeof row.bucket_upper === "number" ? row.bucket_upper : null, unit);
 // Display labels can round alike; bucket identity and selection remain exact.
@@ -148,7 +143,7 @@ export function analysisOption(panel: Panel, result: PanelResult, theme: ChartTh
     const names = heat ? allNames : allNames.slice(0,Math.max(1,Math.floor((size.height-54)/16)));
     const hiddenRows = allNames.slice(names.length);
     const labels = new Map(rows.map(row => [bucketKey(row), bucketLabel(row, bucketUnit)]));
-    const interval = spanMs(result.interval);
+    const interval = spanMs(result.interval) ?? 60_000;
     const measure = measures[0]?.name ?? "count";
     const buckets = rows.filter(row => typeof row.time === "number" && names.includes(category(row))).map(row => {
       const value = row[measure];

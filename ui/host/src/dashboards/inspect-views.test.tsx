@@ -69,7 +69,7 @@ it.each([{width:219,height:180},{width:300,height:139},{width:238,height:56}])("
   expect(option.series).toEqual([]);
   expect(option.graphic.find((g:any)=>g.id==="gauge-marker").shape.height).toBe(16);
   expect(option.graphic.find((g:any)=>g.id==="gauge-track").shape.height).toBe(10);
-  expect(option.graphic.filter((g:any)=>g.type==="text").map((g:any)=>g.style.text)).toEqual(expect.arrayContaining(["0.00%","10.0%"]));
+  expect(option.graphic.filter((g:any)=>g.type==="text").map((g:any)=>g.style.text)).toEqual(expect.arrayContaining(["0%","10%"]));
 });
 it("omits the subtitle when the panel has no description", async () => {
   const host = await render({ id: "p", title: "Panel", viz: "table", drill: "traces" });

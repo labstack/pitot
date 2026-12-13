@@ -1,5 +1,6 @@
 import { DataState, Notice, toast } from "@labstack/ui";
 import { Box, Button, Group, Modal, Text, Tooltip } from "@mantine/core";
+import { useMediaQuery } from "@mantine/hooks";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Responsive, verticalCompactor, type Layout } from "react-grid-layout";
@@ -14,7 +15,7 @@ import { explainPrompt, fixPrompt, panelContext, type ExplainContext } from "./e
 import { writeClipboard } from "../copy";
 import type { TurnOptions } from "../app-context";
 
-import { gridUnit, unitsPerRow, gridPixels, margin, defaultRows, contentRows, savedLayout, usesContentHeight, fullscreenPanelHeight, useWindowHeight } from "./layout";
+import { gridUnit, unitsPerRow, gridPixels, margin, defaultRows, contentRows, savedLayout, usesContentHeight, fullscreenPanelHeight, useWindowHeight, phonePanelQuery } from "./layout";
 
 const PanelEditor = lazy(() => import("./panel-editor"));
 
@@ -54,13 +55,15 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
   const [resized, setResized] = useState<Set<string>>(new Set());
   useEffect(() => { setDraft(undefined); setResized(new Set()); }, [spec, editing]);
   const baseline = useMemo(() => layoutOf(spec), [spec]);
-  const contentPanels = useMemo(() => new Set(spec.panels.filter(usesContentHeight).map(p => p.id)), [spec]);
+  const phone = useMediaQuery(phonePanelQuery);
+  const phoneTables = useMemo(() => new Set(phone ? spec.panels.filter(p => p.viz === "table").map(p => p.id) : []), [phone, spec]);
+  const contentPanels = useMemo(() => new Set(spec.panels.filter(p => phoneTables.has(p.id) || usesContentHeight(p)).map(p => p.id)), [phoneTables, spec]);
   const [measuredRows, setMeasuredRows] = useState(() => new Map<string, number>());
   const measure = useMemo(() => new Map(spec.panels.map(panel => [panel.id, (height: number) => {
     if (!Number.isFinite(height) || height <= 0) return;
-    const rows = contentRows(height);
+    const rows = contentRows(height, phoneTables.has(panel.id) ? Infinity : undefined);
     setMeasuredRows(previous => previous.get(panel.id) === rows ? previous : new Map(previous).set(panel.id, rows));
-  }])), [spec]);
+  }])), [phoneTables, spec]);
   const clearableVariables = useMemo(() => spec.variables?.filter(canClearVariable).map(v => v.name), [spec.variables]);
   const windowHeight = useWindowHeight();
   const [copyFeedback, setCopyFeedback] = useState<string>();
@@ -115,13 +118,13 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
       ...item, h: contentPanels.has(item.i) ? measuredRows.get(item.i) ?? item.h : item.h,
     }));
     if (breakpoint === "sm") return verticalCompactor.compact(items
-      .sort((a, b) => a.y - b.y || a.x - b.x).map(item => ({ ...item, x: 0, w: 12 })), 12);
+      .sort((a, b) => a.y - b.y || a.x - b.x).map(item => ({ ...item, x: 0, w: 12, maxH: phoneTables.has(item.i) ? undefined : item.maxH })), 12);
     const bands = new Map<number, number>();
     for (const item of items) bands.set(item.y, Math.max(bands.get(item.y) ?? 0, item.h));
     return verticalCompactor.compact(items.map(item => ({
       ...item, h: contentPanels.has(item.i) ? bands.get(item.y)! : item.h,
     })), 12);
-  }, [baseline, breakpoint, contentPanels, measuredRows]);
+  }, [baseline, breakpoint, contentPanels, measuredRows, phoneTables]);
   const layout = canEdit && draft ? draft : measuredLayout;
   const dirty = Boolean(draft);
   const withLayout = (panels: Panel[]) => {
@@ -190,7 +193,7 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     spec: { ...panel, dashboard_time: time },
   });
   const card = (panel: Panel, height: number | undefined, fullscreen = false) => <PanelCard panel={panel} title={interpolate(panel.title, vars)} result={results.get(panel.id)} loading={fetching && fetchingIds.includes(panel.id)} height={height} group={group} editing={canEdit && !fullscreen} agentAvailable={agentAvailable}
-    onHeightChange={!fullscreen && contentPanels.has(panel.id) && !resized.has(panel.id) && panel.id !== view ? measure.get(panel.id) : undefined} selectedForEdit={!fullscreen && panelEdit?.panel?.id === panel.id}
+    onHeightChange={!fullscreen && contentPanels.has(panel.id) && (!resized.has(panel.id) || phoneTables.has(panel.id)) && panel.id !== view ? measure.get(panel.id) : undefined} selectedForEdit={!fullscreen && panelEdit?.panel?.id === panel.id}
     suspended={!fullscreen && panel.id === view}
     menuRef={!fullscreen ? node => { if (node) menus.current.set(panel.id, node); else menus.current.delete(panel.id); } : fullscreenMenu}
     compare={time.compare === "previous_period"} range={panel.time?.range ?? time.range} annotations={annotations} vars={vars} onVariable={onVariable} clearableVariables={clearableVariables}

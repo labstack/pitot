@@ -37,8 +37,13 @@ describe("panel rendering", () => {
       const option = gaugeOption({ ...panel, viz: "gauge", unit: "percent", min: 0, max: 10, thresholds: [{ value: 1, status: "warn" }, { value: 5, status: "bad" }] }, 1.72, theme, "percent", size);
       expect(option.series).toEqual([]);
       const texts=(option.graphic as {type:string;style:{text:string;fontSize:number}}[]).filter(g=>g.type==="text");
-      expect(texts.map(g=>g.style.text)).toEqual(["0.00%","10.0%"]);
+      expect(texts.map(g=>g.style.text)).toEqual(["0%","10%"]);
     }
+  });
+  it("formats shifted percent gauge bounds at the same needed precision", () => {
+    const option = gaugeOption({...panel, viz:"gauge", unit:"percent", min:.25, max:10.25}, 5, chartThemeFor(false));
+    const texts = (option.graphic as {type:string;style:{text:string}}[]).filter(g => g.type === "text");
+    expect(texts.map(g => g.style.text)).toEqual(["0.25%", "10.25%"]);
   });
   it("keeps toolbox out of time chart options", () => {
     const option = timeseriesOption(panel, result, chartThemeFor(false));
@@ -104,7 +109,7 @@ describe("panel rendering", () => {
     expect(rows()).toEqual(["10.0%", "85.0%", "95.0%"]);
     await act(async () => within(host).getByRole("button", {name: /Pressure/}).click());
     expect.soft(rows()).toEqual(["95.0%", "85.0%", "10.0%"]);
-    const sort = within(host).getByRole<HTMLSelectElement>("combobox", {name: "Sort rows"});
+    const sort = within(host).getByRole<HTMLSelectElement>("combobox", {name: "Sort by"});
     await act(async () => {
       sort.value = JSON.stringify(["pressure", false]);
       sort.dispatchEvent(new Event("change", {bubbles: true}));

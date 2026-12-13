@@ -112,7 +112,7 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
       if (column.type === "number" && typeof value === "number") {
         const unit = cellUnit(column, panel);
         const status = !inspect && index === firstMeasure ? statusFor(value, panel.thresholds, panel.better ?? result.better) : null;
-        return <Box style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
+        return <Box className="dashboard-table-measure">
           <Text inherit ff="monospace" style={{color:status === "warn" || status === "bad" ? statusInk(status,dark) : undefined}}>{formatValue(unit, value)}</Text>
           {!inspect && index === firstMeasure && maxima[index] > 0 && <Box w={56} h={6} bg={barTrack(dark)} style={{ borderRadius: 3, overflow: "hidden", flex: "none" }}><Box h="100%" w={`${(value / maxima[index]) * 100}%`} bg={seriesSlot(0, dark)} /></Box>}
         </Box>;
@@ -159,8 +159,8 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
     : panel.viz === "traces" ? (frame.columns.find(column => column.name === name)?.type === "time" ? 146 : traceWidths[name])
     : panel.viz === "log_patterns" ? ({ severity: 100, service: 140, count: 140, trend: 100 } as Record<string, number>)[name] : undefined;
   const minWidth=inspect ? undefined : panel.viz === "logs" && columns.some(c=>c.id==="body") ? fixedWidths.reduce((sum,n)=>sum+n,0)+Math.max(180,...fixedWidths) : panel.viz === "log_patterns" ? 660 : undefined;
-  return <Box className="dashboard-table-box" data-viz={inspect ? "data" : panel.viz}>
-    {!inspect && panel.viz === "table" && columns.length > 0 && <NativeSelect className="dashboard-table-phone-sort" size="xs" aria-label="Sort rows"
+  return <Box className="dashboard-table-box" data-viz={inspect ? "data" : panel.viz} data-single-column={columns.length === 1 || undefined}>
+    {!inspect && panel.viz === "table" && columns.length > 0 && <NativeSelect className="dashboard-table-phone-sort" size="xs" label="Sort by"
       value={sorting[0] ? JSON.stringify([sorting[0].id, sorting[0].desc]) : ""}
       onChange={event => {
         const value = event.currentTarget.value;
@@ -168,10 +168,17 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
         const [id, desc] = JSON.parse(value) as [string, boolean];
         setSorting([{id, desc}]);
       }}
-      data={[{value: "", label: "Default order"}, ...columns.flatMap(column => [
-        {value: JSON.stringify([column.id, true]), label: `${column.header} ↓`},
-        {value: JSON.stringify([column.id, false]), label: `${column.header} ↑`},
-      ])]} />}
+      data={[{value: "", label: "Default order"}, ...columns.flatMap(column => {
+        const type = frame.columns.find(field => field.name === column.id)?.type;
+        const [descending, ascending] = column.sortDescFirst ? ["worst first", "best first"]
+          : type === "number" ? ["highest first", "lowest first"]
+          : type === "time" ? ["newest first", "oldest first"]
+          : ["Z to A", "A to Z"];
+        return [
+          {value: JSON.stringify([column.id, true]), label: `${column.header}, ${descending}`},
+          {value: JSON.stringify([column.id, false]), label: `${column.header}, ${ascending}`},
+        ];
+      })]} />}
 
     <Table className="dashboard-table" stickyHeader highlightOnHover style={{minWidth, ...(panel.viz === "traces" ? { width: "100%", tableLayout: "auto" } : {}) }}>
       <colgroup>{columns.map(c=><col key={c.id} data-field={c.id} style={{width:columnWidth(c.id!)}} />)}</colgroup>
@@ -196,7 +203,7 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
           {row.getAllCells().map(cell => {
             const column=frame.columns.find(c=>c.name===cell.column.id)!;
             const content = expandable(column) ? <div data-row-text style={{display:expanded.has(row.index)?"block":"-webkit-box",WebkitLineClamp:expanded.has(row.index)?undefined:1,WebkitBoxOrient:"vertical",maxHeight:expanded.has(row.index)?undefined:"1.5em",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"normal",overflowWrap:"anywhere"}}><table.FlexRender cell={cell}/></div> : <table.FlexRender cell={cell}/>;
-            return <Table.Td key={cell.id} data-field={column.name} data-label={!inspect && panel.viz === "table" ? cell.column.columnDef.header as string : undefined} ta={column.type === "number" ? "right" : undefined} style={{ minWidth: columnWidth(column.name), ...(panel.viz === "traces" && column.type !== "time" ? { overflow: "hidden" } : {}) }}>
+            return <Table.Td key={cell.id} data-field={column.name} data-label={!inspect && panel.viz === "table" ? cell.column.columnDef.header as string : undefined} className={column.type === "number" ? "dashboard-table-number" : undefined} style={{ minWidth: columnWidth(column.name), ...(panel.viz === "traces" && column.type !== "time" ? { overflow: "hidden" } : {}) }}>
               {controls?.details && expandable(column) ? <UnstyledButton style={{width:"100%", textAlign:"left"}} aria-expanded={expanded.has(row.index)} onClick={event => {event.stopPropagation(); toggle(row.index);}}>{content}</UnstyledButton> : content}
             </Table.Td>;
           })}
@@ -225,7 +232,7 @@ function FormattedCell({ format, value, max, panel, better, trend, traceHref, tr
   const display = columnDisplay(format, value, max, panel, better, trend);
   switch (display.kind) {
     case "unit": return <Text inherit ff="monospace">{display.text}</Text>;
-    case "bar": return <Box style={{display:"flex",alignItems:"center",justifyContent:"flex-end",gap:8}}>
+    case "bar": return <Box className="dashboard-table-measure">
       <Text inherit ff="monospace" style={{whiteSpace:"nowrap"}}>{typeof value==="number" ? formatLabel(format.unit,value) : display.text}</Text>
       <Box w={64} h={6} bg={barTrack(dark)} style={{borderRadius:3,overflow:"hidden",flex:"none"}}><Box h={6} w={`${(display.fraction ?? 0) * 100}%`} bg={seriesSlot(0, dark)} /></Box>
     </Box>;

@@ -73,13 +73,16 @@ test("default system overview shows all six self-observation scenarios within tw
   await expect(full.locator('[data-field="mountpoint"]')).toHaveText("/data");
   await expect(full.locator('[data-field="status"]')).toHaveText("Unhealthy");
   await expect(full.locator('[data-field="pressure"]')).toHaveText("95.0%");
+  expect(["end", "right"]).toContain(await full.locator('[data-field="pressure"]').evaluate(el => getComputedStyle(el).textAlign));
   await expect(full.locator('[data-field="status"] svg')).toHaveCount(1);
   const stopped = hosts.locator("tbody tr").filter({ has: page.locator('td[data-field="host"]').getByText("stopped-host", { exact: true }) });
   await expect(stopped.locator('[data-field="status"]')).toHaveText("Not reporting");
   await expect(stopped.locator('[data-field="status"] svg')).toHaveCount(1);
   await expect(hosts.locator('[data-field="reporting"]')).toHaveCount(0);
+  const hostStatuses = hosts.locator('tbody td[data-field="status"]');
+  await expect.soft(hostStatuses).toHaveText(["Unhealthy", "Not reporting"], {timeout: 2_000});
   await hosts.locator("thead").getByRole("button", {name: /Status/}).click();
-  await expect(hosts.locator('tbody tr').first().locator('[data-field="status"]')).toHaveText("Unhealthy");
+  await expect(hostStatuses).toHaveText(["Unhealthy", "Not reporting"]);
 
   if (info.project.use.viewport?.width === 1440) {
     const fade = hosts.locator(".dashboard-table-scroll-fade");
@@ -104,6 +107,9 @@ test("default system overview shows all six self-observation scenarios within tw
     }, { screenshot, from: Math.ceil(fadeBox.x - cardBox.x), to: Math.floor(fadeBox.x - cardBox.x + fadeBox.width) });
     expect(unbroken).toBe(true);
     const more = hosts.getByRole("button", { name: "Show more columns" });
+    const total = hosts.getByRole("columnheader", { name: /Total/ });
+    const [moreBox, totalBox] = await Promise.all([more.boundingBox(), total.boundingBox()]);
+    expect.soft(moreBox && totalBox && moreBox.y + moreBox.height <= totalBox.y, "The scroll action clears the table heading").toBe(true);
     await more.click();
     const scrollport = hosts.locator("[data-panel-table-scroll]");
     await expect.poll(() => scrollport.evaluate(el => el.scrollWidth - el.clientWidth - el.scrollLeft)).toBeLessThanOrEqual(1);
@@ -149,7 +155,35 @@ test("default system overview shows all six self-observation scenarios within tw
   await expect(hosts.getByRole("button", { name: "Show more columns" })).toHaveCount(0);
   await expect(full.locator('[data-field="status"]')).toBeVisible();
   await expect(full.locator('[data-field="pressure"]')).toBeVisible();
-  await expect(page.locator(cardSelector("endpoints")).locator('td[data-field="p95"]').first()).toBeVisible();
+  const endpoints = page.locator(cardSelector("endpoints"));
+  await expect(endpoints.locator('td[data-field="p95"]').first()).toBeVisible();
+  for (const table of [endpoints, hosts, page.locator(cardSelector("containers")), versions]) {
+    await table.scrollIntoViewIfNeeded();
+    const scrollport = table.locator("[data-panel-table-scroll]");
+    const cells = await table.locator("td[data-label]").evaluateAll(items => items.map(cell => {
+      const caption = getComputedStyle(cell, "::before");
+      const contentLeft = cell.getBoundingClientRect().left + parseFloat(getComputedStyle(cell).paddingLeft);
+      const badge = cell.querySelector(".mantine-Badge-root");
+      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      let text = walker.nextNode();
+      while (text && !text.textContent?.trim()) text = walker.nextNode();
+      const range = document.createRange();
+      if (text) range.selectNodeContents(text);
+      const valueLeft = badge?.getBoundingClientRect().left ?? (text ? range.getBoundingClientRect().left : contentLeft);
+      return {field: cell.getAttribute("data-field"), align: caption.textAlign, offset: Math.abs(valueLeft - contentLeft)};
+    }));
+    expect(cells.length).toBeGreaterThan(0);
+    for (const {field, align, offset} of cells) {
+      expect.soft(["start", "left"], `${field} caption aligns with its cell start`).toContain(align);
+      expect.soft(offset, `${field} value aligns with its caption`).toBeLessThanOrEqual(1);
+    }
+    await expect.poll(() => scrollport.evaluate(el => el.scrollHeight - el.clientHeight), {timeout: 3_000}).toBeLessThanOrEqual(1);
+  }
+  const phoneSort = hosts.getByRole("combobox", {name: "Sort by"});
+  await phoneSort.selectOption({label: "Status, best first"});
+  await expect(hostStatuses).toHaveText(["Not reporting", "Unhealthy"]);
+  await phoneSort.selectOption({label: "Status, worst first"});
+  await expect(hostStatuses).toHaveText(["Unhealthy", "Not reporting"]);
   const metrics = health.locator("[data-health-tiles] > *");
   await expect.poll(async () => {
     const first = await metrics.first().boundingBox();
@@ -159,4 +193,17 @@ test("default system overview shows all six self-observation scenarios within tw
   const trend = await health.locator("[data-health-trend]").boundingBox();
   const mobileLegend = await health.getByRole("list", { name: "Service health legend" }).boundingBox();
   expect(mobileLegend!.y).toBeGreaterThan(trend!.y + trend!.height);
+});
+
+test("a compact one-column table keeps a desktop header and a phone sort control", async ({page}) => {
+  await page.goto(`/dashboards/${process.env.PITOT_E2E_PERFORMANCE_ID}`);
+  const table = page.locator(cardSelector("traces_all"));
+  const header = table.getByRole("columnheader", {name: /Count distinct/i});
+  const sort = table.getByRole("combobox", {name: "Sort by"});
+  await expect(header).toBeVisible();
+  await expect(sort).toBeHidden();
+  await page.setViewportSize({width:390, height:844});
+  await expect(header).toBeHidden();
+  await expect(sort).toBeVisible();
+  await expect(table.locator("tbody td")).toHaveText("1,440");
 });

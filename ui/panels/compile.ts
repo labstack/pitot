@@ -7,7 +7,7 @@ import { hiddenSeriesNote, isOtherSeries, visibleSeries, wrappingLegend } from "
 import { statusFor } from "./thresholds";
 import type { Frame, Panel, PanelResult } from "./types";
 import { formatTimeAxis } from "../format";
-import { formatAxis, formatValue, valueAxis, valueAxisTicks } from "./units";
+import { formatAxis, formatValue, spanMs, valueAxis, valueAxisTicks } from "./units";
 import { lineStyle, markStyle, statusInk } from "./style";
 
 export type ChartTheme = { dark: boolean; text: string; muted: string; grid: string; surface: string; border: string; status: { ok: string; warn: string; bad: string }; font: string; axisFont: string };
@@ -244,18 +244,13 @@ export function timeseriesOption(panel: Panel, result: PanelResult, theme: Chart
     tooltip: { ...(baseOption(theme, unit).tooltip as object), formatter: htmlTooltip((value, name) => formatValue([...current, ...previousSeries].find(s => s.name === name || `${s.name} · previous` === name)?.unit ?? panel.unit, value), true) },
     legend: { ...legendLayout.option, show: !direct && legendLayout.option.show },
     legendTopIfShown: legendLayout.top,
-    endLabelWindow: Math.max(.05, (bucketMs(result.interval) * 1.1) / Math.max(1, (result.to_ms ?? 0) - (result.from_ms ?? 0))),
+    endLabelWindow: Math.max(.05, ((spanMs(result.interval) ?? 0) * 1.1) / Math.max(1, (result.to_ms ?? 0) - (result.from_ms ?? 0))),
     grid: { left: 8, right: 16 + (direct ? endWidth : 0) + Math.max(0, units.length - 2) * 56, top: legendTop, bottom: visible.hidden ? 24 : 8, containLabel: true },
     xAxis: { type: "time", min: result.from_ms, max: result.to_ms, axisLine: { lineStyle: { color: theme.grid } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { color: theme.muted, fontFamily: theme.axisFont, fontSize: 11, ...timeAxisLabels(result, size.width - (direct ? endWidth : 0) - 64) } },
     yAxis: axes.length === 1 ? axes[0] : axes,
     series: [...lines, ...previous],
     graphic: hiddenSeriesNote(visible.hidden, theme.muted),
   }, {y: legendTop, height: plotHeight});
-}
-
-function bucketMs(interval?: string) {
-  const match = /^(\d+)(ms|s|m|h|d)$/.exec(interval ?? "");
-  return match ? Number(match[1]) * ({ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000}[match[2]] ?? 0) : 0;
 }
 
 /** Horizontal bars sorted by the server, value labels at the bar end. */
@@ -341,6 +336,7 @@ export type ChartSize = { width: number; height: number; measureText?: (text: st
 export function gaugeOption(panel: Panel, value: number | null, theme: ChartTheme, unit = panel.unit as string | undefined, size: ChartSize = { width: 270, height: 40 }): Option {
   const min = panel.min ?? 0;
   const max = panel.max ?? 100;
+  const formatEnd = formatAxis(unit, {min, max, interval: Math.abs(max - min)});
   const trackWidth = Math.max(1, size.width - 8);
   const ratio = (number: number) => Math.max(0, Math.min(1, (number - min) / (max - min || 1)));
   const edges = [...new Set([0, ...(panel.thresholds ?? []).map(threshold => ratio(threshold.value)), 1])].sort((a, b) => a - b);
@@ -360,8 +356,8 @@ export function gaugeOption(panel: Panel, value: number | null, theme: ChartThem
       { id: "gauge-track", type: "rect", shape: { x: 4, y: 8, width: trackWidth, height: 10, r: 5 }, style: { fill: theme.grid } },
       ...bands,
       ...(value === null ? [] : [{ id: "gauge-fill", type: "rect", shape: { x: 4, y: 8, width: ratio(value) * trackWidth, height: 10, r: 5 }, style: { fill: status ? theme.status[status] : seriesSlot(0, theme.dark) } }, { id: "gauge-marker", type: "rect", shape: { x: 3 + ratio(value) * trackWidth, y: 5, width: 2, height: 16, r: 1 }, style: { fill: status ? statusInk(status, theme.dark) : theme.text } }]),
-      { type: "text", left: 4, top: 22, style: { text: formatValue(unit, min), fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
-      { type: "text", right: 4, top: 22, style: { text: formatValue(unit, max), fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
+      { type: "text", left: 4, top: 22, style: { text: formatEnd(min), fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
+      { type: "text", right: 4, top: 22, style: { text: formatEnd(max), fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
     ],
   };
 }

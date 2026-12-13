@@ -66,7 +66,7 @@ it.each([120,159,160,238,300])("gauge track spans the measured plot with a separ
   const height=76, o=gaugeOption({...p,viz:"gauge",min:0,max:10,unit:"percent",thresholds:[{value:1,status:"warn"}]},1.74,chartThemeFor(false),"percent",{width,height}) as any;
   expect(o.series).toEqual([]);
   expect(o.graphic.find((g:any)=>g.id==="gauge-track").shape.width).toBe(width - 8);
-  expect(o.graphic.filter((g:any)=>g.type==="text").map((g:any)=>g.style.text)).toEqual(["0.00%", "10.0%"]);
+  expect(o.graphic.filter((g:any)=>g.type==="text").map((g:any)=>g.style.text)).toEqual(["0%", "10%"]);
 });
 it("omits chrome for a panel with no description or notes",async()=>{
   const h=await render();expect(h.querySelector('[data-panel-subtitle]')).toBeNull();

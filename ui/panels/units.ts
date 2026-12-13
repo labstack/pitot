@@ -3,6 +3,13 @@ import { duration, percent } from "../format";
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 const plain = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
 
+const intervalFactors = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
+
+export function spanMs(interval?: string): number | undefined {
+  const match = /^(\d+)(ms|s|m|h|d)$/.exec(interval ?? "");
+  return match ? Number(match[1]) * intervalFactors[match[2] as keyof typeof intervalFactors] : undefined;
+}
+
 function small(value: number): string {
   return Math.abs(value) < 1e-4 ? value.toExponential(2).replace(/\.?(0+)(?=e)/, "") : String(Number(value.toPrecision(3)));
 }
@@ -73,10 +80,10 @@ export function formatAxis(unit?: string, axis?: { min: number; max: number; int
     // Every tick uses the decimals the step needs: 0.0%, 0.5%, 1.0%, not 0.00%, 0.5%, 1.00%.
     // A step finer than four decimals keeps the per-value format, which reads 2e-5%.
     // The tolerance is relative, so a tiny step never rounds to a whole zero.
-    const places = [0, 1, 2, 3, 4].find(p => {
-      const steps = axis.interval * 10 ** p;
-      return Math.round(steps) !== 0 && Math.abs(steps - Math.round(steps)) < 1e-6 * Math.abs(steps);
-    });
+    const places = [0, 1, 2, 3, 4].find(p => [axis.min, axis.max, axis.interval].every(value => {
+      const steps = value * 10 ** p;
+      return steps === 0 || Math.round(steps) !== 0 && Math.abs(steps - Math.round(steps)) < 1e-6 * Math.abs(steps);
+    }));
     if (places !== undefined) {
       const fixed = new Intl.NumberFormat("en", { minimumFractionDigits: places, maximumFractionDigits: places });
       return (value: number) => Number.isFinite(value) ? `${fixed.format(value)}%` : "—";
