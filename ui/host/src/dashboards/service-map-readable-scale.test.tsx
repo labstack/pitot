@@ -3,7 +3,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { fitServiceMap, layoutServiceMapRaw } from "./viz/service-map-layout";
-import { ServiceMapViz } from "./viz/service-map";
+import { within } from "@testing-library/dom";
+import { PanelCard } from "./panel-card";
 const node=(id:string)=>({id,name:id,service:id,namespace:"",health:"healthy" as const,requests:10,p95_ms:20,error_rate:0,request_rate:1});
 const edge=(a:string,b:string)=>({id:`${a}->${b}`,caller:a,callee:b,edge_type:"call",calls:10,average_ms:5,error_rate:0,request_rate:1,status:null});
 const size={width:1100,height:220};
@@ -22,15 +23,15 @@ it("starts a dense 20-service pitot at the readable floor with its entry centred
 });
 let cleanup=()=>{};
 afterEach(async()=>{await act(async()=>cleanup());cleanup=()=>{};vi.restoreAllMocks();vi.unstubAllGlobals();});
-it("keeps dense pitot labels in their boxes and allows pan then Fit",async()=>{
+it("keeps dense pitot labels in their boxes and allows pan then Fit from the Explore result header",async()=>{
  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
  vi.spyOn(HTMLElement.prototype,"getBoundingClientRect").mockImplementation(()=>DOMRect.fromRect(size));
  const names=["gateway",...Array.from({length:19},(_,i)=>`service-${i}-backend`)];
  const cols=["kind","service","caller","callee","health","requests"];
  const rows=[...names.map(n=>["node",n,"","","healthy",10]),...names.slice(1).map(n=>["edge","","gateway",n,"",10])];
  const frame={rows:rows.length,columns:cols.map(name=>({name,type:"string" as const,role:"dimension" as const})),values:cols.map((_,i)=>rows.map(r=>r[i]))};
- const host=document.createElement("div"),root=createRoot(host);cleanup=()=>root.unmount();const view=vi.fn();
- await act(async()=>root.render(<MantineProvider><ServiceMapViz panel={{id:"m",title:"Map",viz:"service_map"}} result={{id:"m",status:"ok",elapsed_ms:0,frame}} dark={false} height={244} onMapView={view}/></MantineProvider>));
+ const host=document.createElement("div"),root=createRoot(host);cleanup=()=>root.unmount();
+ await act(async()=>root.render(<MantineProvider env="test"><PanelCard resultMode panel={{id:"m",title:"Query results",viz:"service_map"}} title="Query results" result={{id:"m",status:"ok",elapsed_ms:0,frame}} height={244} group="explore" loading={false} editing={false} agentAvailable={false}/></MantineProvider>));
  const viewport=host.querySelector<HTMLElement>('[data-service-viewport]')!,content=host.querySelector<HTMLElement>('[data-service-content]')!,initial=content.style.transform;
  for(const card of host.querySelectorAll<HTMLElement>('[data-service-node]')) {
   const line=card.querySelector<HTMLElement>('[data-service-text]')!,fontSize=parseFloat(line.style.fontSize);
@@ -39,7 +40,9 @@ it("keeps dense pitot labels in their boxes and allows pan then Fit",async()=>{
   expect(parseFloat(card.style.height)).toBeGreaterThanOrEqual(fontSize*parseFloat(line.style.lineHeight)+2-.01);
  }
  await act(async()=>{viewport.dispatchEvent(new PointerEvent("pointerdown",{button:0,clientY:100,bubbles:true}));viewport.dispatchEvent(new PointerEvent("pointermove",{clientY:-100,bubbles:true}));viewport.dispatchEvent(new PointerEvent("pointerup",{bubbles:true}));});
- expect(content.style.transform).not.toBe(initial);await act(async()=>view.mock.lastCall![0].fit());
- expect(view.mock.lastCall![0].overview).toBe(true);
- await act(async()=>view.mock.lastCall![0].fit());expect(content.style.transform).toBe(initial);
+ expect(content.style.transform).not.toBe(initial);
+ const header=host.querySelector<HTMLElement>(".result-card-heading")!;
+ await act(async()=>within(header).getByRole("button",{name:"Show whole graph"}).click());
+ await act(async()=>within(header).getByRole("button",{name:"Return to readable view"}).click());
+ expect(content.style.transform).toBe(initial);
 });

@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExploreSearch } from "./search";
 import { SearchPage, logsPreset, tracesPreset, type Preset } from "./search-page";
 
-vi.mock("../dashboards/echart-canvas", () => ({ EChartCanvas: () => null }));
+const drawChart = vi.hoisted(() => vi.fn<(props: { option: unknown; label: string }) => null>(() => null));
+vi.mock("../dashboards/echart-canvas", () => ({ EChartCanvas: drawChart }));
 
 const frame = { columns: [{ name: "body", type: "string" as const, role: "dimension" as const }], values: [["timeout"]], rows: 1 };
 const cleanups: (() => void)[] = [];
@@ -23,6 +24,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   fetchMock.mockReset();
+  drawChart.mockClear();
   parse = async body => json({ query: { from: body.source, ...(body.text ? { where: ["service = 'checkout'"] } : {}) }, canonical: body.source, viz: { compatible: [], edits: [] }, notices: [] });
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
@@ -58,7 +60,27 @@ describe("SearchPage", () => {
     expect(list).toMatchObject({ viz: "logs", query: { from: "logs", sort: "time" } });
     expect(volume.query.by).toBeUndefined();
     expect(volume.query.measures).toEqual(["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"].map(level => `count_if(severity = '${level}') as ${level.toLowerCase()}`));
-    expect(unspecified.query).toMatchObject({ measures: ["count() as unspecified"], where: [expect.stringContaining("severity NOT IN")] });
+    expect(unspecified.query.measures).toEqual(["count_if(severity IS NULL OR severity NOT IN ('TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL')) as unspecified"]);
+    expect(unspecified.query.where).toBeUndefined();
+  });
+
+  it("stacks unspecified counts in consecutive half-minute buckets with the same search filter", async () => {
+    const base = fetchMock.getMockImplementation()!;
+    const from = 1_800_000_000_000;
+    const series = (id: string, name: string, counts: number[], interval: string) => ({
+      id, status: "ok", elapsed_ms: 1, interval, from_ms: from, to_ms: from + 60_000,
+      frame: { columns: [{ name: "time", type: "time", role: "time" }, { name, type: "number", role: "measure" }], values: [counts.map((_, i) => from + i * 30_000), counts], rows: counts.length },
+    });
+    fetchMock.mockImplementation(async (input, init) => String(input) === "/api/queries/run"
+      ? json({ results: [{ id: "search", status: "ok", elapsed_ms: 1, frame }, series("log_volume", "info", [1, 1], "30s"), series("log_volume_unspecified", "unspecified", [1, 1], "30s")] })
+      : base(input, init));
+    const { wait } = await render(logsPreset, { q: "service:checkout" });
+    await wait(() => expect(drawChart.mock.lastCall?.[0]).toMatchObject({
+      label: "Log volume by severity",
+      option: { series: expect.arrayContaining([expect.objectContaining({ name: "Unspecified", data: [1, 1] })]) },
+    }));
+    const [, volume, unspecified] = bodies("/api/queries/run")[0].dashboard.panels;
+    expect(unspecified.query).toEqual({ ...volume.query, measures: ["count_if(severity IS NULL OR severity NOT IN ('TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL')) as unspecified"] });
   });
 
   it("shows invalid panel problems at the search editor without a failed result", async () => {

@@ -34,6 +34,25 @@ it("can leave result Data view after switching visualization to table", async ()
   expect(host.querySelector("tbody tr")).not.toBeNull();
 });
 
+it("shows folded log constants in an Explore result without result controls", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  cleanups.push(() => root.unmount());
+  const logs: PanelResult = { ...result, frame: { rows: 2, columns: ["service", "namespace", "body"].map(name => ({ name, type: "string", role: "dimension" })), values: [["checkout", "checkout"], ["shop", "shop"], ["received", "complete"]] } };
+  const draw = (resultHeading?: string) => act(async () => root.render(<MantineProvider env="test"><PanelCard
+    resultMode resultHeading={resultHeading} panel={{ id: "p", title: "Query", viz: "logs" }} title="Query results" result={logs}
+    loading={false} group="g" editing={false} agentAvailable={false}
+  /></MantineProvider>));
+  await draw();
+  expect([...host.querySelectorAll(".result-card-title p")].map(label => label.textContent)).toEqual(["service: checkout", "Namespace: shop"]);
+  expect([...host.querySelectorAll("th")].map(header => header.textContent)).toEqual(["Body"]);
+  expect(host.querySelector("tbody")?.textContent).toContain("complete");
+  await draw("Log volume");
+  expect(host.querySelector("h2")?.textContent).toBe("Log volume");
+});
+
 it("uses the panel description as the subtitle and offers inspection in the menu", async () => {
   const host = await render({ id: "p", title: "Requests", description: "Requests grouped by service.", viz: "table", drill: "traces" });
   expect(host.querySelector("[data-panel-subtitle]")?.textContent).toBe("Requests grouped by service.");

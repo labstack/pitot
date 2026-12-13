@@ -36,7 +36,7 @@ function statusSeverity(value: Cell, format: ColumnFormat, panel: Panel, better?
 export type TableCellProps = { column: Column; value: Cell; row: Cell[]; rowIndex: number; columnIndex: number };
 
 /** Logs and Traces pages render rows a page at a time, show a details row under an expanded log, and offer exclusions. */
-export type RowControls = { page?: number; hiddenColumns?: readonly string[]; columnOrder?: readonly string[]; selected?: number; details?: (row: Record<string, Cell>) => ReactNode; exclude?: (field: "service" | "operation", value: string) => void };
+export type RowControls = { page?: number; hiddenColumns?: readonly string[]; columnOrder?: readonly string[]; selected?: number; details?: (row: Record<string, Cell>) => ReactNode; exclude?: (field: "service" | "operation", value: string) => void; openTraceInOperation?: boolean };
 
 /** Formats that print a number in its unit; the rest print the cell as it came. */
 const unitFormats = new Set(["unit", "bar", "status", "sparkline"]);

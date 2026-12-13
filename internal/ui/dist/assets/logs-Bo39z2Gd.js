@@ -1,1 +1,0 @@
-import{Ar as e,_n as t,a as n,l as r,u as i}from"./index-k-HUokMy.js";import{n as a,t as o}from"./search-page-DS7FW52x.js";var s=e();function c(){let e=r(n.useSearch()),c=t();return(0,s.jsx)(o,{preset:a,search:e,onSearch:(e,t)=>void c({to:`/logs`,search:i(e),replace:t}),onSaved:e=>void c({to:`/dashboards/$dashboardId`,params:{dashboardId:e}})},`logs`)}export{c as component};

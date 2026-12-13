@@ -221,6 +221,9 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
           {onRemove && <><Menu.Divider /><Menu.Item color="bad" leftSection={<Trash />} onClick={onRemove}>Remove panel</Menu.Item></>}
         </Menu.Dropdown>
       </Menu>;
+  const mapName = resultMode ? "" : `${title} `;
+  const fitMap = panel.viz === "service_map" && mapView?.canFit && <ActionIcon variant="subtle" color="gray" size="sm"
+    aria-label={mapView.overview ? `Return to readable ${mapName}view` : `Show whole ${mapName}graph`} onClick={mapView.fit}><ArrowsOut size={iconSize.action} /></ActionIcon>;
   return <Paper ref={card} withBorder radius="md" h={height === undefined ? undefined : "100%"} p={0} className={editing ? "dashboard-panel-editing" : undefined}
     style={{ display: "flex", flexDirection: "column", minWidth: 0, position:"relative" }} data-panel={panel.id} data-panel-mode={view} data-panel-edit-selected={selectedForEdit || undefined}>
     {!resultMode && <Group ref={header} className={editing ? "panel-drag" : undefined} justify="space-between" align="flex-start" wrap="nowrap" gap="xs" px={16} pt={12} pb={tableView && !beforeResult ? 12 : 0} style={{ flexShrink: 0 }}>
@@ -247,13 +250,13 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
         scrollport.focus({ preventScroll: true });
         scrollport.scrollLeft = scrollport.scrollWidth;
       }}><CaretRight size={iconSize.inline} /></ActionIcon></Tooltip>}
-      {panel.viz === "service_map" && mapView?.canFit && <ActionIcon variant="subtle" color="gray" size="sm" aria-label={mapView.overview ? `Return to readable ${title} view` : `Show whole ${title} graph`} onClick={mapView.fit}><ArrowsOut size={iconSize.action} /></ActionIcon>}
+      {fitMap}
       {zoomed && onZoomReset && ["timeseries", "heatmap", "state_timeline"].includes(panel.viz) && <ActionIcon variant="subtle" color="gray" size="sm" aria-label={`Reset ${title} zoom`} onClick={onZoomReset}><ArrowCounterClockwise size={iconSize.action} /></ActionIcon>}
       {menu}
 
       </Group>
     </Group>}
-    {resultMode && (resultHeading || menu) && <Group className="result-card-heading" justify="space-between" gap="xs" wrap="nowrap" px="md" pt="sm" pb="xs">
+    {resultMode && (resultHeading || menu || fitMap || constants.length > 0) && <Group className="result-card-heading" justify="space-between" gap="xs" wrap="nowrap" px="md" pt="sm" pb="xs">
       <Group className="result-card-title" gap="xs" miw={0}>
         <Text component="h2" fw={600} size="sm">{view === "Data" ? "Result data" : resultHeading ?? title}</Text>
         {constants.map(({ name, value }) => <Text key={name} size="xs" c="dimmed">{name === "namespace" ? "Namespace" : name}: {value}</Text>)}
@@ -261,6 +264,7 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
       <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
         {resultHeading && <Loader size="xs" aria-label={loading ? "Refreshing" : undefined} style={{ visibility: loading ? "visible" : "hidden" }} />}
         {resultControls}
+        {fitMap}
         {menu}
       </Group>
     </Group>}

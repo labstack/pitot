@@ -1,1 +1,0 @@
-import{n as e}from"./settings-CoKs0Gwk.js";var t=e;export{t as component};

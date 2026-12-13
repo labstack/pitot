@@ -71,8 +71,7 @@ function distributionPanels(query: NonNullable<Panel["query"]>): Panel[] {
     query: { ...volumeQuery, measures: logLevels.map(level => `count_if(severity = '${level}') as ${level.toLowerCase()}`) },
   }, {
     id: unspecifiedID, title: "Unspecified log volume", viz: "timeseries",
-    query: { ...volumeQuery, measures: ["count() as unspecified"],
-      where: [...(query.where ?? []), `severity IS NULL OR severity NOT IN (${logLevels.map(level => `'${level}'`).join(", ")})`] },
+    query: { ...volumeQuery, measures: [`count_if(severity IS NULL OR severity NOT IN (${logLevels.map(level => `'${level}'`).join(", ")})) as unspecified`] },
   }];
 }
 /** Rows rendered before "Show more": the search returns up to 1,000. */

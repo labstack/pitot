@@ -1,7 +1,7 @@
 import { shortTraceId, TraceIdCopy } from "../../trace-id-copy";
 import { statusLabel } from "./status-label";
 import { StatusBadge } from "@labstack/ui";
-import { ActionIcon, Anchor, Group, Text } from "@mantine/core";
+import { ActionIcon, Anchor, Group, Text, UnstyledButton } from "@mantine/core";
 import { formatTimestamp } from "../../../../format";
 import { MinusCircle } from "@phosphor-icons/react";
 import { iconSize } from "../../icons";
@@ -52,6 +52,12 @@ export function RowPanel(props: AnalysisProps) {
           event.preventDefault(); event.stopPropagation(); props.onPoint(selection);
         }
       }}>{shortTraceId(String(value))}</Anchor></TraceIdCopy>;
+    }
+    const { onPoint } = props;
+    if (name === "operation" && props.controls?.openTraceInOperation && selection.trace_id && onPoint) {
+      const operation = String(value ?? "");
+      return <UnstyledButton type="button" className="dashboard-dimension-nowrap" style={serviceStyle} title={operation || undefined}
+        aria-label={`Open trace ${shortTraceId(selection.trace_id)}${operation ? `, ${operation}` : ""}`} onClick={() => onPoint(selection)}>{operation || "Open trace"}</UnstyledButton>;
     }
     const exclude = props.controls?.exclude;
     if (exclude && props.panel.viz === "traces" && (name === "service" || name === "operation") && value) {

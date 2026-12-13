@@ -31,7 +31,7 @@ const exemplarColumns: Column[] = [
   { name: "trace_id", type: "string", role: "dimension" },
   { name: "namespace", type: "string", role: "dimension" },
 ];
-const exemplarControls = { hiddenColumns: ["trace_id", "namespace"] };
+const exemplarControls = { hiddenColumns: ["trace_id", "namespace"], openTraceInOperation: true };
 
 function exemplarResult(traces: Exemplar[]): PanelResult {
   return { id: "examples", status: "ok", elapsed_ms: 0, frame: {
