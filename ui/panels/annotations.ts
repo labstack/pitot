@@ -9,20 +9,22 @@ export type Deploy = { namespace: string; service: string; version: string; at: 
 export type Anomaly = { namespace: string; service: string; kind: string; from: string; to: string; title: string; severity: string };
 export type AnnotationsResponse = { deploys: Deploy[]; anomalies: Anomaly[]; truncated?: boolean };
 
-export type DeployMarker = { time: number; details: string; color: string };
+export type DeployMarker = { time: number; name: string; details: string; color: string };
+export const deployTargetSize = 24;
 
-export function deployMarkerGraphics(markers: DeployMarker[], plot: { x: number; y: number; width: number }, project: (time: number) => number) {
-  if (plot.width < 10) return [];
-  return markers.flatMap(({time, details, color}, index) => {
-    const pixel = project(time);
-    if (!Number.isFinite(pixel)) return [];
-    const x = Math.max(plot.x + 5, Math.min(plot.x + plot.width - 5, pixel));
-    return [{
-      id: `deploy-${index}`, type: "polygon", x, y: plot.y - 1, z: 10,
-      shape: { points: [[-5, -9], [5, -9], [0, 0]] },
-      style: { fill: color }, tooltip: { formatter: () => details },
-    }];
-  });
+export function positionDeployMarkers(markers: DeployMarker[], plot: { x: number; y: number; width: number }, project: (time: number) => number) {
+  const half = deployTargetSize / 2;
+  if (plot.width < deployTargetSize) return [];
+  const groups: { x: number; y: number; markers: DeployMarker[] }[] = [];
+  for (const marker of [...markers].sort((a, b) => a.time - b.time || a.name.localeCompare(b.name))) {
+    const pixel = project(marker.time);
+    if (!Number.isFinite(pixel)) continue;
+    const x = Math.max(plot.x + half, Math.min(plot.x + plot.width - half, pixel));
+    const group = groups.at(-1);
+    if (group && x - group.x < deployTargetSize) group.markers.push(marker);
+    else groups.push({ x, y: plot.y - deployTargetSize, markers: [marker] });
+  }
+  return groups;
 }
 
 export function withAnnotations(option: Record<string, unknown>, panel: Panel, result: PanelResult, annotations: AnnotationsResponse, _vars: Record<string, VarValue>, theme: ChartTheme, size: ChartSize = { width: 500, height: 248 }): Record<string, unknown> {
@@ -32,8 +34,8 @@ export function withAnnotations(option: Record<string, unknown>, panel: Panel, r
   const matches = (a: { service: string; namespace: string }) => !scope || scope.services.some(s => s.service === a.service && (s.namespace === a.namespace || a.namespace === "" && !scope.namespace_scoped));
   const from = result.from_ms ?? -Infinity, to = result.to_ms ?? Infinity;
   const deploys: DeployMarker[] = annotations.deploys.filter(matches).filter(a => Date.parse(a.at) >= from && Date.parse(a.at) < to).map(a => ({
-    time: Date.parse(a.at), color: theme.muted,
-    details: escapeHTML(`${a.namespace ? a.namespace + "/" : ""}${a.service} · ${a.version} · ${exactTimestamp(a.at)}`),
+    time: Date.parse(a.at), color: theme.muted, name: `Deploy ${a.service} ${a.version}`,
+    details: `${a.namespace ? a.namespace + "/" : ""}${a.service} · ${a.version} · ${exactTimestamp(a.at)}`,
   }));
   // All annotations share the plot's full height. Union connected windows in
   // time order, including across services, so their alpha never stacks. Keep
@@ -89,7 +91,7 @@ export function withAnnotations(option: Record<string, unknown>, panel: Panel, r
     occupied+=width; return true;
   });
   const annotationTop = (typeof grid.top === "number" ? grid.top : 8) + (labels.length && !share ? 18 : 0);
-  const top = annotationTop + (deploys.length ? 10 : 0);
+  const top = annotationTop + (deploys.length ? deployTargetSize : 0);
   const bandTop = share ? 1 : annotationTop-17;
   let rightOffset = share ? 16 : typeof grid.right === "number" ? grid.right : 16;
   const chips = labels.map(l=>{

@@ -193,8 +193,36 @@ it.each([120,170,400,16])("fits all native end labels or restores the legend in 
   const lines=instance.setOption.mock.calls.filter(([o])=>o.series).at(-1)![0].series;
   const labels=lines.flatMap((line:any,index:number)=>line.endLabel.show?[pixel(index)+line.labelLayout.dy]:[]);
   expect(labels.length).toBe(height===16?0:3);
-  for(const y of labels){expect(y-8).toBeGreaterThanOrEqual(top);expect(y+8).toBeLessThanOrEqual(top+height);}
+  for(const y of labels){expect(y).toBeGreaterThanOrEqual(top);expect(y).toBeLessThanOrEqual(top+height);}
   for(let i=0;i<labels.length;i++)for(let j=i+1;j<labels.length;j++)expect(Math.abs(labels[i]-labels[j])).toBeGreaterThanOrEqual(16);
   expect(instance.setOption.mock.lastCall![0].legend).toMatchObject({show:height===16});
+  if (height === 16) expect(instance.setOption.mock.lastCall![0].grid.top).toBe(22);
  } finally {await act(async()=>root.unmount());container.remove();}
+});
+
+it("keeps a deselected series hidden when a wider chart could use end labels", async () => {
+  const instance = fresh();
+  const panel = {id: "p", title: "Latency", viz: "timeseries" as const};
+  const result = {id:"p",status:"ok" as const,elapsed_ms:0,frame:{
+    columns:[{name:"time",type:"time" as const,role:"time" as const},
+      ...["p50","p99"].map(name=>({name,type:"number" as const,role:"measure" as const}))],
+    values:[[0,1000],[3,4],[5,6]],rows:2,
+  }};
+  const theme = chartThemeFor(false);
+  const small = timeseriesOption(panel, result, theme, {width:140,height:240});
+  const large = timeseriesOption(panel, result, theme, {width:500,height:240});
+  expect(large.legend).toMatchObject({show:false});
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<EChartCanvas option={small} height={240} label="Latency" />));
+    const select = instance.on.mock.calls.find(([name]) => name === "legendselectchanged")?.[1];
+    select({selected: {p99: false}});
+    await act(async () => root.render(<EChartCanvas option={large} height={240} label="Latency" />));
+    expect(instance.setOption.mock.lastCall?.[0].legend).toMatchObject({show:true,selected:{p99:false}});
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
 });

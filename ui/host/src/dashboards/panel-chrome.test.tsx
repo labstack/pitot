@@ -82,9 +82,9 @@ it("deploy markers get a thin lane above the plot",()=>{
   const frame={columns:[...r.frame!.columns,{name:"service",type:"string" as const,role:"dimension" as const}],values:[...r.frame!.values,["a","b"]],rows:2};
   const base=timeseriesOption(p,{...r,frame},theme,{width:500,height:200}) as any;
   const o=withAnnotations(base,p,r,anns,{},theme,{width:500,height:200}) as any;
-  expect(o.grid.top).toBe(base.grid.top + 10);expect(o.deployMarkers[0].details).toContain("cart · 2.3");
+  expect(o.grid.top).toBe(base.grid.top + 24);expect(o.deployMarkers[0].details).toContain("cart · 2.3");
   const lane=withAnnotations(timeseriesOption(p,r,theme),p,r,anns,{},theme) as any;
-  expect(lane.grid.top-12).toBeLessThanOrEqual(18);
+  expect(lane.grid.top-12).toBe(24);
 });
 it("labels every fitting timeline row and explicitly reports the rest",()=>{
   const names=Array.from({length:20},(_,i)=>`svc-${i}`),frame={columns:[{name:"time",type:"time" as const,role:"time" as const},{name:"service",type:"string" as const,role:"dimension" as const},{name:"errors",type:"number" as const,role:"measure" as const}],values:[names.map(()=>0),names,names.map(()=>2)],rows:20};

@@ -111,9 +111,9 @@ describe("visualization regressions", () => {
     const p: Panel = { ...panel, viz: "gauge", min: 0, max: 200, thresholds: [{ value: 50, status: "warn" }, { value: 100, status: "bad" }] };
     const { host, rerender } = await render(<GaugeViz panel={p} result={result} dark={false} />);
     expect(host.querySelector("[data-gauge-value]")).toBeTruthy();
-    expect(instance.setOption.mock.lastCall?.[0].graphic.filter((g: any) => g.type === "rect" && !g.id)).toHaveLength(1);
+    expect(instance.setOption.mock.lastCall?.[0].graphic.filter((g: any) => g.type === "rect" && !g.id)).toHaveLength(2);
     await rerender(<GaugeViz panel={p} result={{ ...result, better: "higher" }} dark={false} />);
-    expect(instance.setOption.mock.lastCall?.[0].graphic.filter((g: any) => g.type === "rect" && !g.id)).toHaveLength(1);
+    expect(instance.setOption.mock.lastCall?.[0].graphic.filter((g: any) => g.type === "rect" && !g.id)).toHaveLength(2);
   });
   it("reserves at least 48px for the gauge meter in a short card", async () => {
     const p: Panel = { ...panel, viz: "gauge" };

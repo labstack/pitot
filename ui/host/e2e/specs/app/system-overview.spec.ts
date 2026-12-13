@@ -75,9 +75,11 @@ test("default system overview shows all six self-observation scenarios within tw
   await expect(full.locator('[data-field="pressure"]')).toHaveText("95.0%");
   await expect(full.locator('[data-field="status"] svg')).toHaveCount(1);
   const stopped = hosts.locator("tbody tr").filter({ has: page.locator('td[data-field="host"]').getByText("stopped-host", { exact: true }) });
-  await expect(stopped.locator('[data-field="reporting"]')).toHaveText("not reporting");
   await expect(stopped.locator('[data-field="status"]')).toHaveText("Not reporting");
   await expect(stopped.locator('[data-field="status"] svg')).toHaveCount(1);
+  await expect(hosts.locator('[data-field="reporting"]')).toHaveCount(0);
+  await hosts.locator("thead").getByRole("button", {name: /Status/}).click();
+  await expect(hosts.locator('tbody tr').first().locator('[data-field="status"]')).toHaveText("Unhealthy");
 
   if (info.project.use.viewport?.width === 1440) {
     const fade = hosts.locator(".dashboard-table-scroll-fade");
@@ -144,7 +146,10 @@ test("default system overview shows all six self-observation scenarios within tw
 
   await page.setViewportSize({ width: 390, height: 844 });
   await hosts.scrollIntoViewIfNeeded();
-  await expect(hosts.getByRole("button", { name: "Show more columns" })).toBeVisible();
+  await expect(hosts.getByRole("button", { name: "Show more columns" })).toHaveCount(0);
+  await expect(full.locator('[data-field="status"]')).toBeVisible();
+  await expect(full.locator('[data-field="pressure"]')).toBeVisible();
+  await expect(page.locator(cardSelector("endpoints")).locator('td[data-field="p95"]').first()).toBeVisible();
   const metrics = health.locator("[data-health-tiles] > *");
   await expect.poll(async () => {
     const first = await metrics.first().boundingBox();

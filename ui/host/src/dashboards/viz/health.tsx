@@ -1,6 +1,6 @@
 import { Anchor, Box, Progress, Stack, Text } from "@mantine/core";
 import { StatusBadge } from "@labstack/ui";
-import { statusHex } from "../../../../chart";
+import { healthMarkColor, statusHex } from "../../../../chart";
 import { integer, plural } from "../../../../format";
 import type { AnalysisProps } from "./analysis-chart";
 import { frameRows } from "../../../../panels/rows";
@@ -40,7 +40,7 @@ export function HealthViz({ panel, result, dark, onSelect, onPoint, onVariable, 
               ? ` · ${integer.format(service.requestErrors)}/${integer.format(service.requests)}`
               : "";
             const content = <>
-              <HealthShape health={service.health} />
+              <HealthShape health={service.health} dark={dark} />
               <Text span fz="xs" truncate td={select ? "underline" : undefined} style={{textAlign:"left"}} title={service.name}>{service.name}</Text>
               <Text span fz="xs" c={errorTone} style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}} title="Request errors and error count over requests">{service.metric}{counts}</Text>
               <Text span fz="xs" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}} title="p95 latency">{formatValue("ms", service.p95)} p95</Text>
@@ -57,12 +57,12 @@ export function HealthViz({ panel, result, dark, onSelect, onPoint, onVariable, 
     </div>
     {!empty && <Stack gap={2} style={{ flexShrink: 0 }}>
       <Progress.Root size="md" role="group" aria-label="Service health distribution">
-        <Progress.Section value={data.counts.healthy / total * 100} color="ok" aria-label="Healthy" />
-        <Progress.Section value={data.counts.degraded / total * 100} color="warn" aria-label="Degraded" />
-        <Progress.Section value={data.counts.unhealthy / total * 100} color="bad" aria-label="Unhealthy" />
-        {data.counts.unknown > 0 && <Progress.Section value={data.counts.unknown / total * 100} color="gray" aria-label="Unknown" />}
+        <Progress.Section value={data.counts.healthy / total * 100} color={healthMarkColor("healthy", dark)} aria-label="Healthy" />
+        <Progress.Section value={data.counts.degraded / total * 100} color={healthMarkColor("degraded", dark)} aria-label="Degraded" />
+        <Progress.Section value={data.counts.unhealthy / total * 100} color={healthMarkColor("unhealthy", dark)} aria-label="Unhealthy" />
+        {data.counts.unknown > 0 && <Progress.Section value={data.counts.unknown / total * 100} color={healthMarkColor("unknown", dark)} aria-label="Unknown" />}
       </Progress.Root>
-      <StatusLegend label="Service health legend" counts={data.counts} />
+      <StatusLegend label="Service health legend" dark={dark} counts={data.counts} />
     </Stack>}
   </Stack>;
 }

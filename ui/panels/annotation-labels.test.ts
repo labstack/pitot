@@ -35,7 +35,7 @@ it("keeps anomaly text above the deploy lane when using end labels", () => {
   const option = withAnnotations(base, panel, result, { deploys: [{ namespace: "shop", service: "cart", version: "2.3.0", at: new Date(1000).toISOString() }], anomalies: [{ namespace: "shop", service: "cart", kind: "latency", title: "Slow", severity: "warn", from: new Date(2000).toISOString(), to: new Date(9000).toISOString() }] }, {}, theme, size) as any;
   const chips = option.graphic.filter((g: any) => g.annotation);
   expect(chips.map((chip: any) => chip.style.text)).toEqual(["anomaly"]);
-  expect(option.grid.top).toBe(base.grid.top + 28);
+  expect(option.grid.top).toBe(base.grid.top + 42);
   expect(option.deployMarkers).toHaveLength(1);
 });
 

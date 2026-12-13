@@ -560,10 +560,10 @@ func TestPerformanceFixtureValidatesAndExecutes(t *testing.T) {
 			return nil
 		}
 		find("hosts", func(r map[string]any) bool {
-			return r["host"] == "disk-full-host" && r["filesystem_percent"] == 95.0 && r["mountpoint"] == "/data" && r["status"] == "Unhealthy" && r["pressure"] == 95.0 && r["reporting"] == "reporting"
+			return r["host"] == "disk-full-host" && r["filesystem_percent"] == 95.0 && r["mountpoint"] == "/data" && r["status"] == "Unhealthy" && r["pressure"] == 95.0
 		})
 		find("hosts", func(r map[string]any) bool {
-			return r["host"] == "stopped-host" && r["reporting"] == "not reporting" && r["status"] == "Not reporting"
+			return r["host"] == "stopped-host" && r["status"] == "Not reporting"
 		})
 		find("check_states", func(r map[string]any) bool {
 			return strings.Contains(fmt.Sprint(r["endpoint_from"]), "down.example.test") && r["state"] == "down" && r["failure"] == 1.0

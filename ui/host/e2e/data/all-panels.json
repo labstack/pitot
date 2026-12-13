@@ -7,7 +7,7 @@
   "annotations": {"deploys": true, "anomalies": true},
   "panels": [
     {"id": "stat", "title": "Requests", "viz": "stat", "width": 6, "height": "m", "query": {"from": "spans", "measures": ["count()"], "where": ["service IN $service"]}},
-    {"id": "gauge", "title": "Error rate", "viz": "gauge", "width": 6, "height": "m", "min": 0, "max": 100, "query": {"from": "spans", "measures": ["error_rate()"]}},
+    {"id": "gauge", "title": "Error rate", "viz": "gauge", "width": 6, "height": "m", "min": 0, "max": 10, "better": "lower", "thresholds": [{"value": 1, "status": "warn"}, {"value": 5, "status": "bad"}], "query": {"from": "spans", "measures": ["error_rate()"]}},
     {"id": "timeseries", "title": "Requests over time", "viz": "timeseries", "width": 6, "height": "l", "time": {"range": "3h"}, "query": {"from": "spans", "measures": ["count()"], "by": ["service"], "bucket": "5m"}},
     {"id": "bar", "title": "Requests by service", "viz": "bar", "width": 6, "height": "l", "query": {"from": "spans", "measures": ["count()"], "by": ["service"]}},
     {"id": "table", "title": "Service totals", "viz": "table", "width": 6, "height": "l", "query": {"from": "spans", "measures": ["count()", "p95(duration_ms)"], "by": ["service"]}},

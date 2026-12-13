@@ -1,7 +1,7 @@
 import { displayLabel } from "./labels";
 import { heatRamp, heatStep, heatColor } from "./heat-scale";
 import { escapeHTML, htmlTooltip, tooltipLines, type TooltipPoint } from "./escape";
-import { seriesSlot } from "../chart";
+import { healthMarkColor, seriesSlot } from "../chart";
 import { middleEllipsis, timeAxisLabels, type ChartSize, type ChartTheme } from "./compile";
 import { serviceMapModel } from "./rollups";
 import { frameRows } from "./rows";
@@ -10,7 +10,7 @@ import { statusFor } from "./thresholds";
 import type { Cell, Panel, PanelResult } from "./types";
 import { formatTimestampRange } from "../format";
 import { formatAxis, formatBucket, ticksShowUnit, formatValue, valueAxis, valueAxisTicks } from "./units";
-import { tint, markStyle } from "./style";
+import { markStyle } from "./style";
 
 function spanMs(interval?: string): number {
   const match = /^(\d+)(s|m|h|d)$/.exec(interval ?? "");
@@ -117,7 +117,7 @@ export function analysisOption(panel: Panel, result: PanelResult, theme: ChartTh
     const legendLayout = wrappingLegend(names.map(g => g.name), size.width, names.length > 1 && panel.options?.legend !== "hidden", theme.text, theme.font, size.measureText);
     const series = names.map(({ name, items }, index) => ({
         type: "bar", name, interactive: true, keyboard_unit: "count", barCategoryGap: 0, barGap: 0,
-        itemStyle: { ...markStyle(isOtherSeries(name) ? theme.muted : seriesSlot(index, theme.dark),theme), borderRadius: [4, 4, 0, 0] },
+        itemStyle: { ...markStyle(isOtherSeries(name) ? theme.muted : seriesSlot(index, theme.dark),theme), borderRadius: [4, 4, 0, 0], borderColor: theme.surface, borderWidth: 1 },
         data: buckets.map(bucket => {
           const matches = rows.filter(row => (!split || items.some(item => item.name === String(row[split] ?? ""))) && bucketKey(row) === bucketKey(bucket));
           return { value: sumPresent(matches.map(row => typeof row.count === "number" ? row.count : null)) ?? 0, selection: {
@@ -157,7 +157,7 @@ export function analysisOption(panel: Panel, result: PanelResult, theme: ChartTh
         value: [row.time, names.indexOf(category(row)), value, Number(row.time) + interval, heat || status === null ? 0 : status === "bad" ? 3 : status === "warn" ? 2 : 1],
         selection: { ...(heat ? { time: row.time } : {}), dimensions: heat ? {} : { [panel.query?.by?.[0] ?? item]: String(row[item] ?? "") }, bucket: heat ? bucketSelection(row) : undefined,
           ...(heat ? {} : { from: new Date(Number(row.time)).toISOString(), to: new Date(Number(row.time) + interval).toISOString() }) },
-        itemStyle: heat ? undefined : { color: status === null ? `${theme.text}26` : theme.status[status] },
+        itemStyle: heat ? undefined : { color: healthMarkColor(status === null ? "unknown" : status === "bad" ? "unhealthy" : status === "warn" ? "degraded" : "healthy", theme.dark) },
       };
     });
     const occupied = buckets.filter(bucket => Number.isFinite(Number(bucket.value[2])) && Number(bucket.value[2]) > 0);
@@ -181,7 +181,7 @@ export function analysisOption(panel: Panel, result: PanelResult, theme: ChartTh
       } },
       axisPointer: { link: [{ xAxisIndex: "all" }] },
       xAxis: { type: "time", min: result.from_ms, max: result.to_ms, axisPointer: { show: true }, axisLine: { lineStyle: { color: theme.grid } }, axisTick: { show: false }, splitLine:{show:false}, axisLabel: { fontFamily: theme.axisFont, fontSize: 11, color: theme.muted, ...timeAxisLabels(result, size.width - categoryWidth - 16) } },
-      yAxis: { type: "category", data: heat ? names.map(name => labels.get(name)) : names, axisLine: { show: false }, axisTick: { show: false }, splitLine:{show:false}, axisLabel: { fontFamily: theme.axisFont, fontSize: 11, color: theme.muted, width: categoryWidth, overflow: "truncate", ...(heat ? { interval: (size.height-60)/Math.max(1,names.length)<12 ? 1 : 0, hideOverlap: true } : { interval: 0, formatter: (text: string) => middleEllipsis(text.replace(/ \(all checks run on service hosts; outside reachability unverified\)$/, ""), categoryWidth, measureCategory) }) } },
+      yAxis: { type: "category", data: heat ? names.map(name => labels.get(name)) : names, axisLine: { show: false }, axisTick: { show: false }, splitLine:{show:false}, axisLabel: { fontFamily: theme.axisFont, fontSize: 11, color: theme.muted, width: categoryWidth, overflow: "truncate", ...(heat ? { interval: (size.height-60)/Math.max(1,names.length)<12 ? 1 : 0, hideOverlap: true } : { interval: 0, formatter: (text: string) => middleEllipsis(text, categoryWidth, measureCategory) }) } },
       visualMap: heat ? {
         type: "continuous", show: true, orient: "horizontal", right: 16, bottom: 0, padding: 0,
         itemWidth: 8, itemHeight: 96, text: [capLabel, counts.length ? "1" : "0"], textGap: 10, textStyle: { color: theme.muted,fontFamily:theme.axisFont,fontSize:12 },
@@ -196,7 +196,7 @@ export function analysisOption(panel: Panel, result: PanelResult, theme: ChartTh
           const height = Math.abs(api.size([0, 1])[1]) * (heat ? 1 : .65);
           const gap = heat && Math.abs(right[0]-left[0]) >= 8 ? 1 : 0;
           if (heat && !(api.value(2) > 0)) return undefined;
-          return { type: "rect", shape: { x: left[0] + gap/2, y: left[1] - height / 2 + gap/2, width: Math.max(0, right[0] - left[0] - gap), height: Math.max(0, height - gap), r: heat ? 0 : Math.min(3, height / 4) }, style: { fill: !heat && theme.dark ? tint(api.visual("color"), .65) : api.visual("color"), stroke: undefined, lineWidth: 0, ...(heat ? { fill: heatColor(api.value(2), cap, ramp) } : {}) } };
+          return { type: "rect", shape: { x: left[0] + gap/2, y: left[1] - height / 2 + gap/2, width: Math.max(0, right[0] - left[0] - gap), height: Math.max(0, height - gap), r: heat ? 0 : Math.min(3, height / 4) }, style: { fill: api.visual("color"), stroke: undefined, lineWidth: 0, ...(heat ? { fill: heatColor(api.value(2), cap, ramp) } : {}) } };
         },
       }],
     };

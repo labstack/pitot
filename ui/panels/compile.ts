@@ -53,25 +53,27 @@ export function layoutEndLabels<T extends Option>(option: T, rect: {x?: number; 
     const max = transform(axis.type === "log" ? Math.max(upper, lower * 1.01) : axis.max ?? 1);
     const native = project?.(index, last);
     const right = rect.x !== undefined && rect.width !== undefined ? rect.x + rect.width : undefined;
-    if (right !== undefined && native && (!Number.isFinite(native[0]) || Math.abs(right - native[0]) > Math.max(16, (rect.width ?? 0) * .05))) {
+    if (right !== undefined && native && (!Number.isFinite(native[0]) || Math.abs(right - native[0]) > Math.max(16, (rect.width ?? 0) * Number(option.endLabelWindow ?? .05)))) {
       return {...line, endLabel: {...endLabel, show: false}};
     }
     const desired = native && Number.isFinite(native[1]) ? native[1] : rect.y + rect.height * (1 - (transform(last[1]) - min) / (max - min));
     const half = ((endLabel.lineHeight ?? 14) + 2) / 2;
-    const candidates = [Math.max(rect.y + half, Math.min(rect.y + rect.height - half, desired)), ...occupied.flatMap(label => [label.y - label.half - half, label.y + label.half + half])];
-    const y = candidates.filter(y => Number.isFinite(y) && y - half >= rect.y && y + half <= rect.y + rect.height && occupied.every(label => Math.abs(label.y - y) >= label.half + half)).sort((a, b) => Math.abs(a - desired) - Math.abs(b - desired))[0];
+    const candidates = [Math.max(rect.y, Math.min(rect.y + rect.height, desired)), ...occupied.flatMap(label => [label.y - label.half - half, label.y + label.half + half])];
+    const y = candidates.filter(y => Number.isFinite(y) && y >= rect.y && y <= rect.y + rect.height && occupied.every(label => Math.abs(label.y - y) >= label.half + half)).sort((a, b) => Math.abs(a - desired) - Math.abs(b - desired))[0];
     if (y === undefined) return {...line, endLabel: {...endLabel, show: false}};
     occupied.push({y, half});
     return {...line, labelLayout: right !== undefined ? {x: right + 6, y} : {dx: 0, dy: y - desired}};
   });
-  if (series.some(line => (line.endLabel as {show?: boolean} | undefined)?.show === false)) {
-    const legend = option.legend as {data?: string[]};
-    const show = Boolean(legend?.data && legend.data.length > 1);
-    const grid = option.grid as {top: number};
-    return {...option, legend: {...legend, show}, grid: {...grid, top: grid.top + (show ? 42 : 0), right: 16},
-      series: series.map(line => ({...line, endLabel: {show: false}}))};
-  }
-  return {...option, series};
+  return series.some(line => (line.endLabel as {show?: boolean} | undefined)?.show === false)
+    ? showSeriesLegend(option) : {...option, series};
+}
+
+export function showSeriesLegend<T extends Option>(option: T): T {
+  const legend = option.legend as {data?: string[]};
+  const show = Boolean(legend?.data && legend.data.length > 1);
+  const grid = option.grid as {top: number};
+  const series = (option.series as Record<string, unknown>[]).map(line => ({...line, endLabel: {show: false}}));
+  return {...option, legend: {...legend, show}, grid: {...grid, top: grid.top + (show ? Number(option.legendTopIfShown ?? 22) - 12 : 0), right: 16}, series};
 }
 
 const colorFor = (name: string, index: number, theme: ChartTheme) => (isOtherSeries(name) ? theme.muted : seriesSlot(index, theme.dark));
@@ -121,6 +123,7 @@ export function timeAxisLabels(result: PanelResult, width: number) {
   const anchor = local.setHours(step >= day ? 12 : 0, 0, 0, 0);
   const customValues: number[] = [];
   for (let tick = anchor + Math.ceil((from - anchor) / step) * step; tick <= to; tick += step) customValues.push(tick);
+  if (!customValues.length) return { hideOverlap: true };
   return { customValues, hideOverlap: true, formatter: (value: number) => formatTimeAxis(value, step >= day ? "day" : step < minute && value % minute !== 0 ? "second" : undefined) };
 }
 
@@ -157,11 +160,12 @@ export function timeseriesOption(panel: Panel, result: PanelResult, theme: Chart
     && size.height - 42 >= current.length * 16
     && current.every(s => s.points.some(([, value]) => value !== null));
   const endLabelWidth = eligible ? Math.ceil(Math.max(40, ...current.map(s => measure(s.name)))) + 4 : 0;
-  const endWidth = endLabelWidth + 8;
+  const endWidth = endLabelWidth + 18;
   const direct = eligible && endWidth + 16 <= size.width * .36;
   const legendNames = panel.options?.legend === "hidden" ? [] : current.map(s => s.name);
-  const legendLayout = wrappingLegend(legendNames, size.width, !direct && legendNames.length > 1, theme.muted, theme.font, size.measureText);
-  const plotHeight = size.height - legendLayout.top - (visible.hidden ? 24 : 8) - 22;
+  const legendLayout = wrappingLegend(legendNames, size.width, legendNames.length > 1, theme.muted, theme.font, size.measureText);
+  const legendTop = direct ? 12 : legendLayout.top;
+  const plotHeight = size.height - legendTop - (visible.hidden ? 24 : 8) - 22;
   const period = result.shift_ms;
   const bounds = units.map((axisUnit) => {
     const selected = [...current, ...previousSeries].filter(s => (s.unit ?? panel.unit) === axisUnit);
@@ -178,6 +182,22 @@ export function timeseriesOption(panel: Panel, result: PanelResult, theme: Chart
     // native axis range, including log axes and later tick-density changes.
     return valueAxis(Math.min(0, ...values), Math.max(0, ...values), axisUnit, plotHeight);
   });
+  // Coincident series would otherwise draw one solid stroke on top of another.
+  // Offset their dash patterns so each series retains its own visible color.
+  const coincident = new Map<string, number[]>();
+  if (style !== "bars" && style !== "stacked") {
+    current.forEach((series, index) => {
+      const key = JSON.stringify(series.points.filter(([, value]) => value !== null));
+      const group = coincident.get(key) ?? [];
+      group.push(index);
+      coincident.set(key, group);
+    });
+  }
+  const dashes = new Map<number, {type: number[]; dashOffset: number}>();
+  for (const group of coincident.values()) {
+    if (group.length < 2) continue;
+    group.forEach((index, position) => dashes.set(index, {type: [5, 5 * (group.length - 1)], dashOffset: position * 5}));
+  }
   const lines = current.map((s, i) => {
     const color = colorFor(s.name, i, theme);
     return {
@@ -187,14 +207,14 @@ export function timeseriesOption(panel: Panel, result: PanelResult, theme: Chart
       tooltip: { valueFormatter: (value: number) => formatValue(s.unit ?? panel.unit, value) },
       type: style === "bars" || style === "stacked" ? "bar" : "line",
       data: s.points,
-      endLabel: direct ? { show: true, formatter: "{a}", color: theme.muted, fontFamily: theme.font, fontSize: 12, lineHeight: 14, padding: [1, 0], distance: 6, width: endLabelWidth } : undefined,
+      endLabel: direct ? { show: true, formatter: (params: {seriesName: string}) => "{key|●} " + params.seriesName.replace(/[{}]/g, ""), rich: { key: { color, fontSize: 10 } }, color: theme.muted, fontFamily: theme.font, fontSize: 12, lineHeight: 14, padding: [1, 0], distance: 6, width: endLabelWidth + 10 } : undefined,
       animation: direct ? false : undefined,
       showSymbol: false,
       connectNulls: false,
       sampling: style === "bars" || style === "stacked" ? undefined : "lttb",
       stack: style === "stacked" ? "total" : undefined,
       areaStyle: style === "area" ? { opacity: 0.12 } : undefined,
-      lineStyle: { width: 2, ...lineStyle(color,theme) },
+      lineStyle: { width: 2, ...lineStyle(color,theme), ...dashes.get(i) },
       itemStyle: { ...markStyle(color,theme), borderRadius: style === "bars" || style === "stacked" ? [2, 2, 0, 0] : undefined },
       barMaxWidth: 12,
       emphasis: { focus: "series" },
@@ -218,13 +238,20 @@ export function timeseriesOption(panel: Panel, result: PanelResult, theme: Chart
   return layoutEndLabels({
     ...baseOption(theme, unit),
     tooltip: { ...(baseOption(theme, unit).tooltip as object), formatter: htmlTooltip((value, name) => formatValue([...current, ...previousSeries].find(s => s.name === name || `${s.name} · previous` === name)?.unit ?? panel.unit, value), true) },
-    legend: legendLayout.option,
-    grid: { left: 8, right: 16 + (direct ? endWidth : 0) + Math.max(0, units.length - 2) * 56, top: legendLayout.top, bottom: visible.hidden ? 24 : 8, containLabel: true },
+    legend: { ...legendLayout.option, show: !direct && legendLayout.option.show },
+    legendTopIfShown: legendLayout.top,
+    endLabelWindow: Math.max(.05, (bucketMs(result.interval) * 1.1) / Math.max(1, (result.to_ms ?? 0) - (result.from_ms ?? 0))),
+    grid: { left: 8, right: 16 + (direct ? endWidth : 0) + Math.max(0, units.length - 2) * 56, top: legendTop, bottom: visible.hidden ? 24 : 8, containLabel: true },
     xAxis: { type: "time", min: result.from_ms, max: result.to_ms, axisLine: { lineStyle: { color: theme.grid } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { color: theme.muted, fontFamily: theme.axisFont, fontSize: 11, ...timeAxisLabels(result, size.width - (direct ? endWidth : 0) - 64) } },
     yAxis: axes.length === 1 ? axes[0] : axes,
     series: [...lines, ...previous],
     graphic: hiddenSeriesNote(visible.hidden, theme.muted),
-  }, {y: legendLayout.top, height: plotHeight});
+  }, {y: legendTop, height: plotHeight});
+}
+
+function bucketMs(interval?: string) {
+  const match = /^(\d+)(ms|s|m|h|d)$/.exec(interval ?? "");
+  return match ? Number(match[1]) * ({ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000}[match[2]] ?? 0) : 0;
 }
 
 /** Horizontal bars sorted by the server, value labels at the bar end. */
@@ -245,8 +272,20 @@ export function barOption(panel: Panel, frame: Frame, theme: ChartTheme, size: C
   if (qualified || frame.columns.filter(c => c.role === "dimension").length < 2) {
     for (const series of pivot.series) series.name = displayLabel(frame.columns.find(c => c.name === series.name) ?? series.name, panel, { peers: frame.columns });
   }
-  const categories = pivot.categories;
   const { shown: series, hidden } = visibleSeries(pivot.series, panel);
+  const order = pivot.categories.map((_, row) => row);
+  if (series.length === 1) {
+    const values = series[0].values;
+    for (let start = 0; start < order.length;) {
+      let end = start + 1;
+      while (end < order.length && values[end] === values[start]) end++;
+      const tied = order.slice(start, end).sort((a, b) => pivot.categories[a].localeCompare(pivot.categories[b]));
+      order.splice(start, end - start, ...tied);
+      start = end;
+    }
+  }
+  const displayedRows = order.filter(row => series.some(s => s.values[row] !== null));
+  const categories = displayedRows.map(row => pivot.categories[row]);
   const dims = frame.columns.flatMap((column, index) => column.role === "dimension" ? [index] : []);
   const selections = new Map<string, { dimensions: Record<string, string>; from?: string; to?: string }>();
   for (let row = 0; row < frame.rows; row++) {
@@ -283,8 +322,8 @@ export function barOption(panel: Panel, frame: Frame, theme: ChartTheme, size: C
       xAxisIndex: units.indexOf(s.unit ?? panel.unit),
       tooltip: { valueFormatter: (value: number) => formatValue(s.unit ?? panel.unit, value) },
       type: "bar",
-      data: s.values.map((value, row) => ({ value, selection: selections.get(qualified ? String(row) : JSON.stringify(dims.length > 1 ? [categories[row], s.name] : [categories[row]])) })),
-      barMaxWidth: split && s.name === "Before deploy" ? 7 : 14,
+      data: displayedRows.map(row => ({ value: s.values[row], selection: selections.get(qualified ? String(row) : JSON.stringify(dims.length > 1 ? [pivot.categories[row], s.name] : [pivot.categories[row]])) })),
+      barMaxWidth: split && s.name === "Before deploy" ? 7 : Math.max(14, Math.min(32, (size.height - 52) / Math.max(1, categories.length) * .42)),
       barGap: "20%",
       itemStyle: { ...markStyle(split ? s.name === "Before deploy" ? theme.muted : seriesSlot(0,theme.dark) : colorFor(s.name, i, theme),theme), borderRadius: [0, 4, 4, 0] },
       label: { show: split ? s.name === "Since deploy" : !multi || i === 0, position: "right", color: theme.text, fontFamily: theme.font, fontSize: 12, formatter: ({ value }: { value: number }) => formatAxis(s.unit ?? panel.unit)(value) },
@@ -300,11 +339,11 @@ export function gaugeOption(panel: Panel, value: number | null, theme: ChartThem
   const max = panel.max ?? 100;
   const trackWidth = Math.max(1, size.width - 8);
   const ratio = (number: number) => Math.max(0, Math.min(1, (number - min) / (max - min || 1)));
-  const edges = [...new Set((panel.thresholds ?? []).map(threshold => ratio(threshold.value)))].sort((a, b) => a - b);
+  const edges = [...new Set([0, ...(panel.thresholds ?? []).map(threshold => ratio(threshold.value)), 1])].sort((a, b) => a - b);
   const bands = edges.slice(1).flatMap((end, i) => {
     const start = edges[i];
     const status = statusFor(min + (start + end) * (max - min) / 2, panel.thresholds, panel.better);
-    return status ? [{
+    return status && status !== "ok" ? [{
       type: "rect", shape: { x: 4 + start * trackWidth, y: 8, width: (end - start) * trackWidth, height: 10,
         r: [start === 0 ? 5 : 0, end === 1 ? 5 : 0, end === 1 ? 5 : 0, start === 0 ? 5 : 0] },
       style: { fill: theme.status[status], opacity: .3 },
@@ -316,7 +355,7 @@ export function gaugeOption(panel: Panel, value: number | null, theme: ChartThem
     graphic: [
       { id: "gauge-track", type: "rect", shape: { x: 4, y: 8, width: trackWidth, height: 10, r: 5 }, style: { fill: theme.grid } },
       ...bands,
-      ...(value === null ? [] : [{ id: "gauge-marker", type: "rect", shape: { x: 3 + ratio(value) * trackWidth, y: 5, width: 2, height: 16, r: 1 }, style: { fill: status ? statusInk(status, theme.dark) : theme.text } }]),
+      ...(value === null ? [] : [{ id: "gauge-fill", type: "rect", shape: { x: 4, y: 8, width: ratio(value) * trackWidth, height: 10, r: 5 }, style: { fill: status ? theme.status[status] : seriesSlot(0, theme.dark) } }, { id: "gauge-marker", type: "rect", shape: { x: 3 + ratio(value) * trackWidth, y: 5, width: 2, height: 16, r: 1 }, style: { fill: status ? statusInk(status, theme.dark) : theme.text } }]),
       { type: "text", left: 4, top: 22, style: { text: formatValue(unit, min), fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
       { type: "text", right: 4, top: 22, style: { text: formatValue(unit, max), fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
     ],

@@ -1,3 +1,4 @@
+import { Tooltip } from "@mantine/core";
 import { formatChartTimestamp, formatTimestampRange } from "../../../format";
 import { LabelLayout } from "echarts/features";
 import { adaptValueAxis } from "../../../panels/units";
@@ -6,8 +7,8 @@ import { AriaComponent, BrushComponent, DataZoomComponent, GraphicComponent, Gri
 import { connect, disconnect, init, use, type EChartsCoreOption, type EChartsType } from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { layoutEndLabels, type ChartSize } from "../../../panels/compile";
-import { deployMarkerGraphics, type DeployMarker } from "../../../panels/annotations";
+import { layoutEndLabels, showSeriesLegend, type ChartSize } from "../../../panels/compile";
+import { deployTargetSize, positionDeployMarkers, type DeployMarker } from "../../../panels/annotations";
 import { textMeasurer } from "./measure-text";
 import { keyboardPoints, type KeyboardPoint, type PointEvent } from "../../../panels/keyboard";
 import { formatValue } from "../../../panels/units";
@@ -41,6 +42,7 @@ export function EChartCanvas({ option, optionForSize, height, label, onClick, on
   keyboard?: {canSelect?(event: PointEvent): boolean; bounds?: {from: number; to: number}; interval?: string; onRangePending?(pending: boolean): void} }) {
   const ref = useRef<HTMLDivElement>(null);
   const chart = useRef<EChartsType | null>(null);
+  const [deploys, setDeploys] = useState<ReturnType<typeof positionDeployMarkers>>([]);
   const [displayed, setDisplayed] = useState(option);
   const [active, setActive] = useState(false);
   const activeRef = useRef(false);
@@ -132,10 +134,13 @@ export function EChartCanvas({ option, optionForSize, height, label, onClick, on
     const names = new Set(series.map(item => item.name));
     const retained = Object.fromEntries(Object.entries(selected.current).filter(([name]) => names.has(name)));
     selected.current = retained;
+    if (Object.values(retained).includes(false) && seriesOf(compiled).some(line => (line as {endLabel?: {show?: boolean}}).endLabel?.show)) {
+      compiled = showSeriesLegend(compiled);
+    }
     const legend = compiled.legend as { type?: string; show?: boolean; data?: string[]; formatter?: (name: string) => string; selected?: Record<string, boolean> } | undefined;
     // ECharts 6 brush preprocessing always creates a toolbox, even without
     // buttons. Register it and hide it; activation uses takeGlobalCursor.
-    chart.current?.setOption({ ...compiled, ...(legend ? { legend: { ...legend, selected: { ...legend.selected, ...(legend.show === false ? {} : retained) } } } : {}), ...(zoom.current ? { toolbox: { show: false }, brush: { xAxisIndex: 0, brushMode: "single", removeOnClick: true } } : {}), aria: { ...(compiled as { aria?: object }).aria, enabled: true, description } }, { notMerge: true });
+    chart.current?.setOption({ ...compiled, ...(legend ? { legend: { ...legend, selected: { ...legend.selected, ...retained } } } : {}), ...(zoom.current ? { toolbox: { show: false }, brush: { xAxisIndex: 0, brushMode: "single", removeOnClick: true } } : {}), aria: { ...(compiled as { aria?: object }).aria, enabled: true, description } }, { notMerge: true });
     // ECharts containment can shrink the nominal plot. Recompute numeric tick
     // density once from the native rect, including any annotation/legend band.
     const native = chart.current as unknown as {getModel?():{getComponent(name:string):{coordinateSystem?:{getRect():PlotRect}}}};
@@ -157,7 +162,7 @@ export function EChartCanvas({ option, optionForSize, height, label, onClick, on
         return Array.isArray(pixel) ? pixel : [];
       });
       const laidOutLegend = compiled.legend as typeof legend;
-      chart.current?.setOption({series: compiled.series, grid: compiled.grid, legend: {...laidOutLegend, selected: laidOutLegend?.show ? retained : {}}});
+      chart.current?.setOption({series: compiled.series, grid: compiled.grid, legend: {...laidOutLegend, selected: retained}});
       rect = plotRect();
     }
     if (rect && seriesOf(compiled).some(series => series.type === "scatter")) {
@@ -165,14 +170,11 @@ export function EChartCanvas({ option, optionForSize, height, label, onClick, on
       compiled = {...compiled, series: seriesOf(compiled).map(series => series.type === "scatter" ? {...series, labelLayout} : series)};
       chart.current?.setOption({series: compiled.series});
     }
-    if (rect && compiled.deployMarkers) {
-      const graphic = [...(compiled.graphic as unknown[] ?? []), ...deployMarkerGraphics(compiled.deployMarkers as DeployMarker[], rect, time => {
-        const pixel = chart.current?.convertToPixel({xAxisIndex: 0}, time);
-        return typeof pixel === "number" ? pixel : NaN;
-      })];
-      compiled = {...compiled, graphic};
-      chart.current?.setOption({graphic});
-    }
+    const markers = rect && compiled.deployMarkers ? positionDeployMarkers(compiled.deployMarkers as DeployMarker[], rect, time => {
+      const pixel = chart.current?.convertToPixel({xAxisIndex: 0}, time);
+      return typeof pixel === "number" ? pixel : NaN;
+    }) : [];
+    setDeploys(current => markers.length || current.length ? markers : current);
     if (highlighted.current) highlight(highlighted.current);
     if (zoom.current) chart.current?.dispatchAction({ type: "takeGlobalCursor", key: "brush", brushOption: { brushType: "lineX", brushMode: "single" } });
     if (zoom.current && brushRange.current) paintRange();
@@ -237,8 +239,16 @@ export function EChartCanvas({ option, optionForSize, height, label, onClick, on
   const canvas = <div ref={ref} role="img" aria-label={description} aria-hidden={keyboard ? true : undefined} style={{ height: keyboard ? "100%" : height, position: keyboard ? "absolute" : undefined, inset: keyboard ? 0 : undefined, zIndex: keyboard ? 0 : undefined, flex: "1 1 auto", minHeight: 0, width: "100%", minWidth: 0, cursor: onClick ? "pointer" : undefined }} />;
   const series = seriesOf(option);
   const overview = label + ": " + series.length + " series" + (keyboard?.bounds ? "; " + formatTimestampRange(keyboard.bounds.from, keyboard.bounds.to) : "");
+  const markers = deploys.map(({x, y, markers}) => <Tooltip key={markers.map(marker => marker.details).join("|")}
+    label={markers.map(marker => <div key={marker.details}>{marker.details}</div>)} events={{hover: true, focus: true, touch: true}} position="bottom" multiline>
+    <button type="button" className="chart-deploy-marker" aria-label={markers.map(marker => marker.name).join(", ")}
+      style={{left: x - deployTargetSize / 2, top: y, width: deployTargetSize, height: deployTargetSize, color: markers[0].color}}>
+      <svg aria-hidden="true" width="10" height="9" viewBox="0 0 10 9"><path d="M0 0h10L5 9Z" fill="currentColor" /></svg>
+      {markers.length > 1 && <span aria-hidden="true">{markers.length}</span>}
+    </button>
+  </Tooltip>);
   return keyboard ? <ChartKeyboard height={height} rangeReset={rangeReset} onRangeChange={previewRange} onRangeBarHeight={reserveRangeBar} points={points} label={overview} summary={summary} onClick={onClick} canSelect={keyboard.canSelect} onHighlight={highlight} onZoom={onZoom} bounds={keyboard.bounds} pointWindow={pointWindow}
     onRangePending={keyboard.onRangePending} onActiveChange={next => {
       activeRef.current = next; setActive(next); if (next) setDisplayed(displayedRef.current);
-    }}>{canvas}</ChartKeyboard> : canvas;
+    }}>{canvas}{markers}</ChartKeyboard> : deploys.length ? <div style={{ position: "relative", width: "100%", minWidth: 0 }}>{canvas}{markers}</div> : canvas;
 }

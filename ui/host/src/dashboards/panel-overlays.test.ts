@@ -9,8 +9,9 @@ it.each([{width:220,height:140},{width:500,height:300},{width:159,height:56}])("
   const graphics = option.graphic;
   expect(graphics.find((g:any) => g.id === "gauge-track").shape.height).toBe(10);
   expect(graphics.find((g:any) => g.id === "gauge-marker")).toBeDefined();
+  expect(graphics.find((g:any) => g.id === "gauge-fill").shape.width).toBeCloseTo((size.width - 8) * .75);
   const bands = graphics.filter((g:any)=>g.type === "rect" && !g.id);
-  expect(bands).toHaveLength(1);
+  expect(bands).toHaveLength(2);
   expect(bands[0].shape.x).toBe(4 + (size.width - 8) * .5);
   expect(bands[0].shape.width).toBeCloseTo((size.width - 8) * .3);
   expect(graphics.filter((g:any)=>g.type === "text").map((g:any)=>g.style.text)).toEqual(expect.arrayContaining(["0","100"]));

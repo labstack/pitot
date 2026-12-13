@@ -1,0 +1,1 @@
+import{t as e}from"./settings-D40zVGe-.js";var t=e;export{t as component};

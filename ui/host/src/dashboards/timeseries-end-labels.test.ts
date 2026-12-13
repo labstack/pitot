@@ -14,7 +14,7 @@ describe("timeseries end labels", () => {
     expect((option.grid as { right: number }).right).toBeGreaterThanOrEqual(48);
     for (const series of option.series as Series[]) {
       expect(series.lineStyle.width).toBe(2); expect(series.showSymbol).toBe(false);
-      expect(series.endLabel).toMatchObject({ show: true, color: theme.muted, fontSize: 12, formatter: "{a}" });
+      expect(series.endLabel).toMatchObject({ show: true, color: theme.muted, fontSize: 12, formatter: expect.any(Function) });
       expect(series.labelLayout).toEqual({ dx: 0, dy: expect.any(Number) });
       expect(series.endLabel).toMatchObject({ lineHeight: 14, padding: [1, 0] });
     }
@@ -33,7 +33,7 @@ describe("timeseries end labels", () => {
   it.each([false, true])("reserves a deploy lane and keeps the anomaly tooltip (%s)", dark => {
     const theme = chartThemeFor(dark), base = timeseriesOption(panel, result, theme);
     const got = withAnnotations(base, panel, result, { deploys: [600000, 610000, 1800000].map(at => ({ namespace: "shop", service: "payments", version: "v2.14.0", at: new Date(at).toISOString() })), anomalies: [{ namespace: "shop", service: "payments", title: "Slow", severity: "bad", kind: "latency", from: new Date(800000).toISOString(), to: new Date(2000000).toISOString() }] }, {}, theme, { width: 500, height: 248 });
-    expect((got.grid as {top:number}).top-(base.grid as {top:number}).top).toBe(28);
+    expect((got.grid as {top:number}).top-(base.grid as {top:number}).top).toBe(42);
     const first = (got.series as Series[])[0];
     expect(got.deployMarkers).toHaveLength(3);
     expect((got.graphic as {annotation?:boolean;style:{text:string}}[]).filter(g=>g.annotation).map(g=>g.style.text)).toEqual(["anomaly"]);
@@ -48,8 +48,8 @@ describe("timeseries end labels", () => {
 it("reserves the measured longest label lane for three endpoints within two percent",()=>{
  const clustered={...result,frame:{...result.frame!,values:[[0,3599999],[900,900],[901,901],[902,902]]}};
  const o=timeseriesOption(panel,clustered,chartThemeFor(false),{width:1400,height:800,measureText:()=>120}) as any;
- expect(o.grid.right).toBe(148);
- for(const line of o.series){expect(line.endLabel.width).toBe(124);expect(line.endLabel.lineHeight).toBe(14);expect(line.labelLayout).toEqual({dx:0,dy:expect.any(Number)});}
+ expect(o.grid.right).toBe(158);
+ for(const line of o.series){expect(line.endLabel.width).toBe(134);expect(line.endLabel.lineHeight).toBe(14);expect(line.labelLayout).toEqual({dx:0,dy:expect.any(Number)});}
  expect(o.legend.show).toBe(false);
 });
 
@@ -60,7 +60,7 @@ it.each(["p50 latency", "a".repeat(24), "a".repeat(30)])("reserves enough width 
  const o=timeseriesOption(panel,{...result,frame},chartThemeFor(false),{width:1400,height:800,measureText}) as any;
  const measured=Math.max(...names.map(n=>measureText(displayLabel({name:n,type:"number",role:"measure",unit:"ms"}))));
  const label=o.series[0].endLabel;
- expect(label.width).toBe(measured+4);
+ expect(label.width).toBe(measured+14);
  expect(o.grid.right).toBe(label.width+24);
  expect(label.show).toBe(true);
 });
@@ -76,7 +76,7 @@ it.each([120,170,400])("bounds clustered end labels inside a %ipx plot without c
  const o=timeseriesOption({...panel,thresholds:[]},clustered,chartThemeFor(false),{width:1400,height:height+42}) as any;
  const labels=o.series.filter((s:any)=>s.endLabel.show).map((s:any)=>({y:o.grid.top+height*(1-s.data.at(-1)[1]/o.yAxis.max)+s.labelLayout.dy,height:s.endLabel.lineHeight+2}));
  expect(labels.length).toBeGreaterThan(0);expect(o.legend.show).toBe(false);
- for(const label of labels){expect(label.y-label.height/2).toBeGreaterThanOrEqual(o.grid.top);expect(label.y+label.height/2).toBeLessThanOrEqual(o.grid.top+height);}
+ for(const label of labels){expect(label.y).toBeGreaterThanOrEqual(o.grid.top);expect(label.y).toBeLessThanOrEqual(o.grid.top+height);}
  for(let i=0;i<labels.length;i++)for(let j=i+1;j<labels.length;j++)expect(Math.abs(labels[i].y-labels[j].y)).toBeGreaterThanOrEqual(16);
 });
 

@@ -1,4 +1,5 @@
 import { DataState } from "@labstack/ui";
+import { healthMarkColor } from "../../../../chart";
 import { StatusLegend } from "./health-pieces";
 import { Group } from "@mantine/core";
 import { Text, VisuallyHidden } from "@mantine/core";
@@ -140,7 +141,7 @@ export function ServiceMapViz({ panel, title = panel.title, result, dark, height
       <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
         {graph.uncalledLabel && <span {...(import.meta.env.DEV ? { "data-service-uncalled-label": true } : {})} style={{ position: "absolute", left: "50%", top: graph.uncalledLabel.y, transform: "translateX(-50%)", color: theme.muted, background: theme.surface, fontSize: typeScale.small / textZoom, lineHeight: serviceMapLineHeight, padding: `${1 / textZoom}px 0`, whiteSpace: "nowrap" }}>No traced calls in this window</span>}
         {graph.nodes.map(n => {
-          const color = n.health === "unhealthy" ? theme.status.bad : n.health === "degraded" ? theme.status.warn : n.health === "healthy" ? theme.status.ok : theme.muted;
+          const color = healthMarkColor(n.health, dark);
           const label = serviceCardLabels(n, { width: n.width / graph.scale, scale: graph.scale * textZoom, compact:graph.compact, measureText });
           return <button type="button" key={n.id} {...(import.meta.env.DEV ? { "data-service-node": n.id, "data-service-entry": n.entry } : {})} title={`${n.name} · ${n.health}\n${nodeMetrics(n)}`} onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(undefined)} onFocus={() => setFocused(n.id)} onBlur={() => setFocused(undefined)} onClick={() => select(n)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); suppressClick.current = false; select(n); } }}
             style={{ position: "absolute", left: n.x, top: n.y, width: n.width, height: n.height, display: "flex", flexDirection:"column", justifyContent:"center", gap: 3 / textZoom, boxSizing: "border-box", border: `${1 / textZoom}px solid ${n.health === "unhealthy" || n.health === "degraded" ? color : theme.border}`, borderRadius: 6, padding: `0 ${5 / textZoom}px`, background: theme.surface, color: theme.text, textAlign: "left", opacity: 1, outline: focused === n.id ? `2px solid ${ring}` : undefined, outlineOffset: -2, pointerEvents: "auto", cursor: "pointer", fontFamily: fonts.body }}>
@@ -160,7 +161,7 @@ export function ServiceMapViz({ panel, title = panel.title, result, dark, height
         background: `linear-gradient(to ${edge}, transparent, var(--mantine-color-body))`,
       }} />)}
     </div>
-    <StatusLegend label="Service status legend" />
+    <StatusLegend label="Service status legend" dark={dark} />
     <Group justify="space-between" gap="xs" mt={4} style={{ flexShrink: 0 }}>
       <Text c="dimmed" fz="xs">{model.nodes.length} services · {plural(model.edges.length, "route")}</Text>
       <Text id={`${id}-direction`} fz="xs">{dependencyDescription}</Text>

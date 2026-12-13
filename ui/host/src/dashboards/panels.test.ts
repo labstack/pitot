@@ -9,12 +9,12 @@ it("centers one labelled bar per namespaced service and keeps the original click
       { name: "namespace", type: "string", role: "dimension" },
       { name: "error_rate", type: "number", role: "measure", unit: "percent" },
     ],
-    values: [["api", "api", "worker"], ["shop", "ops", "shop"], [0, 8, 1]], rows: 3,
+    values: [["missing", "worker", "api", "api"], ["shop", "shop", "ops", "shop"], [null, 8, 8, 0]], rows: 4,
   }, chartThemeFor(false)) as any;
-  expect(option.yAxis.data).toEqual(["shop/api", "ops/api", "shop/worker"]);
+  expect(option.yAxis.data).toEqual(["ops/api", "shop/worker", "shop/api"]);
   expect(option.series).toHaveLength(1);
   expect(option.series[0].label.show).toBe(true);
-  expect(option.series[0].data[1]).toEqual({ value: 8, selection: { dimensions: { service: "api", namespace: "ops" } } });
+  expect(option.series[0].data[0]).toEqual({ value: 8, selection: { dimensions: { service: "api", namespace: "ops" } } });
 });
 
 it("uses either the complete set of line end labels or a legend", () => {
@@ -29,6 +29,7 @@ it("uses either the complete set of line end labels or a legend", () => {
   const wide = timeseriesOption(panel, result, chartThemeFor(false), { width: 540, height: 240 }) as any;
   expect(wide.series.every((line: any) => line.endLabel?.show)).toBe(true);
   expect(wide.legend.show).toBe(false);
+  expect(wide.series.map((line: any) => line.lineStyle.dashOffset)).toEqual([0, 5, 10]);
   const short = timeseriesOption(panel, result, chartThemeFor(false), { width: 540, height: 75 }) as any;
   expect(short.legend.show).toBe(true);
   expect(short.series.some((line: any) => line.endLabel?.show)).toBe(false);
@@ -40,6 +41,8 @@ it("uses either the complete set of line end labels or a legend", () => {
   const labels = week.xAxis.axisLabel.customValues.map(week.xAxis.axisLabel.formatter);
   expect(labels.length).toBeGreaterThanOrEqual(2);
   expect(new Set(labels).size).toBe(labels.length);
+  const zoomed = timeseriesOption(panel, { ...result, from_ms: 50, to_ms: 100 }, chartThemeFor(false)) as any;
+  expect(zoomed.xAxis.axisLabel.customValues).toBeUndefined();
 });
 import { statValue, toCategories, toSeries } from "../../../panels/frame";
 import { statusFor } from "../../../panels/thresholds";
@@ -307,8 +310,8 @@ describe("compile, more", () => {
     for (const panel of [higher, lower]) {
       const { graphic } = gaugeOption(panel, 75, theme, undefined, {width: 208, height: 48}) as any;
       const bands = graphic.filter((item: any) => item.type === "rect" && !item.id);
-      expect(bands).toHaveLength(1);
-      expect(bands[0]).toMatchObject({shape: {x: 54, width: 50}, style: {fill: theme.status.warn}});
+      expect(bands).toHaveLength(2);
+      expect(bands.find((band: any) => band.style.fill === theme.status.warn)).toMatchObject({shape: {x: 54, width: 50}});
     }
   });
 });

@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { analysisOption } from "../../../panels/analysis";
 import { withAnnotations } from "../../../panels/annotations";
@@ -40,7 +42,7 @@ describe("telemetry tooltip HTML security", () => {
       deploys: [{ namespace: attack, service: attack, version: attack, at: new Date(1000).toISOString() }],
       anomalies: [{ namespace: attack, service: attack, kind: attack, title: attack, severity: attack, from: new Date(1000).toISOString(), to: new Date(2000).toISOString() }],
     }, {}, theme) as { deployMarkers: { details: string }[]; series: { markArea: { data: { tooltip: Tooltip }[][] } }[] };
-    safe(marked.deployMarkers[0].details);
+    safe(renderToStaticMarkup(createElement("span", null, marked.deployMarkers[0].details)));
     safe(marked.series[0].markArea.data[0][0].tooltip.formatter({}));
   });
 });

@@ -69,7 +69,7 @@ describe("panel rendering", () => {
     const got = withAnnotations(timeseriesOption(panel, result, theme), panel, result, { deploys, anomalies: [] }, {}, theme, { width: 270, height: 248 });
     const grid = got.grid as { top: number };
     expect(got.graphic).toEqual([]);
-    expect(grid.top).toBe(22);
+    expect(grid.top).toBe(36);
     expect(got.deployMarkers).toHaveLength(3);
   });
   it("merges adjacent same-state buckets, preserves gaps and unknown, and draws only rounded rects", () => {

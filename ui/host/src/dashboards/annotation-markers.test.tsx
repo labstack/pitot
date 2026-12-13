@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { exactTimestamp, formatTimestampRange } from "../../../format";
-import { deployMarkerGraphics, withAnnotations, type DeployMarker, type AnnotationsResponse } from "../../../panels/annotations";
+import { positionDeployMarkers, withAnnotations, type DeployMarker, type AnnotationsResponse } from "../../../panels/annotations";
 import { chartThemeFor } from "../../../panels/compile";
 import type { Panel, PanelResult } from "../../../panels/types";
 const panel: Panel = { id: "p", title: "P", viz: "timeseries", query: { from: "spans", where: ["service = $service"], measures: ["count()"] } };
@@ -36,7 +36,7 @@ describe("annotation scope and windows", () => {
     const option = {grid:{top:12,left:8,right:16,bottom:8},series:[{type:"line"}]};
     const got = withAnnotations(option,panel,result,history,{},theme) as {grid:{top:number};toolbox?:unknown;deployMarkers: DeployMarker[]};
     expect(got.toolbox).toBeUndefined();
-    expect(got.grid.top).toBe(40);
+    expect(got.grid.top).toBe(54);
     expect(got.deployMarkers.map(marker => marker.time)).toEqual([1000, 4000]);
     expect(option.grid.top).toBe(12);
   });
@@ -160,8 +160,8 @@ it.each([false, true])("renders repeated 15-minute checks as one faint band with
 });
 
 it("projects each deploy to the plot and clamps the glyph at either edge", () => {
-  const markers = history.deploys.slice(0, 3).map(({at, version}) => ({time: Date.parse(at), details: version, color: theme.muted}));
-  const plot = {x: 30, y: 45, width: 50};
-  const glyphs = deployMarkerGraphics(markers, plot, time => (time - 1000) / 20);
-  expect(glyphs.map(glyph => [glyph.x, glyph.y, glyph.tooltip.formatter()])).toEqual([[35, 44, "v2"], [50, 44, "v3"], [75, 44, "v4"]]);
+  const markers = history.deploys.slice(0, 3).map(({at, version}) => ({time: Date.parse(at), name: version, details: version, color: theme.muted}));
+  const plot = {x: 30, y: 45, width: 100};
+  const glyphs = positionDeployMarkers(markers, plot, time => (time - 1000) / 10);
+  expect(glyphs.map(glyph => [glyph.x, glyph.y, glyph.markers.map(marker => marker.name)])).toEqual([[42, 21, ["v2"]], [100, 21, ["v3", "v4"]]]);
 });

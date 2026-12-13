@@ -1,6 +1,6 @@
 import {expect,it} from "vitest";
 import {chartThemeFor,timeseriesOption} from "../../../panels/compile";
-import {deployMarkerGraphics, withAnnotations} from "../../../panels/annotations";
+import {positionDeployMarkers, withAnnotations} from "../../../panels/annotations";
 import type {Panel,PanelResult} from "../../../panels/types";
 const panel:Panel={id:"t",title:"Latency",viz:"timeseries"};
 const result:PanelResult={id:"t",status:"ok",elapsed_ms:1,from_ms:0,to_ms:3600000,frame:{columns:[{name:"time",type:"time",role:"time"},{name:"p95",type:"number",role:"measure",unit:"ms"}],values:[[0,3600000],[10,20]],rows:2}};
@@ -10,9 +10,9 @@ it.each([false,true])("puts deploy glyphs above the plot and preserves the base 
  const got=withAnnotations(base,panel,result,{deploys,anomalies:[]},{},theme,{width:500,height:248}) as any;
  expect(got.grid.top).toBeGreaterThan(base.grid.top);expect(base.grid.top).toBe(12);
  const rect = {x: 50, y: got.grid.top, width: 400};
- const marks = deployMarkerGraphics(got.deployMarkers, rect, time => 50 + time / 10_000);
- expect(marks.map(mark => mark.x)).toEqual([110, 111, 230]);
- expect(marks.every(mark => mark.y < rect.y && mark.tooltip.formatter().includes("cart · 2.3.0"))).toBe(true);
+ const marks = positionDeployMarkers(got.deployMarkers, rect, time => 50 + time / 10_000);
+ expect(marks.map(mark => mark.x)).toEqual([110, 230]);
+ expect(marks.every(mark => mark.y < rect.y && mark.markers.every(marker => marker.details.includes("cart · 2.3.0")))).toBe(true);
  expect(got.graphic.filter((g:any)=>g.annotation)).toHaveLength(0);
 });
 it.each([false,true])("puts anomaly text above the grid and labels even narrow windows once in the shared row (%s)",dark=>{

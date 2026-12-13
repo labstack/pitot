@@ -428,5 +428,11 @@ func orderAndLimit(p *Panel, measures []Measure, bucketed bool, dims int) string
 			direction = "ASC"
 		}
 	}
-	return fmt.Sprintf(" ORDER BY %s %s NULLS LAST LIMIT %d", quoteIdent(alias), direction, limit)
+	order := fmt.Sprintf(" ORDER BY %s %s NULLS LAST", quoteIdent(alias), direction)
+	if p.Viz == "bar" {
+		for dim := 1; dim <= dims; dim++ {
+			order += fmt.Sprintf(", %d", dim)
+		}
+	}
+	return order + fmt.Sprintf(" LIMIT %d", limit)
 }

@@ -1,7 +1,7 @@
 import { Stat } from "@labstack/ui";
 import { Box, Group, Text } from "@mantine/core";
 import { useMemo, type ReactNode } from "react";
-import { healthColor, healthSymbol, healthBorderType } from "../../../../chart";
+import { healthMarkColor, healthSymbol } from "../../../../chart";
 import { EChartCanvas } from "../echart-canvas";
 
 export function Metric({ label, value, hint, children }: { label: string; value: ReactNode; hint?: string; children?: ReactNode }) {
@@ -11,11 +11,10 @@ export function Metric({ label, value, hint, children }: { label: string; value:
   </Box>;
 }
 
-export function HealthShape({ health }: { health: string }) {
+export function HealthShape({ health, dark }: { health: string; dark: boolean }) {
   const symbol = healthSymbol(health);
-  const color = `var(--mantine-color-${healthColor(health)}-filled)`;
-  return <svg aria-hidden width={12} height={12} viewBox="0 0 12 12" fill={health === "unknown" ? "none" : color} stroke={color}
-    strokeDasharray={healthBorderType(health) === "dashed" ? "2 2" : undefined}>
+  const color = healthMarkColor(health, dark);
+  return <svg aria-hidden width={12} height={12} viewBox="0 0 12 12" fill={health === "unknown" ? "none" : color} stroke={color}>
     {symbol === "diamond" ? <polygon points="6,0 12,6 6,12 0,6" />
       : symbol === "roundRect" ? <rect x={1} y={1} width={10} height={10} rx={2} /> : <circle cx={6} cy={6} r={5} />}
   </svg>;
@@ -23,11 +22,11 @@ export function HealthShape({ health }: { health: string }) {
 
 const healthStates = ["healthy", "degraded", "unhealthy", "unknown"] as const;
 
-export function StatusLegend({ label, counts }: { label: string; counts?: Record<typeof healthStates[number], number> }) {
+export function StatusLegend({ label, counts, dark }: { label: string; dark: boolean; counts?: Record<typeof healthStates[number], number> }) {
   return <Group gap="sm" role="list" aria-label={label} style={{ flexShrink: 0, rowGap: 4 }}>
     {healthStates.filter(health => health !== "unknown" || !counts || counts.unknown > 0).map(health =>
       <Group key={health} gap={6} wrap="nowrap" role="listitem">
-        <HealthShape health={health} />
+        <HealthShape health={health} dark={dark} />
         <Text c="dimmed" size="xs">{counts ? `${counts[health]} ${health}` : health.charAt(0).toUpperCase() + health.slice(1)}</Text>
       </Group>)}
   </Group>;
