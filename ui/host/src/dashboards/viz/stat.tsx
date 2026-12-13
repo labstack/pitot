@@ -24,7 +24,7 @@ export function StatViz({ panel, result, dark = false, compare = true, range }: 
         value={<Text span inherit data-stat-value>{parts.map((part, i) => i % 2 ? <span key={i} className="stat-unit">{part}</span> : part)}</Text>}
         comparison={delta && <Group gap={6} align="baseline">
           <Text span inherit fw={600} c={delta.color}>
-            <span aria-hidden="true">{delta.up ? "▲" : "▼"} </span><span data-stat-delta>{delta.text}</span>
+            {delta.up !== undefined && <span aria-hidden="true">{delta.up ? "▲" : "▼"} </span>}<span data-stat-delta>{delta.text}</span>
             {delta.label && <VisuallyHidden> {delta.label}</VisuallyHidden>}
           </Text>
           <Text span inherit c="dimmed">vs previous {previousPeriod(range, result)}</Text>
@@ -38,9 +38,12 @@ export function StatViz({ panel, result, dark = false, compare = true, range }: 
 function statDelta(value: number, previous: number, better?: "lower" | "higher", unit?: string) {
   const percentUnit = unit === "percent";
   const change = percentUnit ? value - previous : previous === 0 ? (value === 0 ? 0 : Infinity) : ((value - previous) / Math.abs(previous)) * 100;
-  const up = change >= 0;
-  const good = change === 0 || !better ? null : (up ? better === "higher" : better === "lower");
-  const text = !Number.isFinite(change) ? "new" : percentUnit ? `${up ? "+" : "−"}${Math.abs(change).toFixed(1)} pts` : `${up ? "+" : "−"}${Math.abs(change).toFixed(0)}%`;
+  const magnitude = Math.abs(change).toFixed(percentUnit ? 1 : 0);
+  const flat = Number(magnitude) === 0;
+  const up = flat ? undefined : change > 0;
+  const good = flat || !better ? null : (up ? better === "higher" : better === "lower");
+  const sign = up === undefined ? "" : up ? "+" : "−";
+  const text = !Number.isFinite(change) ? "new" : `${sign}${magnitude}${percentUnit ? " pts" : "%"}`;
   return {
     text,
     up,

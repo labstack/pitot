@@ -7,8 +7,7 @@ import (
 	"github.com/labstack/pitot/internal/query"
 )
 
-// RowHeight is the grid row height in pixels; ui/host/src/dashboards/grid.tsx
-// uses the same value.
+// RowHeight is the height of a saved grid row in pixels, before the row gap.
 const RowHeight = 40
 
 const columns = 12
@@ -96,7 +95,7 @@ func packMissing(panels []query.Panel) []int {
 		autoHeight := false
 		if panels[i].Height == "" {
 			switch panels[i].Viz {
-			case "stat", "gauge", "table", "logs", "traces", "log_patterns", "text":
+			case "stat", "gauge", "health", "table", "logs", "traces", "log_patterns", "text":
 				autoHeight = true
 			}
 		}

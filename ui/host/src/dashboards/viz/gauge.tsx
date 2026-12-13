@@ -1,4 +1,4 @@
-import { Group, Stack, Text } from "@mantine/core";
+import { Box, Group, Stack, Text } from "@mantine/core";
 import { StatusBadge } from "@labstack/ui";
 import { formatHeadlineParts, formatValue } from "../../../../panels/units";
 import { useMemo } from "react";
@@ -19,7 +19,7 @@ export function GaugeViz({ panel, title = panel.title, result, dark }: { panel: 
     <Text data-gauge-value pl={4} variant="numeral" fz="var(--mantine-h1-font-size)" fw={600} lh={1.15}>
       {formatHeadlineParts(unit, value).map((part, i) => i % 2 ? <span key={i} className="stat-unit">{part}</span> : part)}
     </Text>
-    <EChartCanvas option={option} optionForSize={optionForSize} height={meterHeight} label={`${title}: gauge`} />
+    <Box style={{ flexShrink: 0 }}><EChartCanvas option={option} optionForSize={optionForSize} height={meterHeight} label={`${title}: gauge`} /></Box>
     {!!panel.thresholds?.length && <Group gap="xs" aria-label="Gauge thresholds">{panel.thresholds.map((t,i) => <StatusBadge key={i} tone={t.status === "bad" ? "danger" : t.status === "warn" ? "warning" : "success"}>{t.label ?? (t.status === "bad" ? "Unhealthy" : t.status === "warn" ? "Degraded" : "Healthy")} {better === "higher" ? "≤" : "≥"} {formatValue(unit,t.value)}</StatusBadge>)}</Group>}
   </Stack>;
 }

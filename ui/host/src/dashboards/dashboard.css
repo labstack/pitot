@@ -37,6 +37,10 @@
   background: linear-gradient(to right, transparent, var(--mantine-color-default));
 }
 
+.dashboard-table-scroll-fade[data-column-edge] {
+  background: linear-gradient(to right, transparent, var(--mantine-color-default) 12px);
+}
+
 @media (max-width: 48em) {
   .dashboard-table-scroll-fade {
     display: none;
@@ -46,6 +50,22 @@
 .dashboard-health-metric + .dashboard-health-metric {
   border-inline-start: 1px solid var(--labstack-border-soft);
   padding-inline-start: var(--mantine-spacing-sm);
+}
+
+@media (max-width: 36em) {
+  .dashboard-health-metric + .dashboard-health-metric {
+    border-inline-start: 0;
+    padding-inline-start: 0;
+  }
+}
+
+/* In a fixed-height panel, CopyCode's own scroll region fits under its button. */
+[data-panel-body] > [data-panel-spec] {
+  height: 100%;
+}
+
+[data-panel-body] > [data-panel-spec] > .mantine-Stack-root {
+  max-height: 100%;
 }
 
 .dashboard-table td[data-field] {
@@ -62,11 +82,18 @@
   white-space: nowrap;
 }
 
-/* Text shrinks into leftover space, but keeps enough to recognize a name;
-   past that the table scrolls. */
+/* Panel tables scroll before shrinking identifiers. Log and trace columns
+   keep their specific widths and allow their long text to truncate. */
 .dashboard-table td:has(> .dashboard-dimension-nowrap) {
+  min-width: 14ch;
+}
+
+.dashboard-table-box[data-viz="table"] td:is([data-field="namespace"], [data-field="reporting"], [data-field="mountpoint"]):has(> .dashboard-dimension-nowrap) {
+  min-width: 0;
+}
+
+.dashboard-table-box:is([data-viz="logs"], [data-viz="traces"]) td:has(> .dashboard-dimension-nowrap) {
   max-width: 0;
-  min-width: 8ch;
 }
 
 .dashboard-table .mantine-Badge-root {
@@ -85,9 +112,33 @@
   opacity: 0.14;
 }
 
+.dashboard-grid-editing .react-grid-item > .react-resizable-handle {
+  inline-size: 24px;
+  block-size: 24px;
+  padding: 0;
+  right: 2px;
+  bottom: calc(var(--dashboard-grid-gap) + 2px);
+  z-index: 2;
+  opacity: 1;
+  background: none;
+}
+
 .dashboard-grid-editing .react-grid-item > .react-resizable-handle::after {
-  border-color: var(--mantine-color-text);
-  opacity: 0.65;
+  content: "";
+  position: absolute;
+  inset: auto 5px 5px auto;
+  width: 12px;
+  height: 12px;
+  border: 0 solid var(--mantine-color-text);
+  border-right-width: 2px;
+  border-bottom-width: 2px;
+  opacity: 0.7;
+}
+
+.dashboard-save-layout:disabled {
+  background-color: color-mix(in srgb, var(--mantine-primary-color-filled) 78%, var(--mantine-color-body));
+  border-color: transparent;
+  color: var(--button-color);
 }
 
 /* Remove when Canon ships the shared code font rule. */

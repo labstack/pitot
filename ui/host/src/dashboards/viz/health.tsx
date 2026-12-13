@@ -30,7 +30,7 @@ export function HealthViz({ panel, result, dark, onSelect, onPoint, onVariable, 
   const serviceCount = plural(data?.service_count ?? 0, "service");
   const tone = health === "unhealthy" ? "danger" : health === "degraded" ? "warning" : health === "healthy" ? "success" : "neutral";
   return <Stack gap="sm" style={{ flex: "0 0 auto", minHeight: 0 }} role="region" aria-label={`Service health: ${empty ? "No data" : health}; ${serviceCount}`}>
-    <SimpleGrid cols={2} spacing="sm" data-health-tiles style={{ flex: "0 0 auto", minHeight: 0 }}>
+    <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm" data-health-tiles style={{ flex: "0 0 auto", minHeight: 0 }}>
       <Metric label="Health" value={<StatusBadge tone={tone}>{empty ? "No data" : health.charAt(0).toUpperCase() + health.slice(1)}</StatusBadge>}
         hint={empty ? "No telemetry in this window" : serviceCount}>
         {worst.length > 0 && <Box style={{ overflowY: "auto", minHeight: 0 }}>

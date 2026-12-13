@@ -1,12 +1,12 @@
 import { DataState, Notice, toast } from "@labstack/ui";
-import { Box,  Button, Group, Modal, Text } from "@mantine/core";
+import { Box, Button, Group, Modal, Text } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Responsive, verticalCompactor, type Layout } from "react-grid-layout";
 import type { DashboardSpec, DashboardTime, Panel, PanelResult, Selection, VarValue } from "../../../panels/types";
 import type { AnnotationsResponse } from "../../../panels/annotations";
 import { ApiError, dashboardKey, patchDashboard, replaceDashboard, type DashboardRecord } from "./api";
-import { interpolate } from "../../../panels/variables";
+import { canClearVariable, interpolate } from "../../../panels/variables";
 import { panelHandlers } from "./panel-handlers";
 import { PanelCard } from "./panel-card";
 import { PanelFullscreen } from "./panel-fullscreen";
@@ -14,9 +14,7 @@ import { explainPrompt, fixPrompt, panelContext, type ExplainContext } from "./e
 import { writeClipboard } from "../copy";
 import type { TurnOptions } from "../app-context";
 
-/** Grid rows are 40 px with 12 px gaps; internal/dashboard/layout.go packs
- *  with the same row unit. */
-import { rowHeight, margin, pixels, defaultRows, contentRows, usesContentHeight, fullscreenPanelHeight, useWindowHeight } from "./layout";
+import { gridUnit, unitsPerRow, gridPixels, margin, defaultRows, contentRows, savedLayout, usesContentHeight, fullscreenPanelHeight, useWindowHeight } from "./layout";
 
 const PanelEditor = lazy(() => import("./panel-editor"));
 
@@ -32,7 +30,10 @@ export type GridProps = {
   shortcutScope?: string; onShortcuts?(): void; overlayOpen?: boolean; returnViewFocus?(panel?: string): HTMLElement | undefined;
 };
 
-const layoutOf = (spec: DashboardSpec) => spec.panels.map((p) => ({ i: p.id, x: p.grid?.x ?? 0, y: p.grid?.y ?? 0, w: p.grid?.w ?? 6, h: p.grid?.h ?? defaultRows(p) }));
+const layoutOf = (spec: DashboardSpec) => spec.panels.map((p) => ({
+  i: p.id, x: p.grid?.x ?? 0, y: (p.grid?.y ?? 0) * unitsPerRow, w: p.grid?.w ?? 6, h: (p.grid?.h ?? defaultRows(p)) * unitsPerRow,
+  minH: unitsPerRow, maxH: 40 * unitsPerRow,
+}));
 
 let panelIdCounter = 0;
 function newPanelId(panels: Panel[]): string {
@@ -53,15 +54,14 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
   const [resized, setResized] = useState<Set<string>>(new Set());
   useEffect(() => { setDraft(undefined); setResized(new Set()); }, [spec, editing]);
   const baseline = useMemo(() => layoutOf(spec), [spec]);
-  const contentPanels = useMemo(() => new Set(spec.panels.filter(p => usesContentHeight(p)
-    || (p.viz === "stat" || p.viz === "gauge") && !p.grid?.auto_height && (!p.grid || p.grid.h === defaultRows(p))).map(p => p.id)), [spec]);
+  const contentPanels = useMemo(() => new Set(spec.panels.filter(usesContentHeight).map(p => p.id)), [spec]);
   const [measuredRows, setMeasuredRows] = useState(() => new Map<string, number>());
   const measure = useMemo(() => new Map(spec.panels.map(panel => [panel.id, (height: number) => {
     if (!Number.isFinite(height) || height <= 0) return;
     const rows = contentRows(height);
     setMeasuredRows(previous => previous.get(panel.id) === rows ? previous : new Map(previous).set(panel.id, rows));
   }])), [spec]);
-  const clearableVariables = useMemo(() => spec.variables?.filter(v => v.include_all).map(v => v.name), [spec.variables]);
+  const clearableVariables = useMemo(() => spec.variables?.filter(canClearVariable).map(v => v.name), [spec.variables]);
   const windowHeight = useWindowHeight();
   const [copyFeedback, setCopyFeedback] = useState<string>();
   const container = useRef<HTMLDivElement>(null);
@@ -124,12 +124,17 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
   }, [baseline, breakpoint, contentPanels, measuredRows]);
   const layout = canEdit && draft ? draft : measuredLayout;
   const dirty = Boolean(draft);
-  const withLayout = (panels: Panel[]) => ({ ...spec, panels: panels.map((p) => {
-    const g = layout.find(l => l.i === p.id);
-    if (!g) return p;
-    const autoHeight = contentPanels.has(p.id) && !resized.has(p.id);
-    return { ...p, grid: { x: g.x, y: g.y, w: g.w, h: g.h, auto_height: autoHeight || undefined } };
-  }) });
+  const withLayout = (panels: Panel[]) => {
+    if (!draft) return { ...spec, panels };
+    const ids = new Set(panels.map(panel => panel.id));
+    const savedItems = new Map(savedLayout(draft.filter(item => ids.has(item.i))).map(item => [item.i, item]));
+    return { ...spec, panels: panels.map(panel => {
+      const g = savedItems.get(panel.id);
+      if (!g) return panel;
+      const autoHeight = contentPanels.has(panel.id) && !resized.has(panel.id);
+      return { ...panel, grid: { x: g.x, y: g.y, w: g.w, h: g.h, auto_height: autoHeight || undefined } };
+    }) };
+  };
   const saved = (record: DashboardRecord) => { client.setQueryData(dashboardKey(dashboardId), record); };
   const save = useMutation({
     mutationFn: () => replaceDashboard(dashboardId, withLayout(spec.panels), version, "Edited layout"),
@@ -139,7 +144,10 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     mutationFn: (id: string) => dirty
       ? replaceDashboard(dashboardId, withLayout(spec.panels.filter((p) => p.id !== id)), version, "Removed a panel and saved layout")
       : patchDashboard(dashboardId, [{ op: "remove_panel", id }], version, "Removed a panel"),
-    onSuccess: saved,
+    onSuccess: record => {
+      saved(record);
+      if (record.spec.panels.length === 0) onEditExit?.();
+    },
   });
   const duplicate = useMutation({
     mutationFn: (panel: Panel) => {
@@ -207,12 +215,12 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     if (next.some(item => {
       const current = layout.find(entry => entry.i === item.i);
       return !current || item.x !== current.x || item.y !== current.y || item.w !== current.w || item.h !== current.h;
-    })) setDraft(next.map(({ i, x, y, w, h }) => ({ i, x, y, w, h })));
+    })) setDraft(next);
   };
   const editActions = editing && spec.panels.length > 0 ? <>
     {canManage && dashboardId && <Button size="sm" variant="default" onClick={event => { editReturnFocus.current = event.currentTarget; setPanelEdit({ spec, version }); }}>Add panel</Button>}
     <Button size="sm" variant="subtle" onClick={onEditExit}>Cancel</Button>
-    <Button size="sm" disabled={!dirty || !canEdit} loading={save.isPending} onClick={() => save.mutate()}>Save layout</Button>
+    <Button className="dashboard-save-layout" size="sm" disabled={!dirty || !canEdit} loading={save.isPending} onClick={() => save.mutate()}>Save layout</Button>
   </> : null;
   return <div ref={container} style={{ minWidth: 0 }}>
     {toolbar ? toolbar(editActions) : editActions && <Group mb="sm">{editActions}</Group>}
@@ -224,14 +232,17 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     {conflict && <Box mb="sm"><Notice tone="warning">Someone saved this dashboard since you opened it. Load the latest version, then redo your change. <Button size="compact-sm" onClick={loadLatest}>Load latest</Button></Notice></Box>}
     {mutationError && !conflict && <Box mb="sm"><Notice tone="danger">{mutationError.message}</Notice></Box>}
     {copyFeedback && <Box mb="sm"><Notice tone="info">{copyFeedback}</Notice></Box>}
-    {spec.panels.length > 0 && !gridReady && <div data-grid-placeholder style={{ height: pixels(Math.max(1, ...baseline.map(l => l.y + l.h))) }} />}
-    {spec.panels.length > 0 && gridReady && <Responsive width={width} className={`dashboard-grid${canEdit ? " dashboard-grid-editing" : ""}`} layouts={{ lg: breakpoint === "lg" ? layout : baseline, md: breakpoint === "md" ? layout : baseline, sm: breakpoint === "sm" ? layout : baseline.map(item => ({ ...item, x: 0, w: 12 })) }} breakpoints={{ lg: 1100, md: 800, sm: 0 }} cols={{ lg: 12, md: 12, sm: 12 }}
-      rowHeight={rowHeight} margin={[margin, margin]} containerPadding={[0, 0]} compactor={verticalCompactor} dragConfig={{enabled:canEdit,handle:".panel-drag",cancel:"button"}} resizeConfig={{enabled:canEdit}}
+    {spec.panels.length > 0 && !gridReady && <div data-grid-placeholder style={{ height: gridPixels(Math.max(...baseline.map(l => l.y + l.h))) }} />}
+    {spec.panels.length > 0 && gridReady && <Responsive width={width} style={{ "--dashboard-grid-gap": `${margin}px` } as CSSProperties} className={`dashboard-grid${canEdit ? " dashboard-grid-editing" : ""}`} layouts={{ lg: breakpoint === "lg" ? layout : baseline, md: breakpoint === "md" ? layout : baseline, sm: breakpoint === "sm" ? layout : baseline.map(item => ({ ...item, x: 0, w: 12 })) }} breakpoints={{ lg: 1100, md: 800, sm: 0 }} cols={{ lg: 12, md: 12, sm: 12 }}
+      rowHeight={gridUnit} margin={[margin, 0]} containerPadding={[0, 0]} compactor={verticalCompactor} dragConfig={{enabled:canEdit,handle:".panel-drag",cancel:"button"}} resizeConfig={{enabled:canEdit}}
       onDragStop={changeLayout} onResizeStop={(next, oldItem, newItem) => {
         if (oldItem && newItem && oldItem.h !== newItem.h) setResized(previous => new Set(previous).add(newItem.i));
         changeLayout(next);
       }}>
-      {spec.panels.map((panel) => { const g = layout.find((l) => l.i === panel.id); return <div key={panel.id} data-panel={panel.id}>{card(panel, pixels(g?.h ?? 6))}</div>; })}
+      {spec.panels.map(panel => {
+        const height = gridPixels(layout.find(item => item.i === panel.id)?.h ?? defaultRows(panel) * unitsPerRow);
+        return <div key={panel.id} data-panel={panel.id}><div style={{ height: "calc(100% - var(--dashboard-grid-gap))" }}>{card(panel, height)}</div></div>;
+      })}
     </Responsive>}
     <PanelFullscreen shortcutScope={shortcutScope} onShortcuts={onShortcuts} escapeEnabled={!overlayOpen && !panelEdit} opened={Boolean(view)} onClose={() => onView(undefined)} title={viewed ? interpolate(viewed.title, vars) : "Missing panel"} returnFocusTo={() => returnViewFocus?.(focusedPanel.current) ?? menus.current.get(focusedPanel.current ?? "") ?? menus.current.values().next().value}>
       {viewed ? <div style={{ height: "calc(100vh - 120px)" }}>{card(viewed, fullscreenPanelHeight(viewed, windowHeight - 140), true)}</div> : <Box><Notice tone="warning">This panel is missing from the dashboard. The shared link may be out of date.</Notice></Box>}

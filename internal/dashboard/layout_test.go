@@ -13,6 +13,7 @@ func TestPackingKeepsContentSizingDistinctFromSavedSizes(t *testing.T) {
 		{Viz: "table", Width: 12},
 		{Viz: "text", Width: 12, Height: "l"},
 		{Viz: "stat", Grid: &query.Grid{Y: 30, W: 12, H: 5}},
+		{Viz: "health", Width: 12},
 	}}
 	query.Normalize(&spec)
 	panels := spec.Panels
@@ -22,6 +23,9 @@ func TestPackingKeepsContentSizingDistinctFromSavedSizes(t *testing.T) {
 	}
 	if panels[1].Grid.AutoHeight || panels[2].Grid.AutoHeight || panels[2].Grid.H != 5 {
 		t.Fatalf("packing changed authored heights: %+v, %+v", panels[1].Grid, panels[2].Grid)
+	}
+	if !panels[3].Grid.AutoHeight {
+		t.Fatal("health without an authored height should follow its content")
 	}
 }
 

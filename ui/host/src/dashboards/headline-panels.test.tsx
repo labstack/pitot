@@ -35,6 +35,12 @@ it.each([false, true])("uses the same menu to open data, copy the spec and retur
 });
 
 describe("headline panel values", () => {
+  it("shows a flat comparison without a direction or sign", async () => {
+    const host = document.createElement("div"); document.body.append(host); const root = createRoot(host); cleanup.push(() => root.unmount());
+    await act(async () => root.render(<MantineProvider><StatViz panel={{ ...panel, viz: "stat", reduce: "last" }} result={{ ...result, previous: result.frame }} /></MantineProvider>));
+    expect(host.querySelector("[data-stat-delta]")?.textContent).toBe("0%");
+    expect(host.textContent).not.toMatch(/[▲▼]/);
+  });
   it("honours comparison off and health/threshold badge labels", async () => {
     const host = document.createElement("div"); document.body.append(host); const root = createRoot(host); cleanup.push(() => root.unmount());
     const health = { health: "unhealthy", counts: { healthy: 0, degraded: 0, unhealthy: 1, unknown: 0 }, total_spans: 1, requests: 1, request_errors: 0, error_rate: 10, service_count: 1, error_trend: [] };

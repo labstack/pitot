@@ -11,6 +11,7 @@ const panels: Panel[] = [
   { id: "service_map", title: "Services and external dependencies", viz: "service_map" },
   { id: "hosts", title: "Hosts", viz: "table" },
   { id: "versions", title: "Service versions", viz: "table" },
+  { id: "service_health", title: "Service health", viz: "health" },
 ];
 
 test("default system overview shows all six self-observation scenarios within two refreshes", async ({ page }) => {
@@ -56,6 +57,14 @@ test("default system overview shows all six self-observation scenarios within tw
   for (const body of await Promise.all(bodies)) {
     for (const result of body) results.set(result.id, result);
   }
+
+  const health = page.locator(cardSelector("service_health"));
+  const legend = health.getByText(/^\d+ unhealthy$/);
+  await expect.poll(() => legend.evaluate(el => {
+    const card = el.closest("[data-panel-mode]")!;
+    const body = el.closest("[data-panel-body]")!;
+    return Math.round(Math.min(card.getBoundingClientRect().bottom, body.getBoundingClientRect().bottom) - el.getBoundingClientRect().bottom);
+  })).toBeGreaterThanOrEqual(0);
 
   const hosts = page.locator(cardSelector("hosts"));
   await hosts.scrollIntoViewIfNeeded();

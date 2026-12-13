@@ -114,6 +114,21 @@ describe("visualization regressions", () => {
     await rerender(<GaugeViz panel={p} result={{ ...result, better: "higher" }} dark={false} />);
     expect(instance.setOption.mock.lastCall?.[0].graphic.filter((g: any) => g.type === "rect" && !g.id)).toHaveLength(2);
   });
+  it("reserves at least 48px for the gauge meter in a short card", async () => {
+    const p: Panel = { ...panel, viz: "gauge" };
+    const { host } = await render(<div style={{ height: 80, display: "flex", flexDirection: "column" }}><GaugeViz panel={p} result={result} dark={false} /></div>);
+    const meter = host.querySelector<HTMLElement>('[role="img"]')!;
+    expect(meter.style.height).toBe("48px");
+    expect(getComputedStyle(meter.parentElement!).flexShrink).toBe("0");
+  });
+  it("keeps the source names when table columns otherwise have the same label", async () => {
+    const distinct: Frame = { columns: [
+      { name: "attributes['db.name']", type: "string", role: "dimension" },
+      { name: "resource['db.name']", type: "string", role: "dimension" },
+    ], values: [["app"], ["database"]], rows: 1 };
+    const { host } = await render(<TableViz panel={{ ...panel, viz: "table" }} result={{ ...result, frame: distinct }} />);
+    expect(Array.from(host.querySelectorAll("th"), header => header.textContent)).toEqual(["Attributes DB name", "Resource DB name"]);
+  });
   it("keeps dimension cells nowrap with full titles and only the panel scrollbar", async () => {
     const service = "checkout-service-with-a-long-unbroken-name";
     const tableFrame: Frame = { columns: [{ name: "service", type: "string", role: "dimension" }, frame.columns[1]], values: [[service], [1]], rows: 1 };
@@ -257,7 +272,8 @@ describe("visualization regressions", () => {
   it("uses interpolated chart labels, focusable descriptions, named loaders and non-scrolling chart bodies", async () => {
     const { host } = await render(<PanelCard panel={{ ...panel, viz: "gauge", description: "Summary. Extra details." }} title="For cart" result={result} loading height={200} group="d" editing={false} agentAvailable={false} onView={vi.fn()} onCopyLink={vi.fn()} onExplain={vi.fn()} />);
     expect(host.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("For cart: gauge");
-    expect(host.querySelector('[aria-label="For cart description"]')!.tagName).toBe("BUTTON");
+    expect(host.querySelector('[aria-label="For cart description"]')).toBeNull();
+    expect(host.querySelector("[data-panel-subtitle]")?.getAttribute("tabindex")).toBe("0");
     expect(host.querySelector('[aria-label="Refreshing"]')).not.toBeNull();
     expect(host.querySelector<HTMLElement>('[data-panel-body]')!.style.overflow).toBe("hidden");
   });

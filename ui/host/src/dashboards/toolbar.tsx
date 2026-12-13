@@ -77,7 +77,6 @@ export function Toolbar({ time, refresh, compare, editing, fetching, updatedAt, 
     </Button.Group>
     <Switch visibleFrom="sm" size="sm" label="Compare with previous period" checked={compare} onChange={(e) => onCompare(e.currentTarget.checked)} />
     {!editing && <Button visibleFrom="sm" variant="default" size="sm" leftSection={<PencilSimple />} onClick={onEdit}>Edit layout</Button>}
-    {editActions}
     </>}
     <Button visibleFrom="sm" variant="default" size="sm" leftSection={<ClockCounterClockwise />} onClick={onHistory}>History</Button>
     <Menu position="bottom-end" withinPortal>
@@ -95,5 +94,6 @@ export function Toolbar({ time, refresh, compare, editing, fetching, updatedAt, 
     </Menu>
     {hasPanels && variables}
     {selecting && <Text data-range-paused size="sm" c="dimmed" role="status">Paused while selecting</Text>}
+    {hasPanels && editActions && <Group gap="xs" ml="auto" wrap="nowrap">{editActions}</Group>}
   </Group>;
 }

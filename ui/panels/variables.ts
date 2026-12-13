@@ -23,6 +23,9 @@ export function currentValue(variable: Variable, vars: Record<string, VarValue>,
   return opts?.[0]?.value ?? "";
 }
 
+export const canClearVariable = (variable: Variable) => variable.kind !== "constant"
+  && currentValue(variable, { [variable.name]: ALL }) === ALL;
+
 export const interpolate = (text: string, vars: Record<string, VarValue>) =>
   text.replace(/\$([a-z][a-z0-9_]*)/g, (match, name: string) => { const v = vars[name]; return v === undefined ? match : v === "$__all" ? "all" : Array.isArray(v) ? v.join(", ") : v; });
 

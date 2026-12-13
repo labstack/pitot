@@ -1,5 +1,5 @@
 import { test, expect } from "../../fixtures/test";
-import { chooseView, openSurface, readyCard, spec, type Surface, type Scenario } from "../../support/accessibility-support";
+import { cardSelector, chooseView, openSurface, readyCard, spec, type Surface, type Scenario } from "../../support/accessibility-support";
 import type { Frame, Page } from "../../fixtures/test";
 
 // An opaque descendant must not paint square corners over an unclipped rounded
@@ -44,6 +44,72 @@ async function cornerIssues(target: Page | Frame): Promise<string[]> {
     return [...out];
   });
 }
+
+test("paints resize grips above the cards in layout edit mode", async ({ page, request }, info) => {
+  test.skip(info.project.use.viewport?.width !== 1440, "layout editing requires a wide grid");
+  await openSurface(page, request, info, "dashboard");
+  const panel = spec.panels.find(panel => panel.viz === "stat")!;
+  const card = await readyCard(page, panel);
+  await page.getByRole("button", { name: "Edit layout" }).click();
+  const save = page.getByRole("button", { name: "Save layout" });
+  await expect(save).toBeDisabled();
+  await expect(save).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  const history = page.getByRole("button", { name: "History", exact: true });
+  expect(await save.evaluate((el, history) => Boolean(history.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING), await history.elementHandle())).toBe(true);
+  const handle = page.locator(`.react-grid-item[data-panel="${panel.id}"] > .react-resizable-handle`);
+  await expect(handle).toBeVisible();
+  const grip = (await handle.boundingBox())!;
+  const edge = (await card.boundingBox())!;
+  expect(grip.width).toBeGreaterThanOrEqual(12);
+  expect(grip.height).toBeGreaterThanOrEqual(12);
+  expect(grip.y + grip.height).toBeLessThanOrEqual(edge.y + edge.height);
+  await page.mouse.move(0, 0);
+  const shot = async () => (await handle.screenshot({ scale: "css" })).toString("base64");
+  const marked = await shot();
+  await page.addStyleTag({ content: ".react-resizable-handle::after { visibility: hidden !important; }" });
+  const unmarked = await shot();
+  // Check actual painted pixels. The grip element can be visible to
+  // Playwright even if the card covers its mark.
+  const changed = await page.evaluate(async screenshots => {
+    const images = await Promise.all(screenshots.map(async screenshot => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${screenshot}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width; canvas.height = image.height;
+      const context = canvas.getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, image.width, image.height).data;
+    }));
+    let changed = 0;
+    for (let i = 0; i < images[0].length; i += 4) {
+      if (Math.abs(images[0][i] - images[1][i]) >= 20) changed++;
+    }
+    return changed;
+  }, [marked, unmarked]);
+  expect(changed).toBeGreaterThanOrEqual(20);
+  await expect(page.locator(cardSelector(panel.id)).getByRole("img", { name: "Drag handle" })).toBeVisible();
+});
+
+test("scrolls the complete CopyCode spec inside the card", async ({ page, request }, info) => {
+  test.skip(info.project.use.viewport?.width !== 1440, "checked at desktop width");
+  await openSurface(page, request, info, "dashboard");
+  const panel = spec.panels.find(panel => panel.viz === "timeseries")!;
+  const card = await readyCard(page, panel);
+  await chooseView(page, card, "Spec");
+  const code = card.getByRole("region", { name: "Panel spec" });
+  await expect(card.getByRole("button", { name: "Copy spec" })).toBeVisible();
+  await code.focus();
+  await code.press("End");
+  await expect.poll(() => code.evaluate(el => {
+    const last = el.lastChild!;
+    const range = document.createRange();
+    range.setStart(last, (last.textContent?.length ?? 1) - 1);
+    range.setEndAfter(last);
+    const body = el.closest("[data-panel-body]")!;
+    return Math.round(range.getBoundingClientRect().bottom - Math.min(el.getBoundingClientRect().bottom, body.getBoundingClientRect().bottom));
+  })).toBeLessThanOrEqual(0);
+});
 
 for (const surface of ["dashboard", "chat"] as Surface[]) for (const scenario of [undefined] as (Scenario | undefined)[]) {
   test(`${surface} panels keep their rounded corners in every view`, async ({ page, request }, info) => {

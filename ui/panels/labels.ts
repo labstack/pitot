@@ -8,7 +8,8 @@ const productNames: Record<string, string> = { body_template: "message template"
 /** Display only: frame column names, row keys and selections stay unchanged. */
 /** Pass `withUnit: false` when the axis ticks already print the unit. */
 function segments(name: string): string[] {
-  return name.replace(/^(?:attributes|resource)\[['"](.*?)['"]\]$/, "$1").split(".");
+  const qualified = /^(attributes|resource)\[['"](.*?)['"]\]$/.exec(name);
+  return qualified ? [qualified[1], ...qualified[2].split(".")] : name.split(".");
 }
 
 export function displayLabel(column: Column | string, panel?: Panel, { withUnit = true, peers = [] }: { withUnit?: boolean; peers?: readonly Column[] } = {}): string {

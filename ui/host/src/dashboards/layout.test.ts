@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { defaultRows, fragmentPanelHeight, fullscreenPanelHeight, pixels, rowHeight, usesContentHeight } from "./layout";
+import { contentRows, defaultRows, fragmentPanelHeight, fullscreenPanelHeight, gridPixels, pixels, savedLayout, unitsPerRow, usesContentHeight } from "./layout";
 
 it("uses content height for un-sized stats and preserves authored heights", () => {
   const stat = { id: "stat", title: "Stat", viz: "stat" as const };
@@ -30,10 +30,17 @@ it("mirrors the Go height tables and row unit for every size and visualization",
     return Object.fromEntries([...match![1].matchAll(/"([^"]+)":\s*(\d+)/g)].map(([, key, value]) => [key, Number(value)]));
   };
   const heights = table("heightRows"), minimums = table("minimumRows");
-  expect(rowHeight).toBe(Number(go.match(/const RowHeight = (\d+)/)![1]));
+  expect(pixels(1)).toBe(Number(go.match(/const RowHeight = (\d+)/)![1]));
   for (const viz of ["stat", "gauge", "timeseries", "bar", "table", "text", "heatmap", "histogram", "scatter", "state_timeline", "logs", "log_patterns", "traces", "service_map", "health"] as const) {
     for (const height of ["s", "m", "l"] as const) {
       expect(defaultRows({ id: "p", title: "P", viz, height })).toBe(Math.max(heights[height], minimums[viz] ?? 0));
     }
   }
+});
+
+it("rounds content to four pixels without changing the persisted row scale", () => {
+  expect(gridPixels(contentRows(155))).toBe(156);
+  const items = [{ i: "table", x: 0, y: 0, w: 12, h: contentRows(155) },
+    { i: "plot", x: 0, y: contentRows(155), w: 12, h: 6 * unitsPerRow }];
+  expect(savedLayout(items)).toMatchObject([{ y: 0, h: 4 }, { y: 4, h: 6 }]);
 });

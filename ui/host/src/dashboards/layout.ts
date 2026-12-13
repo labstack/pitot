@@ -1,8 +1,15 @@
 import { useEffect, useState } from "react";
+import { verticalCompactor, type Layout } from "react-grid-layout";
 import type { Panel } from "../../../panels/types";
-export const rowHeight = 40;
+const rowHeight = 40;
 export const margin = 12;
 export const pixels = (rows: number) => rows * rowHeight + (rows - 1) * margin;
+// The grid item includes its bottom gap. Stored grid coordinates still use
+// the server's 52px stride and are independent of this rendering precision.
+export const gridUnit = 4;
+export const unitsPerRow = (rowHeight + margin) / gridUnit;
+export const gridPixels = (units: number) => units * gridUnit - margin;
+const maxRows = 40;
 // Mirrors the height tables in internal/dashboard/layout.go.
 const heightRows = { s: 3, m: 6, l: 10 };
 const minimumRows: Partial<Record<Panel["viz"], number>> = { stat: 4 };
@@ -17,15 +24,20 @@ export function useWindowHeight() {
   }, []);
   return height;
 }
-const contentSized = new Set<Panel["viz"]>(["stat", "gauge", "table", "logs", "traces", "log_patterns", "text"]);
+const compactPanels = new Set<Panel["viz"]>(["stat", "gauge", "health", "text"]);
+const contentSized = new Set<Panel["viz"]>([...compactPanels, "table", "logs", "traces", "log_patterns"]);
 
 export const usesContentHeight = (panel: Panel) => contentSized.has(panel.viz) && (panel.grid ? Boolean(panel.grid.auto_height) : !panel.height);
 
-export const contentRows = (height: number) => Math.min(40, Math.max(1, Math.ceil((height + margin) / (rowHeight + margin))));
+export const contentRows = (height: number) => Math.min(maxRows * unitsPerRow, Math.max(unitsPerRow, Math.ceil((height + margin) / gridUnit)));
+
+export const savedLayout = (layout: Layout) => verticalCompactor.compact(layout.map(item => ({
+  ...item, y: Math.round(item.y / unitsPerRow), h: Math.ceil(item.h / unitsPerRow),
+})), 12);
 
 export const fragmentPanelHeight = (panel: Panel) => usesContentHeight(panel) ? undefined
   : Math.max(panel.viz === "service_map" ? 460 : 0, pixels(panel.grid?.h ?? defaultRows(panel)));
 
 export function fullscreenPanelHeight(panel: Panel, height: number) {
-  return panel.viz === "stat" || panel.viz === "gauge" || panel.viz === "text" || panel.viz === "health" ? undefined : Math.max(40, height);
+  return compactPanels.has(panel.viz) ? undefined : Math.max(40, height);
 }
