@@ -118,7 +118,9 @@ describe("SearchPage", () => {
     const base = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) => String(input) === "/api/queries/run" ? json({ results: [{ id: "search", status: "error", reason: "busy", retryable: true, elapsed_ms: 0, error: "Not run: other queries kept the server busy. Refresh to try again." }] }) : base(input, init));
     const { wait } = await render(tracesPreset);
-    await wait(() => expect(document.body.textContent).toContain("Not run: other queries kept the server busy. Run the search again."));
+    await wait(() => expect(document.body.textContent).toContain("The server is busy. Try again shortly."));
+    await act(async () => within(document.body).getByRole("button", { name: "View details" }).click());
+    expect(document.body.textContent).toContain("Not run: other queries kept the server busy. Run the search again.");
     expect(document.body.textContent).not.toContain("Refresh to try again");
   });
 

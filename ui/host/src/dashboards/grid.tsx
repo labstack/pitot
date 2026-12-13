@@ -1,7 +1,7 @@
 import { DataState, Notice, toast } from "@labstack/ui";
 import { Box,  Button, Group, Modal, Text } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Responsive, verticalCompactor, type Layout } from "react-grid-layout";
 import type { DashboardSpec, DashboardTime, Panel, PanelResult, Selection, VarValue } from "../../../panels/types";
 import type { AnnotationsResponse } from "../../../panels/annotations";
@@ -23,6 +23,7 @@ const PanelEditor = lazy(() => import("./panel-editor"));
 export type GridProps = {
   dashboardId: string; version: number; spec: DashboardSpec; vars: Record<string, VarValue>; results: Map<string, PanelResult>; fetching: boolean; editing: boolean; view?: string;
   fetchingIds?: string[]; staleAt?: Map<string, number>; time?: DashboardTime; onEditExit?(): void;
+  toolbar?(editActions: ReactNode): ReactNode;
   annotations?: AnnotationsResponse;
   canManage?: boolean; agentAvailable: boolean; onOpenChat(prompt?: string, options?: TurnOptions): void; onVariable(name: string, value: VarValue): void; onView(view?: string): void; onVisible(ids: string[]): void;
   onRetry?(panelId: string): void;
@@ -42,20 +43,25 @@ function newPanelId(panels: Panel[]): string {
   return id;
 }
 
-export function PanelGrid({ dashboardId, version, spec, vars, results, fetching, annotations, fetchingIds = [], staleAt = new Map(), time = spec.time, onEditExit, editing, view, agentAvailable, canManage = false, onOpenChat, onVariable, onRetry, onPoint, onZoom, onZoomReset, onWiden, zoomed, onView, onVisible, onRangePending, shortcutScope, onShortcuts, overlayOpen, returnViewFocus }: GridProps) {
+export function PanelGrid({ dashboardId, version, spec, vars, results, fetching, annotations, fetchingIds = [], staleAt = new Map(), time = spec.time, onEditExit, editing, view, agentAvailable, canManage = false, onOpenChat, onVariable, onRetry, onPoint, onZoom, onZoomReset, onWiden, zoomed, onView, onVisible, onRangePending, shortcutScope, onShortcuts, overlayOpen, returnViewFocus, toolbar }: GridProps) {
   const client = useQueryClient();
   // Capture the authored spec and base version when editing starts, so a
   // background refresh cannot silently rebase a draft over another edit.
   // An undefined panel adds one.
   const [panelEdit, setPanelEdit] = useState<{ panel?: Panel; spec: DashboardSpec; version: number }>();
-  const [layout, setLayout] = useState(() => layoutOf(spec));
-  useEffect(() => { setLayout(layoutOf(spec)); }, [spec, editing]);
-  const [measuredRows, setMeasuredRows] = useState<Record<string, number>>({});
+  const [draft, setDraft] = useState<Layout>();
+  const [resized, setResized] = useState<Set<string>>(new Set());
+  useEffect(() => { setDraft(undefined); setResized(new Set()); }, [spec, editing]);
+  const baseline = useMemo(() => layoutOf(spec), [spec]);
+  const contentPanels = useMemo(() => new Set(spec.panels.filter(p => usesContentHeight(p)
+    || (p.viz === "stat" || p.viz === "gauge") && !p.grid?.auto_height && (!p.grid || p.grid.h === defaultRows(p))).map(p => p.id)), [spec]);
+  const [measuredRows, setMeasuredRows] = useState(() => new Map<string, number>());
   const measure = useMemo(() => new Map(spec.panels.map(panel => [panel.id, (height: number) => {
-    if (height <= 0) return;
+    if (!Number.isFinite(height) || height <= 0) return;
     const rows = contentRows(height);
-    setMeasuredRows(previous => previous[panel.id] === rows ? previous : { ...previous, [panel.id]: rows });
+    setMeasuredRows(previous => previous.get(panel.id) === rows ? previous : new Map(previous).set(panel.id, rows));
   }])), [spec]);
+  const clearableVariables = useMemo(() => spec.variables?.filter(v => v.include_all).map(v => v.name), [spec.variables]);
   const windowHeight = useWindowHeight();
   const [copyFeedback, setCopyFeedback] = useState<string>();
   const container = useRef<HTMLDivElement>(null);
@@ -104,11 +110,24 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     return () => observer.disconnect();
   }, [spec, view, gridReady]);
 
-  const dirty = useMemo(() => spec.panels.some((p) => { const g = layout.find((l) => l.i === p.id); return g && (g.x !== p.grid?.x || g.y !== p.grid?.y || g.w !== p.grid?.w || g.h !== p.grid?.h); }), [layout, spec]);
+  const measuredLayout = useMemo(() => {
+    const items = baseline.map(item => ({
+      ...item, h: contentPanels.has(item.i) ? measuredRows.get(item.i) ?? item.h : item.h,
+    }));
+    if (breakpoint === "sm") return verticalCompactor.compact(items
+      .sort((a, b) => a.y - b.y || a.x - b.x).map(item => ({ ...item, x: 0, w: 12 })), 12);
+    const bands = new Map<number, number>();
+    for (const item of items) bands.set(item.y, Math.max(bands.get(item.y) ?? 0, item.h));
+    return verticalCompactor.compact(items.map(item => ({
+      ...item, h: contentPanels.has(item.i) ? bands.get(item.y)! : item.h,
+    })), 12);
+  }, [baseline, breakpoint, contentPanels, measuredRows]);
+  const layout = canEdit && draft ? draft : measuredLayout;
+  const dirty = Boolean(draft);
   const withLayout = (panels: Panel[]) => ({ ...spec, panels: panels.map((p) => {
     const g = layout.find(l => l.i === p.id);
     if (!g) return p;
-    const autoHeight = usesContentHeight(p) && (p.grid?.h ?? defaultRows(p)) === g.h;
+    const autoHeight = contentPanels.has(p.id) && !resized.has(p.id);
     return { ...p, grid: { x: g.x, y: g.y, w: g.w, h: g.h, auto_height: autoHeight || undefined } };
   }) });
   const saved = (record: DashboardRecord) => { client.setQueryData(dashboardKey(dashboardId), record); };
@@ -163,10 +182,10 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     spec: { ...panel, dashboard_time: time },
   });
   const card = (panel: Panel, height: number | undefined, fullscreen = false) => <PanelCard panel={panel} title={interpolate(panel.title, vars)} result={results.get(panel.id)} loading={fetching && fetchingIds.includes(panel.id)} height={height} group={group} editing={canEdit && !fullscreen} agentAvailable={agentAvailable}
-    onHeightChange={height === undefined ? measure.get(panel.id) : undefined} selectedForEdit={!fullscreen && panelEdit?.panel?.id === panel.id}
+    onHeightChange={!fullscreen && contentPanels.has(panel.id) && !resized.has(panel.id) && panel.id !== view ? measure.get(panel.id) : undefined} selectedForEdit={!fullscreen && panelEdit?.panel?.id === panel.id}
     suspended={!fullscreen && panel.id === view}
     menuRef={!fullscreen ? node => { if (node) menus.current.set(panel.id, node); else menus.current.delete(panel.id); } : fullscreenMenu}
-    compare={time.compare === "previous_period"} range={panel.time?.range ?? time.range} annotations={annotations} vars={vars} onVariable={onVariable}
+    compare={time.compare === "previous_period"} range={panel.time?.range ?? time.range} annotations={annotations} vars={vars} onVariable={onVariable} clearableVariables={clearableVariables}
     {...panelHandlers(panel, results.get(panel.id), onVariable, onPoint ? selection => onPoint(panel, selection) : undefined)}
     onRangePending={pending => onRangePending?.(panel.id, pending)} onZoom={onZoom} zoomed={zoomed} onZoomReset={onZoomReset} onWiden={onWiden}
     onRetry={onRetry ? () => onRetry(panel.id) : undefined}
@@ -184,35 +203,35 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
   // Responsive compaction can emit a layout on mount or viewport changes.
   // Only user drag/resize completions should become edits to persist.
   const changeLayout = (next: Layout) => {
-    if (canEdit) setLayout(next.map(({ i, x, y, w, h }) => ({ i, x, y, w, h })));
+    if (!canEdit) return;
+    if (next.some(item => {
+      const current = layout.find(entry => entry.i === item.i);
+      return !current || item.x !== current.x || item.y !== current.y || item.w !== current.w || item.h !== current.h;
+    })) setDraft(next.map(({ i, x, y, w, h }) => ({ i, x, y, w, h })));
   };
-  const displayLayout = useMemo(() => {
-    if (canEdit) return layout;
-    return layout.map(g => {
-      const panel = spec.panels.find(p => p.id === g.i);
-      return panel && usesContentHeight(panel) ? { ...g, h: measuredRows[g.i] ?? g.h } : g;
-    });
-  }, [canEdit, layout, spec.panels, measuredRows]);
+  const editActions = editing && spec.panels.length > 0 ? <>
+    {canManage && dashboardId && <Button size="sm" variant="default" onClick={event => { editReturnFocus.current = event.currentTarget; setPanelEdit({ spec, version }); }}>Add panel</Button>}
+    <Button size="sm" variant="subtle" onClick={onEditExit}>Cancel</Button>
+    <Button size="sm" disabled={!dirty || !canEdit} loading={save.isPending} onClick={() => save.mutate()}>Save layout</Button>
+  </> : null;
   return <div ref={container} style={{ minWidth: 0 }}>
-    {spec.panels.length === 0 && <DataState state="empty" empty={{
+    {toolbar ? toolbar(editActions) : editActions && <Group mb="sm">{editActions}</Group>}
+    {spec.panels.length === 0 && <DataState bare variant="page" state="empty" empty={{
       title: "No panels yet", description: "Add a panel to see telemetry on this dashboard.",
       action: canManage && <Button onClick={event => { editReturnFocus.current = event.currentTarget; setPanelEdit({ spec, version }); }}>Add panel</Button>,
     }} />}
-    {editing && spec.panels.length > 0 && <Group justify="space-between" mb="sm" p="xs" style={{ border: "1px dashed var(--labstack-border)", borderRadius: 8 }}>
-      <Text size="sm" c="dimmed">{canEdit ? "Drag handles to move panels. Drag corners to resize." : "The layout can be edited only on a wider screen."}</Text>
-      <Group gap="xs">
-        {canManage && dashboardId && <Button size="sm" variant="default" onClick={event => { editReturnFocus.current = event.currentTarget; setPanelEdit({ spec, version }); }}>Add panel</Button>}
-        <Button size="sm" disabled={!dirty || !canEdit} loading={save.isPending} onClick={() => save.mutate()}>Save layout</Button>
-      </Group>
-    </Group>}
+    {editing && spec.panels.length > 0 && <Text mb="sm" size="sm" c="dimmed">{canEdit ? "Drag panel headers to move them. Drag the corners to resize." : "Layout editing is available only on a wider screen."}</Text>}
     {conflict && <Box mb="sm"><Notice tone="warning">Someone saved this dashboard since you opened it. Load the latest version, then redo your change. <Button size="compact-sm" onClick={loadLatest}>Load latest</Button></Notice></Box>}
     {mutationError && !conflict && <Box mb="sm"><Notice tone="danger">{mutationError.message}</Notice></Box>}
     {copyFeedback && <Box mb="sm"><Notice tone="info">{copyFeedback}</Notice></Box>}
-    {spec.panels.length > 0 && !gridReady && <div data-grid-placeholder style={{ height: pixels(Math.max(1, ...layout.map(l => l.y + l.h))) }} />}
-    {spec.panels.length > 0 && gridReady && <Responsive width={width} className={`dashboard-grid${canEdit ? " dashboard-grid-editing" : ""}`} layouts={{ lg: displayLayout, md: displayLayout, sm: displayLayout.map((l) => ({ ...l, x: 0, w: 12 })) }} breakpoints={{ lg: 1100, md: 800, sm: 0 }} cols={{ lg: 12, md: 12, sm: 12 }}
+    {spec.panels.length > 0 && !gridReady && <div data-grid-placeholder style={{ height: pixels(Math.max(1, ...baseline.map(l => l.y + l.h))) }} />}
+    {spec.panels.length > 0 && gridReady && <Responsive width={width} className={`dashboard-grid${canEdit ? " dashboard-grid-editing" : ""}`} layouts={{ lg: breakpoint === "lg" ? layout : baseline, md: breakpoint === "md" ? layout : baseline, sm: breakpoint === "sm" ? layout : baseline.map(item => ({ ...item, x: 0, w: 12 })) }} breakpoints={{ lg: 1100, md: 800, sm: 0 }} cols={{ lg: 12, md: 12, sm: 12 }}
       rowHeight={rowHeight} margin={[margin, margin]} containerPadding={[0, 0]} compactor={verticalCompactor} dragConfig={{enabled:canEdit,handle:".panel-drag",cancel:"button"}} resizeConfig={{enabled:canEdit}}
-      onDragStop={changeLayout} onResizeStop={changeLayout}>
-      {spec.panels.map((panel) => { const g = layout.find((l) => l.i === panel.id); return <div key={panel.id} data-panel={panel.id}>{card(panel, !canEdit && usesContentHeight(panel) ? undefined : pixels(g?.h ?? 6))}</div>; })}
+      onDragStop={changeLayout} onResizeStop={(next, oldItem, newItem) => {
+        if (oldItem && newItem && oldItem.h !== newItem.h) setResized(previous => new Set(previous).add(newItem.i));
+        changeLayout(next);
+      }}>
+      {spec.panels.map((panel) => { const g = layout.find((l) => l.i === panel.id); return <div key={panel.id} data-panel={panel.id}>{card(panel, pixels(g?.h ?? 6))}</div>; })}
     </Responsive>}
     <PanelFullscreen shortcutScope={shortcutScope} onShortcuts={onShortcuts} escapeEnabled={!overlayOpen && !panelEdit} opened={Boolean(view)} onClose={() => onView(undefined)} title={viewed ? interpolate(viewed.title, vars) : "Missing panel"} returnFocusTo={() => returnViewFocus?.(focusedPanel.current) ?? menus.current.get(focusedPanel.current ?? "") ?? menus.current.values().next().value}>
       {viewed ? <div style={{ height: "calc(100vh - 120px)" }}>{card(viewed, fullscreenPanelHeight(viewed, windowHeight - 140), true)}</div> : <Box><Notice tone="warning">This panel is missing from the dashboard. The shared link may be out of date.</Notice></Box>}

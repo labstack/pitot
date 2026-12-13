@@ -120,12 +120,12 @@ it.each(["FATAL", "CRITICAL"])("uses the bad colour for %s and retains its full 
   expect(badge?.hidden).toBe(false);
 });
 
-it("highlights log pattern body templates while preserving monospace text", async () => {
+it("highlights log pattern body templates at the inherited cell size", async () => {
   await render({ ...panel, viz: "log_patterns", options: { highlight: "failed" } }, resultFor("body_template", "FAILED <*> café"));
   expect(marks()).toEqual(["FAILED"]);
   expect(container.querySelector("tbody td")?.textContent).toBe("FAILED <*> café");
-  expect(container.querySelector<HTMLElement>("[data-row-text] span")?.style.fontFamily).toContain("monospace");
-  expect(container.querySelector<HTMLElement>("[data-row-text] span")?.style.fontSize).toBe("var(--mantine-font-size-xs)");
+  expect(container.querySelector<HTMLElement>("[data-row-text] span")?.style.fontFamily).toBe("");
+  expect(container.querySelector<HTMLElement>("[data-row-text] span")?.style.fontSize).toBe("");
   await render({ ...panel, viz: "log_patterns", options: { highlight: "cafe" } }, resultFor("body_template", "FAILED <*> café"));
   expect(marks()).toEqual([]);
 });

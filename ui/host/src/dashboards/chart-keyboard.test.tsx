@@ -257,7 +257,7 @@ it('cancels a chat host full-screen range before Escape exits and restores its m
     await act(async()=>root.render(<MantineProvider><QueryClientProvider client={client}><FragmentView fragment={f} dark={false} hostDisplayMode="fullscreen" onDisplayMode={display} onQuery={query} drillClient={{exemplars:vi.fn(),trace:vi.fn()}}/></QueryClientProvider></MantineProvider>));
     const menu=el.querySelector<HTMLButtonElement>('[aria-label="Latency menu"]')!;
     await act(async()=>{menu.focus();menu.click();});
-    await act(async()=>[...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button=>button.textContent==='View')!.click());
+    await act(async()=>[...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button=>button.textContent==='View full screen')!.click());
     expect(display).toHaveBeenCalledExactlyOnceWith('fullscreen');
     const plot=el.querySelector<HTMLElement>('[data-fragment-fullscreen] [data-chart-plot]')!;
     await press(plot,'ArrowRight',{shiftKey:true});await press(plot,'Escape');

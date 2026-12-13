@@ -1,0 +1,1 @@
+import{M as e}from"./index-CeWt8_U-.js";var t=e;export{t as component};

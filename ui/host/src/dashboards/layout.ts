@@ -27,5 +27,5 @@ export const fragmentPanelHeight = (panel: Panel) => usesContentHeight(panel) ? 
   : Math.max(panel.viz === "service_map" ? 460 : 0, pixels(panel.grid?.h ?? defaultRows(panel)));
 
 export function fullscreenPanelHeight(panel: Panel, height: number) {
-  return panel.viz === "stat" || panel.viz === "gauge" || panel.viz === "text" ? undefined : Math.max(40, height);
+  return panel.viz === "stat" || panel.viz === "gauge" || panel.viz === "text" || panel.viz === "health" ? undefined : Math.max(40, height);
 }

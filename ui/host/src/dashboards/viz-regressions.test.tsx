@@ -109,9 +109,9 @@ describe("visualization regressions", () => {
   });
   it("uses threshold-derived gauge bands and result direction", async () => {
     const p: Panel = { ...panel, viz: "gauge", min: 0, max: 200, thresholds: [{ value: 50, status: "warn" }, { value: 100, status: "bad" }] };
-    const { rerender } = await render(<GaugeViz panel={p} result={result} dark={false} height={200} />);
+    const { rerender } = await render(<GaugeViz panel={p} result={result} dark={false} />);
     expect(instance.setOption.mock.lastCall?.[0].graphic.filter((g: any) => g.type === "rect" && !g.id)).toHaveLength(3);
-    await rerender(<GaugeViz panel={p} result={{ ...result, better: "higher" }} dark={false} height={200} />);
+    await rerender(<GaugeViz panel={p} result={{ ...result, better: "higher" }} dark={false} />);
     expect(instance.setOption.mock.lastCall?.[0].graphic.filter((g: any) => g.type === "rect" && !g.id)).toHaveLength(2);
   });
   it("keeps dimension cells nowrap with full titles and only the panel scrollbar", async () => {
@@ -133,10 +133,10 @@ describe("visualization regressions", () => {
     const countFrame: Frame = { columns: [{ name: "count_distinct", type: "number", role: "measure", unit: "count" }], values: [[1]], rows: 1, totals: [1] };
     const r = { ...result, frame: countFrame };
     const p = { ...panel, unit: "ms" as const };
-    const { host } = await render(<><StatViz panel={p} result={r} /><TableViz panel={{ ...p, viz: "table" }} result={r} height={200} /><GaugeViz panel={{ ...p, viz: "gauge" }} result={r} dark={false} height={200} /><PanelData panel={p} result={r} /></>);
+    const { host } = await render(<><StatViz panel={p} result={r} /><TableViz panel={{ ...p, viz: "table" }} result={r} height={200} /><GaugeViz panel={{ ...p, viz: "gauge" }} result={r} dark={false} /><PanelData panel={p} result={r} /></>);
     expect(host.querySelector("tbody td p")!.textContent).toBe("1");
     expect(host.querySelector("[data-stat-value]")!.textContent).toBe("1");
-    expect(instance.setOption.mock.lastCall?.[0].graphic.find((g: any) => g.id === "gauge-value").style.text).toBe("1");
+    expect(host.querySelector("[data-gauge-value]")!.textContent).toBe("1");
     expect(document.querySelector('[data-panel-data] tbody td')!.textContent).toBe("1");
   });
   it.each([undefined, { ...frame, totals: undefined }])("hides window delta without previous totals (%s)", async (previous) => {
@@ -151,7 +151,7 @@ describe("visualization regressions", () => {
   });
   it.each(["bar", "timeseries", "gauge", "heatmap", "histogram", "scatter", "state_timeline", "service_map"] as const)("does not setOption again for an equal frame and new elapsed_ms (%s)", async (viz) => {
     const p = { ...panel, viz };
-    const node = (r: PanelResult) => viz === "bar" ? <BarViz panel={p} result={r} dark={false} height={200} /> : viz === "gauge" ? <GaugeViz panel={p} result={r} dark={false} height={200} /> : <Viz panel={p} result={r} dark={false} height={200} group="d" />;
+    const node = (r: PanelResult) => viz === "bar" ? <BarViz panel={p} result={r} dark={false} height={200} /> : viz === "gauge" ? <GaugeViz panel={p} result={r} dark={false} /> : <Viz panel={p} result={r} dark={false} height={200} group="d" />;
     const { rerender } = await render(node(result));
     expect(instance.setOption).toHaveBeenCalledTimes(viz === "service_map" ? 0 : 1);
     await rerender(node({ ...result, elapsed_ms: 99 }));
@@ -255,7 +255,7 @@ describe("visualization regressions", () => {
     expect(select.mock.calls).toEqual([["cart"], ["cart"]]);
   });
   it("uses interpolated chart labels, focusable descriptions, named loaders and non-scrolling chart bodies", async () => {
-    const { host } = await render(<PanelCard panel={{ ...panel, viz: "gauge", description: "Details" }} title="For cart" result={result} loading height={200} group="d" editing={false} agentAvailable={false} onView={vi.fn()} onCopyLink={vi.fn()} onExplain={vi.fn()} />);
+    const { host } = await render(<PanelCard panel={{ ...panel, viz: "gauge", description: "Summary. Extra details." }} title="For cart" result={result} loading height={200} group="d" editing={false} agentAvailable={false} onView={vi.fn()} onCopyLink={vi.fn()} onExplain={vi.fn()} />);
     expect(host.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("For cart: gauge");
     expect(host.querySelector('[aria-label="For cart description"]')!.tagName).toBe("BUTTON");
     expect(host.querySelector('[aria-label="Refreshing"]')).not.toBeNull();

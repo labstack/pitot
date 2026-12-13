@@ -1,10 +1,9 @@
 import { DashboardSkeleton } from "./dashboard-skeleton";
 import { LiveDataMeta } from "../live-data-meta";
 import { DataState, Notice, PageHeader } from "@labstack/ui";
-import { ActionIcon, Anchor, Box, Button, Center, Group, Stack, Title, Tooltip } from "@mantine/core";
+import { Anchor, Box, Button, Center, Group, Stack, Title } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import { Copy } from "@phosphor-icons/react";
-import { iconSize } from "../icons";
 import { Timestamp } from "../timestamp";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { followLink } from "../navigation";
@@ -145,16 +144,7 @@ function Loaded({ id, version, spec, sourceChat, search, onSearch, onOpen, agent
         <PageHeader title={spec.name} description={spec.description || "Monitor your services and investigate changes."} meta={<Group gap="xs">
           {spec.panels.length > 0 && <LiveDataMeta freshnessOnly updatedAt={data.updatedAt} />}
           {sourceChat}
-        </Group>} actions={canManage && !phone ? <Tooltip label="Duplicate dashboard"><ActionIcon variant="subtle" color="gray" aria-label="Duplicate dashboard" onClick={() => setDuplicating(true)}><Copy size={iconSize.action} /></ActionIcon></Tooltip> : undefined} />
-      <Toolbar hasPanels={spec.panels.length > 0} selecting={ranges.size > 0} time={time} refresh={refresh} compare={compare} editing={search.edit === "1"} fetching={data.fetching} updatedAt={data.updatedAt}
-          onRange={(range) => { resetBrush(); onSearch({ ...search, range, from: undefined, to: undefined }); }}
-          onAbsolute={(from, to) => { resetBrush(); onSearch({ ...search, range: undefined, from, to }); }}
-          onZoomOut={widen}
-          onRefresh={setRefresh} onRefreshNow={data.refetch}
-          onCompare={(on) => onSearch({ ...search, compare: on ? "1" : "0" }, true)}
-          onEdit={edit} onHistory={() => setHistoryOpen(true)}
-          onDuplicate={canManage ? () => setDuplicating(true) : undefined}
-          variables={<VariableBar inline variables={spec.variables ?? []} vars={vars} options={options.data ?? {}} onChange={setVar} />} />
+        </Group>} actions={canManage && !phone ? <Button variant="default" size="sm" leftSection={<Copy />} onClick={() => setDuplicating(true)}>Duplicate dashboard</Button> : undefined} />
       {Object.entries(vars).filter(([, v]) => v !== ALL).length > 0 && <Group gap={6}>
         {Object.entries(vars).filter(([, v]) => v !== ALL).map(([name, value]) => <Button key={name} color="accent" size="compact-xs" variant="light" aria-label={`$${name} = ${Array.isArray(value) ? value.join(", ") : value} ×: remove filter`} onClick={() => setVar(name, undefined)}>${name} = {Array.isArray(value) ? value.join(", ") : value} ×</Button>)}
       </Group>}
@@ -169,7 +159,15 @@ function Loaded({ id, version, spec, sourceChat, search, onSearch, onOpen, agent
       {loadError instanceof ApiError && <ul>{loadError.problems.map((problem, index) =>
         <li key={index}>{problem.path}: {problem.message}{problem.hint ? ` (${problem.hint})` : ""}</li>)}</ul>}
     </Notice>}
-    <PanelGrid dashboardId={id} version={version} spec={spec} vars={resolvedVars} results={data.results} annotations={annotations} fetching={data.fetching} fetchingIds={data.fetchingIds} staleAt={data.staleAt} time={{ ...time, compare: compare ? "previous_period" : undefined }} onEditExit={() => onSearch({ ...search, edit: undefined })} editing={search.edit === "1"} view={search.view}
+    <PanelGrid toolbar={actions => <Box mb="md"><Toolbar editActions={actions} hasPanels={spec.panels.length > 0} selecting={ranges.size > 0} time={time} refresh={refresh} compare={compare} editing={search.edit === "1"} fetching={data.fetching} updatedAt={data.updatedAt}
+          onRange={(range) => { resetBrush(); onSearch({ ...search, range, from: undefined, to: undefined }); }}
+          onAbsolute={(from, to) => { resetBrush(); onSearch({ ...search, range: undefined, from, to }); }}
+          onZoomOut={widen}
+          onRefresh={setRefresh} onRefreshNow={data.refetch}
+          onCompare={(on) => onSearch({ ...search, compare: on ? "1" : "0" }, true)}
+          onEdit={edit} onHistory={() => setHistoryOpen(true)}
+          onDuplicate={canManage ? () => setDuplicating(true) : undefined}
+          variables={<VariableBar inline variables={spec.variables ?? []} vars={vars} options={options.data ?? {}} onChange={setVar} />} /></Box>} dashboardId={id} version={version} spec={spec} vars={resolvedVars} results={data.results} annotations={annotations} fetching={data.fetching} fetchingIds={data.fetchingIds} staleAt={data.staleAt} time={{ ...time, compare: compare ? "previous_period" : undefined }} onEditExit={() => onSearch({ ...search, edit: undefined })} editing={search.edit === "1"} view={search.view}
       canManage={canManage} agentAvailable={agentAvailable} onOpenChat={openChat} onRetry={data.retry} onVariable={setVar} onZoom={zoom} zoomed={zoomed} onZoomReset={resetZoom} onWiden={widen} onView={onView} onRangePending={rangePending} shortcutScope={scope} onShortcuts={() => setHelpOpen(true)} overlayOpen={historyOpen || helpOpen || Boolean(search.drill)} returnViewFocus={viewFocus.restore} onVisible={setVisible}
       onPoint={(panel, selection) => {
         const selected = drillSelection(panel, data.results.get(panel.id), selection, vars);

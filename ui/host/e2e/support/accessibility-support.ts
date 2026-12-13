@@ -105,6 +105,7 @@ export async function openSurface(page: Page, request: APIRequestContext, info: 
 }
 
 export async function chooseView(surface: Page | Frame, card: Locator, mode: "Data" | "Spec" | "Chart") {
+  if (await card.getAttribute("data-panel-mode") === mode) return;
   await card.getByRole("button", { name: / menu/ }).click();
   await surface.locator(`[role="menuitem"][data-panel-view="${mode}"]`).click();
   await settle(surface);

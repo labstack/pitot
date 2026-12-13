@@ -23,7 +23,7 @@ async function render(p = panel, dark = false) {
 it.each([false, true])("uses the same menu to open data, copy the spec and return to the chart (%s)", async dark => {
   const authored = { ...panel, grid: { x: 0, y: 0, w: 6, h: 4 } };
   const host = await render(authored, dark);
-  expect((host.querySelector('[data-panel-title]') as HTMLElement).style.fontSize).toBe("var(--mantine-font-size-md)");
+  expect((host.querySelector('[data-panel-title]') as HTMLElement).style.fontSize).toBe("var(--mantine-font-size-lg)");
   await choosePanelView(host, "Data");
   expect(host.querySelector("table")?.textContent).toContain("500 ms");
   expect(host.textContent).toContain("SELECT 1");

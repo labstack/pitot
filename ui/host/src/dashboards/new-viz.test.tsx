@@ -76,7 +76,7 @@ describe("visualizations",()=>{
       await act(async()=>root.render(<MantineProvider><PanelCard {...props} loading={false} result={{...result,status:"empty",diagnosis:"No matching events"}}/></MantineProvider>));
       expect(container.textContent).toContain("No matching events");
       await act(async()=>root.render(<MantineProvider><PanelCard {...props} loading={false} result={{...result,status:"error",error:"Query failed"}}/></MantineProvider>));
-      expect(container.textContent).toContain("Query failed");
+      expect(container.textContent).toContain("This query could not run.");
       await act(async()=>root.render(<MantineProvider><PanelCard {...props} loading={false} result={{...result,frame:{...result.frame!,truncated:true}}}/></MantineProvider>));
       expect(container.textContent).toContain("Truncated");
       const zero={...result,frame:{...result.frame!,values:result.frame!.columns.map(()=>[]),rows:0,health:undefined}} as PanelResult;
@@ -186,7 +186,7 @@ it("keeps an aria summary and Data table reachable for every chart", async () =>
       expect(summary?.getAttribute("aria-label")).toContain(viz === "health" ? "1 service" : `${result.frame!.rows} rows`);
       await choosePanelView(container, "Data");
       const table = container.querySelector('table')!; expect(table).not.toBeNull();
-      expect([...table.querySelectorAll("th")].map(header => header.textContent)).toEqual(result.frame!.columns.filter((_, index) => result.frame!.values[index].some(value => value !== null)).map(column => displayLabel(column, panel, { withUnit: false })));
+      expect([...table.querySelectorAll("th")].map(header => header.textContent)).toEqual(result.frame!.columns.map(column => displayLabel(column, panel, { withUnit: false })));
       expect(table.querySelectorAll("tbody tr")).toHaveLength(result.frame!.rows);
     }
   } finally { await act(async () => root.unmount()); container.remove(); }

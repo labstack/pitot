@@ -10,6 +10,7 @@ export async function mountApp(page: Page, html: string, fragment: unknown, them
   await page.goto("http://pitot-harness.test/");
   await page.evaluate(({ html, fragment, theme }) => {
     const iframe = document.querySelector("iframe")!;
+    iframe.style.colorScheme = theme;
     const host = window as typeof window & { smokeSizes: number[]; smokeDelivered: boolean };
     host.smokeSizes = []; host.smokeDelivered = false;
     const send = (message: unknown) => iframe.contentWindow!.postMessage(message, "*");

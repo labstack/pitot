@@ -38,8 +38,8 @@ function cellUnit(column: Column, panel: Panel, format?: ColumnFormat) {
 /** Cells print each duration in its own unit (10m, 29.5s), so a duration
  *  column's header names none: "Max (ms)" above "10m" contradicts itself.
  *  A format that prints the raw value keeps the unit in the header. */
-function columnHeader(column: Column, panel: Panel, inspect: boolean): string {
-  const label = displayLabel(column, panel);
+function columnHeader(column: Column, panel: Panel, inspect: boolean, peers: readonly Column[]): string {
+  const label = displayLabel(column, panel, { peers });
   const format = inspect ? undefined : panel.options?.columns?.find(c => c.field === column.name);
   const unit = cellUnit(column, panel, format);
   const printed = !format || unitFormats.has(format.format);
@@ -56,7 +56,7 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
   const frame = result.frame!;
   const hidden = useMemo(() => {
     const names = new Set((foldConstants && !inspect ? logConstants(panel, frame) : []).map(c => c.name));
-    if (frame.rows > 0) {
+    if (!inspect && frame.rows > 0) {
       frame.columns.forEach((column, index) => {
         if (frame.values[index]?.every(value => value == null)) names.add(column.name);
       });
@@ -76,7 +76,7 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
   const maxima = useMemo(() => frame.columns.map((c, i) => (c.role === "measure" ? Math.max(0, ...frame.values[i].filter((v): v is number => typeof v === "number" && Number.isFinite(v))) : 0)), [frame]);
   const columns = useMemo<ColumnDef<typeof features, Row>[]>(() => frame.columns.map<ColumnDef<typeof features, Row>>((column, index) => ({
     id: column.name,
-    header: columnHeader(column, panel, inspect),
+    header: columnHeader(column, panel, inspect, frame.columns),
     accessorFn: (row) => row[index],
     cell: (info) => {
       const value = info.getValue() as Cell;
@@ -84,7 +84,7 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
       if (custom !== undefined) return custom;
       const format = inspect ? undefined : panel.options?.columns?.find(c => c.field === column.name);
       if (format) {
-        if (format.format === "sparkline" && !panel.query && column.type !== "json") return <Text fz="xs" c="dimmed" role="status">Sparkline requires an array column</Text>;
+        if (format.format === "sparkline" && !panel.query && column.type !== "json") return <Text inherit c="dimmed" role="status">Sparkline requires an array column</Text>;
         const selection = { ...model.selection(model.rows[info.row.index]), trace_id: value === null ? undefined : String(value) };
         const target = format.format === "trace_link" ? makeDrill(panel, result, selection) : undefined;
         const traceHref = target && !traceLinks ? drillHref(window.location.href, target) : undefined;
@@ -145,6 +145,9 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
         {table.getHeaderGroups().map((group) => <Table.Tr key={group.id}>
           {group.headers.map((header) => {
             const measure = frame.columns.find(c=>c.name===header.column.id)?.type === "number";
+            if (!inspect && panel.viz === "log_patterns" && header.column.id === "trend") {
+              return <Table.Th key={header.id}><table.FlexRender header={header} /></Table.Th>;
+            }
             const sorted = header.column.getIsSorted();
             return <SortHeader key={header.id} sorted={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : false} onSort={() => header.column.toggleSorting()} align={measure ? "end" : "start"} title={String(header.column.columnDef.header)}>
               <table.FlexRender header={header} />
@@ -158,8 +161,8 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
           onKeyDown={event => { if ((!rowInteractive(row.index)&&!canExpand) || (event.target as Element).closest("a,button,time")) return; if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if(canExpand && (panel.viz === "logs" || !rowInteractive(row.index))) toggle(row.index); else activate(row.index, row.original); } }}>
           {row.getAllCells().map(cell => {
             const column=frame.columns.find(c=>c.name===cell.column.id)!;
-            const content = expandable(column) ? <div data-row-text style={{display:expanded.has(row.index)?"block":"-webkit-box",WebkitLineClamp:expanded.has(row.index)?undefined:2,WebkitBoxOrient:"vertical",maxHeight:expanded.has(row.index)?undefined:36,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"normal",overflowWrap:"anywhere",lineHeight:"18px"}}><table.FlexRender cell={cell}/></div> : <table.FlexRender cell={cell}/>;
-            return <Table.Td key={cell.id} data-field={column.name} ta={column.type === "number" ? "right" : undefined} style={{ minWidth: columnWidth(column.name), ...(panel.viz === "log_patterns" ? { overflow: "hidden", ...(column.name === "count" ? { paddingLeft: 12, paddingRight: 12 } : {}) } : panel.viz === "traces" && column.type !== "time" ? { overflow: "hidden" } : {}) }}>
+            const content = expandable(column) ? <div data-row-text style={{display:expanded.has(row.index)?"block":"-webkit-box",WebkitLineClamp:expanded.has(row.index)?undefined:1,WebkitBoxOrient:"vertical",maxHeight:expanded.has(row.index)?undefined:"1.5em",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"normal",overflowWrap:"anywhere"}}><table.FlexRender cell={cell}/></div> : <table.FlexRender cell={cell}/>;
+            return <Table.Td key={cell.id} data-field={column.name} ta={column.type === "number" ? "right" : undefined} style={{ minWidth: columnWidth(column.name), ...(panel.viz === "traces" && column.type !== "time" ? { overflow: "hidden" } : {}) }}>
               {controls?.details && expandable(column) ? <UnstyledButton style={{width:"100%", textAlign:"left"}} aria-expanded={expanded.has(row.index)} onClick={event => {event.stopPropagation(); toggle(row.index);}}>{content}</UnstyledButton> : content}
             </Table.Td>;
           })}
@@ -196,12 +199,12 @@ function FormattedCell({ format, value, max, panel, better, trend, traceHref, tr
       return <StatusBadge tone={bad ? "danger" : warn ? "warning" : display.status === "ok" ? "success" : "neutral"}>{statusLabel(display.text)}</StatusBadge>;
     }
     case "sparkline": return display.unsupported
-      ? <Text fz="xs" c="dimmed" role="status">{display.unsupported}</Text>
+      ? <Text inherit c="dimmed" role="status">{display.unsupported}</Text>
       : <Box style={{ display: "flex", alignItems: "center", gap: 8 }}>
         {(typeof value === "number" || value === null) && <Text inherit ff="monospace" style={{ flex: "none" }}>{display.text}</Text>}
-        {display.points && display.points.filter(p => p !== null).length >= 2 ? <Sparkline points={display.points} /> : <Text c="dimmed">No trend</Text>}
+        {display.points && display.points.filter(p => p !== null).length >= 2 ? <Sparkline points={display.points} height={21} /> : <Text c="dimmed">No trend</Text>}
       </Box>;
-    case "trace_link": return <TraceIdCopy value={display.text}>{traceButton ? <Anchor component="button" type="button" ff="monospace" fz="xs" title={display.text} onClick={event => { event.stopPropagation(); onTrace(); }}>{(display.text.length > 16 ? `${display.text.slice(0,16)}…` : display.text)}</Anchor> : traceHref ? <Anchor ff="monospace" fz="xs" title={display.text} href={traceHref} onClick={event => {
+    case "trace_link": return <TraceIdCopy value={display.text}>{traceButton ? <Anchor component="button" type="button" ff="monospace" fz="inherit" title={display.text} onClick={event => { event.stopPropagation(); onTrace(); }}>{(display.text.length > 16 ? `${display.text.slice(0,16)}…` : display.text)}</Anchor> : traceHref ? <Anchor ff="monospace" fz="inherit" title={display.text} href={traceHref} onClick={event => {
       if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
         event.preventDefault(); event.stopPropagation(); onTrace();
       }

@@ -68,7 +68,7 @@ it.each([false,true])("log body owns remaining width, clamps then expands; trace
  await mount(<RowPanel panel={panel} result={result} height={350} dark={dark}/>,dark);
  const row=host.querySelector<HTMLTableRowElement>("tbody tr")!;
  const text=row.querySelector<HTMLElement>("[data-row-text]")!;
- expect(text.style.maxHeight).toBe("36px"); expect(text.style.whiteSpace).toBe("normal");
+ expect(text.style.maxHeight).toBe("1.5em"); expect(text.style.whiteSpace).toBe("normal");
  expect(host.querySelector<HTMLTableColElement>('col[data-field="body"]')?.style.width).toBe("");
  expect(host.querySelector<HTMLTableColElement>('col[data-field="time"]')?.style.width).toBe("146px");
  expect(host.querySelector<HTMLTableColElement>('col[data-field="severity"]')?.style.width).toBe("90px");
@@ -164,7 +164,7 @@ it.each([false,true])("short OTLP labels, full titles and isolated service/count
  const value=service.querySelector<HTMLElement>("[title]")!;
  expect(value.title).toBe(services[0]);expect(value.style.textOverflow).toBe("ellipsis");expect(value.style.overflow).toBe("hidden");expect(value.style.whiteSpace).toBe("nowrap");
  const count=host.querySelector<HTMLElement>('tbody td[data-field="count"]')!;
- expect(count.style.textAlign).toBe("right");expect(parseFloat(count.style.paddingLeft)).toBeGreaterThanOrEqual(12);expect(count.style.overflow).toBe("hidden");
+ expect(count.style.textAlign).toBe("right");expect(count.style.paddingLeft).toBe("");
  expect(host.querySelector<HTMLTableColElement>('col[data-field="count"]')?.style.width).toBe("140px");
 });
 

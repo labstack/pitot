@@ -52,7 +52,7 @@ export function RowPanel(props: AnalysisProps) {
       const text = String(value);
       return <Group gap={2} wrap="nowrap" className="dashboard-dimension-nowrap">
         <Text inherit style={{ ...serviceStyle, minWidth: 0 }} title={text}>{text}</Text>
-        <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Exclude ${name} ${text}`} title={`Exclude ${name} ${text}`} style={{ flex: "none" }} onClick={event => { event.stopPropagation(); exclude(name, text); }}><MinusCircle size={iconSize.inline} /></ActionIcon>
+        <ActionIcon className="dashboard-table-row-action" size="sm" variant="subtle" color="gray" aria-label={`Exclude ${name} ${text}`} title={`Exclude ${name} ${text}`} style={{ flex: "none" }} onClick={event => { event.stopPropagation(); exclude(name, text); }}><MinusCircle size={iconSize.inline} /></ActionIcon>
       </Group>;
     }
     if (name === "service" && value) return props.onSelect
@@ -63,7 +63,7 @@ export function RowPanel(props: AnalysisProps) {
       const bad = severity ? severity === "ERROR" || severity === "FATAL" : String(value).includes("ERROR") || value === "FATAL" || value === "CRITICAL" || value === "unhealthy";
       const warn = severity ? severity === "WARN" : value === "degraded" || String(value).startsWith("WARN");
       const label = severity ?? (name === "status" ? traceStatuses[String(value)] ?? String(value ?? "Unknown") : String(value ?? "Unknown"));
-      return <span title={String(value ?? "UNSPECIFIED")}><StatusBadge tone={bad ? "danger" : warn ? "warning" : "neutral"}>{statusLabel(label)}</StatusBadge></span>;
+      return <span title={String(value ?? "UNSPECIFIED")} style={{ display: "flex", alignItems: "center", minHeight: "1lh" }}><StatusBadge tone={bad ? "danger" : warn ? "warning" : "neutral"}>{statusLabel(label)}</StatusBadge></span>;
     }
     if (name === "body" || name === "body_template") return <RowText text={String(value ?? "")} template={name === "body_template"} highlight={props.panel.options?.highlight} />;
     if (name === "trend") {
@@ -80,7 +80,7 @@ export function RowPanel(props: AnalysisProps) {
         const date = new Date(time);
         return [{ x: index * 100 / Math.max(counts.length - 1, 1), y: 23 - n / max * 22, label: Number.isFinite(date.getTime()) ? `${formatTimestamp(date)}: ${n}` : String(n) }];
       });
-      return <svg role="img" aria-label="Pattern count trend" width={100} height={24} viewBox="0 0 100 24">
+      return <svg role="img" aria-label="Pattern count trend" width={100} height={21} viewBox="0 0 100 24" style={{ display: "block" }}>
         {points.length>1 && <path data-pattern-area d={`M${points[0].x},24 ${points.map(({x,y})=>`L${x},${y}`).join(" ")} L${points.at(-1)!.x},24 Z`} fill={seriesSlot(0,props.dark)} opacity={.18}/>}
         <polyline fill="none" stroke={seriesSlot(0,props.dark)} strokeWidth={1.5} points={points.map(({ x, y }) => `${x},${y}`).join(" ")} />
         {points.map(({ x, y, label }, index) => <circle key={index} cx={x} cy={y} r={1.5} fill={seriesSlot(0,props.dark)}><title>{label}</title></circle>)}

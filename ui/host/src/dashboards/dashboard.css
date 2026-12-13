@@ -9,12 +9,16 @@
   outline-offset: -2px;
 }
 
-.panel-drag {
+.panel-drag { cursor: grab; }
+
+.panel-drag-icon {
   display: flex;
   cursor: grab;
   flex-shrink: 0;
-  color: var(--mantine-color-dimmed);
+  color: var(--mantine-color-text);
 }
+
+.dashboard-panel-intrinsic { display: flow-root; }
 
 .dashboard-chart-hint {
   position: absolute;
@@ -26,7 +30,7 @@
 
 .dashboard-table-scroll-fade {
   position: absolute;
-  inset-inline-end: 1px;
+  inset-inline-end: 16px;
   width: 20px;
   pointer-events: none;
   z-index: 1;
@@ -62,7 +66,7 @@
    past that the table scrolls. */
 .dashboard-table td:has(> .dashboard-dimension-nowrap) {
   max-width: 0;
-  min-width: 14ch;
+  min-width: 8ch;
 }
 
 .dashboard-table .mantine-Badge-root {
@@ -81,8 +85,9 @@
   opacity: 0.14;
 }
 
-.dashboard-grid-editing .react-grid-item > .react-resizable-handle {
-  opacity: 0.7;
+.dashboard-grid-editing .react-grid-item > .react-resizable-handle::after {
+  border-color: var(--mantine-color-text);
+  opacity: 0.65;
 }
 
 /* Remove when Canon ships the shared code font rule. */
@@ -192,4 +197,16 @@ code { font-family: var(--mantine-font-family-monospace); }
    scrolls inside its box. */
 .dashboard-table th [data-labstack-sort-header] > span:first-child {
   white-space: nowrap;
+}
+
+.dashboard-table svg { vertical-align: middle; }
+.dashboard-table th { white-space: nowrap; }
+
+@media (pointer: fine) {
+  .dashboard-table :is(.trace-id-copy button, .dashboard-table-row-action) {
+    width: 21px;
+    min-width: 21px;
+    height: 21px;
+    min-height: 21px;
+  }
 }

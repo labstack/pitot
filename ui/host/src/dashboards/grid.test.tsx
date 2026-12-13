@@ -77,6 +77,8 @@ describe("PanelGrid", () => {
     expect(host.textContent).not.toContain("+100%"); // Comparison is off.
     expect(host.textContent).toContain("/cart");
     expect(host.textContent).toContain("900 ms");
+    expect(host.textContent).not.toContain("Could not convert");
+    await act(async () => within(host).getByRole("button", { name: "View details" }).click());
     expect(host.textContent).toContain("Could not convert");
     expect(host.querySelector("strong")?.textContent).toBe("Checkout");
   });
@@ -155,7 +157,7 @@ describe("PanelGrid", () => {
   it("opens and closes the full-screen panel through URL view callbacks", async () => {
     const { host, props, rerender } = await render();
     await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Requests menu"]')!.click(); });
-    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((el) => el.textContent === "View")!.click(); });
+    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((el) => el.textContent === "View full screen")!.click(); });
     expect(props.onView).toHaveBeenCalledWith("requests");
     await rerender({ view: "requests" });
     const dialog = document.querySelector('[role="dialog"]')!;
@@ -172,6 +174,8 @@ describe("PanelGrid", () => {
     expect(host.textContent).toContain("No requests here.");
     expect(host.querySelector('[role="status"]')).not.toBeNull();
     expect(host.textContent).not.toContain("Ask Pitot to fix it");
+    expect(host.textContent).not.toContain("Could not convert");
+    await act(async () => within(host).getByRole("button", { name: "View details" }).click());
     expect(host.textContent).toContain("Could not convert");
     expect(host.querySelector("strong")!.textContent).toBe("Checkout");
   });

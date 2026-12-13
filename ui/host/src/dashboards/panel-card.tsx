@@ -4,9 +4,9 @@ import { LoadingSkeleton } from "../loading-skeleton";
 import { DataState, Notice } from "@labstack/ui";
 import { ALL, type Panel, type Selection, type VarValue } from "../../../panels/types";
 import { useMergedRef } from "@mantine/hooks";
-import { ActionIcon, Badge, Box, Button, Group, Loader, Menu, Paper, Text, Tooltip, useComputedColorScheme } from "@mantine/core";
+import { ActionIcon, Badge, Box, Button, Collapse, Group, Loader, Menu, Paper, Text, Tooltip, useComputedColorScheme } from "@mantine/core";
 import { Timestamp } from "../timestamp";
-import { ArrowsOut, ArrowCounterClockwise, ChartLine, ChatCircleText, Code, CopySimple, DotsSixVertical, DotsThree, Info, Link, PencilSimple, Table, Trash, WarningCircle } from "@phosphor-icons/react";
+import { ArrowsOut, ArrowCounterClockwise, CaretDown, ChartLine, ChatCircleText, Code, CopySimple, DotsSixVertical, DotsThree, Info, Link, PencilSimple, Table, Trash, WarningCircle } from "@phosphor-icons/react";
 import { iconSize } from "../icons";
 import type { PanelDisplayResult } from "./panel-result";
 import type { AnnotationsResponse } from "../../../panels/annotations";
@@ -20,7 +20,7 @@ import { Viz } from "./viz";
 import type { RowControls } from "./viz/table";
 import { PanelTooltipContext } from "./panel-fullscreen";
 
-export function PanelCard({ panel, title, result, loading, compare, range, height, group, editing, agentAvailable, annotations, vars, onSelect, onPoint, onVariable, onZoom, onRangePending, onZoomReset, onWiden, zoomed, onView, onCopyLink, onExplain, onFix, onRetry, onRemove, onDuplicate, onEdit, staleAt, traceLinks, controls, suspended = false, menuRef, onClearFilter, onHeightChange, selectedForEdit, initialView = "Chart" }: {
+export function PanelCard({ panel, title, result, loading, compare, range, height, group, editing, agentAvailable, annotations, vars, onSelect, onPoint, onVariable, onZoom, onRangePending, onZoomReset, onWiden, zoomed, onView, onCopyLink, onExplain, onFix, onRetry, onRemove, onDuplicate, onEdit, staleAt, traceLinks, controls, suspended = false, menuRef, onClearFilter, clearableVariables, onHeightChange, selectedForEdit, initialView = "Chart" }: {
   initialView?: "Chart" | "Data" | "Spec";
   compare?: boolean; range?: string; panel: Panel; title: string; result?: PanelDisplayResult; loading: boolean; height?: number; group: string; editing: boolean; agentAvailable: boolean;
   annotations?: AnnotationsResponse; vars?: Record<string, VarValue>; traceLinks?: "button"; controls?: RowControls;
@@ -29,21 +29,19 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
   onVariable?: (name: string, value: string) => void; onPoint?: (selection: Selection) => void; onZoom?: (from: number, to: number) => void;
   zoomed?: boolean; onZoomReset?: () => void;
   /** Widens the page's time range; the empty state offers it only when given. */
-  onWiden?: () => void; onClearFilter?: () => void; onHeightChange?(height: number): void; selectedForEdit?: boolean; onRangePending?(pending: boolean): void;
+  onWiden?: () => void; onClearFilter?: () => void; clearableVariables?: readonly string[]; onHeightChange?(height: number): void; selectedForEdit?: boolean; onRangePending?(pending: boolean): void;
 }) {
   const [keyboardHint, setKeyboardHint] = useState<string>();
   const chartHint = useMemo(() => ({setHint: setKeyboardHint}), []);
   const dark = useComputedColorScheme("light") === "dark";
   const card = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = card.current;
-    if (!el || !onHeightChange) return;
-    const measure = () => onHeightChange(el.getBoundingClientRect().height);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [onHeightChange]);
+  const header = useRef<HTMLDivElement>(null);
+  const intrinsic = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const footer = useRef<HTMLDivElement>(null);
+  const subtitleText = useRef<HTMLParagraphElement>(null);
+  const [truncatedSubtitle, setTruncatedSubtitle] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!staleAt) return;
@@ -58,10 +56,20 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
   const bodyHeight = height === undefined ? 96 : Math.max(40, height - 88);
   const description = panel.description?.trim();
   const subtitle = description?.split(/(?<=\.)\s+|\r?\n/, 1)[0];
+  useLayoutEffect(() => {
+    const element = subtitleText.current;
+    if (!element) return;
+    const measure = () => setTruncatedSubtitle(element.scrollWidth > element.clientWidth + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    void document.fonts?.ready?.then(measure);
+    return () => observer.disconnect();
+  }, [subtitle]);
   const constants = logConstants(panel, result?.frame);
   const empty = emptyCopy(result?.diagnosis, panel, vars);
   const filter = empty.filter;
-  const resetFilter = filter && onVariable ? () => onVariable(filter, ALL) : onClearFilter;
+  const resetFilter = filter && clearableVariables?.includes(filter) && onVariable ? () => onVariable(filter, ALL) : onClearFilter;
   const canvas = ["timeseries", "bar", "heatmap", "histogram", "scatter", "state_timeline", "gauge", "service_map"].includes(panel.viz);
   const scrolls = view !== "Chart" || !canvas || !result || result.status !== "ok" || result.frame?.truncated || result.previous?.truncated;
   const rows = ["table", "logs", "traces", "log_patterns", "text"].includes(panel.viz);
@@ -108,19 +116,33 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
     result?.status === "ok" ? result.diagnosis : undefined,
     result?.annotation_scope?.limited ? "Annotation service scope is limited." : undefined,
   ].filter((text): text is string => Boolean(text)))];
-  const body = useRef<HTMLDivElement>(null);
+  const tableView = !suspended && Boolean(result?.frame) && (view === "Data" || view === "Chart" && rows && panel.viz !== "text");
+  const padding = tableView ? "0 0 12px" : panel.viz === "stat" && view === "Chart" ? "4px 16px 8px" : "12px 16px 16px";
+  useLayoutEffect(() => {
+    const content = intrinsic.current;
+    if (!content || !onHeightChange) return;
+    const paddingHeight = tableView ? 12 : panel.viz === "stat" && view === "Chart" ? 12 : 28;
+    const measure = () => {
+      const contentHeight = Math.min(content.getBoundingClientRect().height + paddingHeight, panel.viz === "text" && view === "Chart" ? pixels(40) - 88 : 420);
+      onHeightChange(contentHeight + (header.current?.getBoundingClientRect().height ?? 0) + (footer.current?.getBoundingClientRect().height ?? 0) + 2);
+    };
+    const observer = new ResizeObserver(measure);
+    for (const element of [header.current, content, footer.current]) if (element) observer.observe(element);
+    measure();
+    return () => observer.disconnect();
+  }, [onHeightChange, panel.viz, tableView, view, notes.length]);
   const [fade, setFade] = useState<{bottom:number}>();
   const [horizontalFade, setHorizontalFade] = useState<{ top: number; height: number }>();
   useLayoutEffect(()=>{
     const el=body.current, parent=card.current;if(!el||!parent)return;
-    if(!scrolls||!(rows||view==="Data")){setFade(undefined);setHorizontalFade(undefined);return;}
+    if (!scrolls) { setFade(undefined); setHorizontalFade(undefined); return; }
     const measure=()=>{
       const cardRect = parent.getBoundingClientRect();
       const bodyRect = el.getBoundingClientRect();
       const bottom = Math.max(0, cardRect.bottom - bodyRect.bottom);
       const top = bodyRect.top - cardRect.top;
       const height = el.clientHeight;
-      const moreColumns = panel.viz !== "text" && el.scrollWidth - el.clientWidth - el.scrollLeft > 1;
+      const moreColumns = tableView && el.scrollWidth - el.clientWidth - el.scrollLeft > 1;
       setHorizontalFade(old => moreColumns ? (old?.top === top && old.height === height ? old : { top, height }) : undefined);
       const overflowing=el.scrollHeight>el.clientHeight;
       setFade(old=>overflowing?(old?.bottom===bottom?old:{bottom}):undefined);
@@ -130,23 +152,48 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
     const mutations=new MutationObserver(measure);mutations.observe(el,{childList:true,subtree:true,attributes:true,characterData:true});
     el.addEventListener("scroll", measure, { passive: true });
     return ()=>{observer.disconnect();mutations.disconnect();el.removeEventListener("scroll", measure);};
-  },[result,view,rows,scrolls,height,notes.length,panel.viz]);
+  },[result,view,tableView,scrolls,height,notes.length]);
+  const errorDetailsId = useId();
+  const content = <>
+    {suspended ? <DataState bare state="empty" empty={{ title: "Shown in full-screen" }} /> : view === "Data" ? <PanelData panel={panel} result={result} /> : view === "Spec" ? <PanelSpec panel={panel} /> : !result && panel.viz !== "text" ? <DataState state="loading" loadingLabel={`Loading panel ${title || panel.id}`} skeleton={<LoadingSkeleton viz={panel.viz} />} />
+        : (result?.status === "error" || result?.status === "invalid") ? <Box data-panel-error={result.reason !== "busy" || undefined} data-panel-busy={result.reason === "busy" || undefined} style={{minWidth: 0, maxHeight: "100%", overflow: "auto", overflowWrap: "anywhere"}}>
+          <Notice live={false} tone={result.reason === "busy" ? "info" : "danger"} title={result.reason === "busy" ? "The server is busy. Try again shortly." : result.status === "invalid" ? "This panel is invalid" : "This query could not run."} retryLabel="Retry" onRetry={retryable || result.reason === "busy" ? onRetry : undefined}>
+            {(onEdit || result.error || result.problems?.length) ? <Group gap="xs" mt={4}>
+              {onEdit && <Button variant="default" size="sm" onClick={onEdit}>Edit panel</Button>}
+              {(result.error || result.problems?.length) ? <Button variant="subtle" size="sm" aria-expanded={detailsOpen} aria-controls={errorDetailsId} rightSection={<CaretDown style={{ transform: detailsOpen ? "rotate(180deg)" : undefined }} />} onClick={() => setDetailsOpen(open => !open)}>{detailsOpen ? "Hide details" : "View details"}</Button> : null}
+            </Group> : null}
+            <Collapse id={errorDetailsId} expanded={detailsOpen} transitionDuration={0}>
+              {detailsOpen && <>
+                <Text data-panel-error-message={result.reason !== "busy" || undefined} title={result.error} size="xs" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{result.error}</Text>
+                {result.problems?.map((problem, i) => <Text key={i} size="xs"><code>{problem.path}</code>{problem.message !== result.error && `: ${problem.message}`}{problem.hint && ` — ${problem.hint}`}</Text>)}
+              </>}
+            </Collapse>
+          </Notice>
+          {fixable && agentAvailable && onFix && <Button size="sm" variant="light" onClick={onFix}>Ask Pitot to fix it</Button>}
+        </Box>
+        : result?.status === "empty" ? <DataState bare state="empty" empty={{title: empty.title, description: <Text size="sm" style={{ overflowWrap: "anywhere" }}>{empty.description}</Text>, action:
+          empty.filtered ? (resetFilter && <Button variant="default" size="sm" onClick={resetFilter}>Clear filter</Button>)
+          : zoomed && onZoomReset ? <Button variant="default" size="sm" onClick={onZoomReset}>Reset zoom</Button>
+          : onWiden && !panel.time?.range ? <Button variant="default" size="sm" onClick={onWiden}>Widen time range</Button> : undefined}} />
+        : <ChartHintContext.Provider value={chartHint}><Viz traceLinks={traceLinks} controls={controls} onMapView={onMapView} compare={compare} range={range} panel={panel} title={title} result={result} dark={dark} height={bodyHeight} group={group} annotations={annotations} vars={vars} onSelect={onSelect} onPoint={onPoint} onVariable={onVariable} onZoom={onZoom} onRangePending={onRangePending} /></ChartHintContext.Provider>}
+  </>;
   return <Paper ref={card} withBorder radius="md" h={height === undefined ? undefined : "100%"} p={0} className={editing ? "dashboard-panel-editing" : undefined}
-    style={{ display: "flex", flexDirection: "column", minWidth: 0, position:"relative" }} data-panel={panel.id} data-panel-edit-selected={selectedForEdit || undefined}>
-    <Group justify="space-between" align="flex-start" wrap="nowrap" gap="xs" px={16} pt={12} style={{ flexShrink: 0 }}>
+    style={{ display: "flex", flexDirection: "column", minWidth: 0, position:"relative" }} data-panel={panel.id} data-panel-mode={view} data-panel-edit-selected={selectedForEdit || undefined}>
+    <Group ref={header} className={editing ? "panel-drag" : undefined} justify="space-between" align="flex-start" wrap="nowrap" gap="xs" px={16} pt={12} pb={tableView ? 12 : 0} style={{ flexShrink: 0 }}>
       <Box miw={0} style={{ flex: 1 }}>
         <Group gap={6} wrap="nowrap">
-          {editing && <Box className="panel-drag" aria-hidden="true"><DotsSixVertical size={iconSize.inline} /></Box>}
-          <Text data-panel-title fw={600} fz="md" truncate title={title}>{title}</Text>
-          {description && <Tooltip label={description} multiline w={260}><ActionIcon variant="transparent" color="gray" size="xs" aria-label={`${title} description`}><Info size={iconSize.inline} /></ActionIcon></Tooltip>}
+          {editing && <Box role="img" aria-label={`Move ${title} panel`} className="panel-drag-icon"><DotsSixVertical size={iconSize.action} aria-hidden /></Box>}
+          <Text data-panel-title fw={600} fz="lg" truncate title={title}>{title}</Text>
+          {description && (description !== subtitle || truncatedSubtitle) && <Tooltip label={description} multiline w={260}><ActionIcon variant="transparent" color="gray" size="xs" aria-label={`${title} description`}><Info size={iconSize.inline} /></ActionIcon></Tooltip>}
           {loading && result && <Loader size={12} aria-label="Refreshing" />}
         </Group>
-        {subtitle && <Text data-panel-subtitle title={subtitle} fz="xs" c="dimmed" truncate>{subtitle}</Text>}
+        {subtitle && <Text ref={subtitleText} data-panel-subtitle title={subtitle} fz="xs" c="dimmed" truncate>{subtitle}</Text>}
         {constants.length > 0 && <Group gap={4} mt={4}>{constants.map(({name, value}) =>
           <Badge key={name} size="xs" variant="outline" color="gray" title={`${name}: ${value}`}>{value}</Badge>)}</Group>}
         {panel.options?.highlight && <Text component="span" data-highlight-term title={`highlight: ${panel.options.highlight}`} fz="xs" c="dimmed" style={{display:"inline-block",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",border:"1px solid var(--labstack-border-soft)",borderRadius:4,padding:"0 5px"}}>highlight: {panel.options.highlight}</Text>}
       </Box>
       <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
+      {view !== "Chart" && <Badge variant="outline" color="gray" size="sm">{view}</Badge>}
       {panelTimeLabel(panel) && <Text size="xs" c="dimmed" role="status">{panelTimeLabel(panel)}</Text>}
       {panel.viz === "service_map" && mapView?.canFit && <ActionIcon variant="subtle" color="gray" size="sm" aria-label={mapView.overview ? `Return to readable ${title} view` : `Show whole ${title} graph`} onClick={mapView.fit}><ArrowsOut size={iconSize.action} /></ActionIcon>}
       {zoomed && onZoomReset && ["timeseries", "heatmap", "state_timeline"].includes(panel.viz) && <ActionIcon variant="subtle" color="gray" size="sm" aria-label={`Reset ${title} zoom`} onClick={onZoomReset}><ArrowCounterClockwise size={iconSize.action} /></ActionIcon>}
@@ -164,7 +211,7 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
           {view !== "Chart" && <Menu.Item leftSection={<ChartLine />} data-panel-view="Chart" onClick={() => setView("Chart")}>{rows ? "View panel" : "View chart"}</Menu.Item>}
           {view !== "Data" && panel.viz !== "text" && <Menu.Item leftSection={<Table />} data-panel-view="Data" onClick={() => setView("Data")}>View data</Menu.Item>}
           {view !== "Spec" && <Menu.Item leftSection={<Code />} data-panel-view="Spec" onClick={() => setView("Spec")}>View spec</Menu.Item>}
-          {onView && <Menu.Item leftSection={<ArrowsOut />} onClick={onView}>View</Menu.Item>}
+          {onView && <Menu.Item leftSection={<ArrowsOut />} onClick={onView}>View full screen</Menu.Item>}
           {refreshError && retryable && onRetry && <Menu.Item leftSection={<ArrowCounterClockwise />} disabled={loading} onClick={() => {closeTooltip(); onRetry();}}>Retry</Menu.Item>}
           {fixable && agentAvailable && onFix && <Menu.Item leftSection={<ChatCircleText />} onClick={onFix}>Ask Pitot to fix it</Menu.Item>}
           {agentAvailable && onExplain && <Menu.Item leftSection={<ChatCircleText />} onClick={onExplain}>Explain in chat</Menu.Item>}
@@ -180,32 +227,16 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
         scrolling. It paints the card's own ground so the scrolled content has
         an opaque backdrop that spans it, which contrast checks need, and keeps
         the card's rounded bottom corners so that ground does not square them. */}
-    <Box ref={body} data-panel-body data-panel-loading={loadingBody || undefined} className="dashboard-panel-padding" tabIndex={view !== "Chart" || horizontalFade ? 0 : undefined} style={{ flex: height === undefined ? "0 0 auto" : "1 1 0px", position: "relative", isolation: "isolate", contain: rows || view === "Data" ? "paint" : undefined, minHeight: 0, minWidth: 0, padding: panel.viz === "stat" && view === "Chart" ? "8px 16px 12px" : "12px 16px 16px", maxHeight: height === undefined ? (panel.viz === "text" && view === "Chart" ? pixels(40) - 88 : 420) : undefined, overflow: !loadingBody && scrolls ? "auto" : "hidden", display: !loadingBody && (rows || view !== "Chart") ? "block" : "flex", flexDirection: "column", backgroundColor: "inherit", borderBottomLeftRadius: "inherit", borderBottomRightRadius: "inherit" }}>
-      {suspended ? <DataState bare state="empty" empty={{ title: "Shown in full-screen" }} /> : view === "Data" ? <PanelData panel={panel} result={result} /> : view === "Spec" ? <PanelSpec panel={panel} /> : !result && panel.viz !== "text" ? <DataState state="loading" loadingLabel={`Loading panel ${title || panel.id}`} skeleton={<LoadingSkeleton viz={panel.viz} />} />
-        : (result?.status === "error" || result?.status === "invalid") ? <Box data-panel-error={result.reason !== "busy" || undefined} data-panel-busy={result.reason === "busy" || undefined} style={{minWidth: 0, maxHeight: "100%", overflow: "auto", overflowWrap: "anywhere"}}>
-          <Notice live={false} tone={result.reason === "busy" ? "info" : "danger"} title={result.reason === "busy" ? "Not run yet" : result.status === "invalid" ? "This panel is invalid" : "Query failed"} retryLabel="Retry" onRetry={retryable || result.reason === "busy" ? onRetry : undefined}>
-            <Text size="sm">{result.reason === "busy" ? "The server is busy. Try again shortly." : "The query could not run."}</Text>
-            {(result.error || result.problems?.length) && <details>
-              <Text component="summary" size="sm">View details</Text>
-              <Text data-panel-error-message={result.reason !== "busy" || undefined} title={result.error} size="xs" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{result.error}</Text>
-              {result.problems?.map((problem, i) => <Text key={i} size="xs"><code>{problem.path}</code>{problem.message !== result.error && `: ${problem.message}`}{problem.hint && ` — ${problem.hint}`}</Text>)}
-            </details>}
-          </Notice>
-          {fixable && agentAvailable && onFix && <Button size="compact-xs" variant="light" onClick={onFix}>Ask Pitot to fix it</Button>}
-        </Box>
-        : result?.status === "empty" ? <DataState bare state="empty" empty={{title: empty.title, description: <Text size="sm" style={{ overflowWrap: "anywhere" }}>{empty.description}</Text>, action:
-          empty.filtered ? (resetFilter && <Button variant="default" size="compact-xs" onClick={resetFilter}>Clear filter</Button>)
-          : zoomed && onZoomReset ? <Button variant="default" size="compact-xs" onClick={onZoomReset}>Reset zoom</Button>
-          : onWiden && !panel.time?.range ? <Button variant="default" size="compact-xs" onClick={onWiden}>Widen time range</Button> : undefined}} />
-        : <ChartHintContext.Provider value={chartHint}><Viz traceLinks={traceLinks} controls={controls} onMapView={onMapView} compare={compare} range={range} panel={panel} title={title} result={result} dark={dark} height={bodyHeight} group={group} annotations={annotations} vars={vars} onSelect={onSelect} onPoint={onPoint} onVariable={onVariable} onZoom={onZoom} onRangePending={onRangePending} /></ChartHintContext.Provider>}
+    <Box ref={body} data-panel-body data-panel-loading={loadingBody || undefined} className="dashboard-panel-padding" data-panel-table-scroll={tableView || undefined} tabIndex={view !== "Chart" || horizontalFade || fade ? 0 : undefined} style={{ flex: height === undefined ? "0 0 auto" : "1 1 0px", position: "relative", isolation: "isolate", contain: rows || view === "Data" ? "paint" : undefined, minHeight: 0, minWidth: 0, padding, marginInline: tableView ? 16 : undefined, maxHeight: height === undefined ? (panel.viz === "text" && view === "Chart" ? pixels(40) - 88 : 420) : undefined, overflow: !loadingBody && scrolls ? "auto" : "hidden", display: !loadingBody && (rows || view !== "Chart") ? "block" : "flex", flexDirection: "column", backgroundColor: "inherit", borderBottomLeftRadius: "inherit", borderBottomRightRadius: "inherit" }}>
+      {onHeightChange ? <div ref={intrinsic} className="dashboard-panel-intrinsic">{content}</div> : content}
       {view === "Chart" && keyboardHint && <Text data-chart-hint aria-hidden="true" size="xs" truncate className="dashboard-chart-hint">{compactHint(keyboardHint)}</Text>}
     </Box>
-    {notes.length > 0 && <Box data-panel-notes className="dashboard-panel-padding" pb={12} style={{ display: "flex", flexDirection: "column", gap: 4, flexShrink: 0, position: "relative", zIndex: 1, paddingTop: 8, background: "var(--mantine-color-body)", borderBottomLeftRadius: "inherit", borderBottomRightRadius: "inherit" }}>
+    {notes.length > 0 && <Box ref={footer} data-panel-notes className="dashboard-panel-padding" pb={12} style={{ display: "flex", flexDirection: "column", gap: 4, flexShrink: 0, position: "relative", zIndex: 1, paddingTop: 8, background: "inherit", borderTop: "1px solid var(--labstack-border-soft)", borderBottomLeftRadius: "inherit", borderBottomRightRadius: "inherit" }}>
       {notes.map(text => <Text key={text} data-panel-note fz="xs" c="dimmed" role="status" style={{ overflowWrap: "anywhere" }}>{text === note ? formatPanelNote(text) : text}</Text>)}
     </Box>}
     {refreshDescription && <span id={refreshDescriptionId} hidden>{refreshDescription}</span>}
     {horizontalFade && <Box aria-hidden="true" className="dashboard-table-scroll-fade" style={horizontalFade} />}
-    {fade&&<Box data-panel-scroll-fade aria-hidden="true" style={{position:"absolute",left:16,right:16,bottom:fade.bottom,height:16,pointerEvents:"none",zIndex:1,background:"linear-gradient(to bottom, transparent, var(--mantine-color-body))"}}/>}
+    {fade&&<Box data-panel-scroll-fade aria-hidden="true" style={{position:"absolute",left:16,right:16,bottom:fade.bottom,height:16,pointerEvents:"none",zIndex:1,background:"linear-gradient(to bottom, transparent, var(--mantine-color-default))"}}/>}
   </Paper>;
 }
 
@@ -213,9 +244,15 @@ function emptyCopy(diagnosis: string | undefined, panel: Panel, vars?: Record<st
   const notice = diagnosis?.match(/^No (.+?) for (.+?) in this time range\. (Without that filter, .+)$/s);
   if (notice) {
     const [, signal, selection, description] = notice;
-    const filter = Object.keys(vars ?? {}).find(name => vars?.[name] !== ALL && selection.startsWith(`${name} `));
+    const field = selection.split(" ", 1)[0];
+    const candidates = panel.query?.where?.filter(predicate => predicate.includes(field)) ?? [];
+    const predicate = candidates.length === 1 ? candidates[0].match(/^(\w+)\s*(?:=|\bIN\b)\s*\$([a-z][a-z0-9_]*)$/i) : null;
+    const variable = predicate?.[1] === field ? predicate[2] : undefined;
+    const value = selection.slice(field.length + 1);
+    const current = variable ? vars?.[variable] : undefined;
+    const filter = current !== ALL && (Array.isArray(current) ? current.join(", ") : current) === value ? variable : undefined;
     const subject = signal === "spans" && panel.viz !== "traces" ? "requests" : panel.viz === "traces" ? "traces" : signal;
-    const label = filter ? `${filter} = ${selection.slice(filter.length + 1)}` : selection;
+    const label = value && !selection.startsWith("the ") ? `${field} = ${value}` : selection;
     return { title: `No ${subject} match ${label}`, description, filter, filtered: true };
   }
   if (diagnosis && /Without |filters together match none|^No logs contain /.test(diagnosis)) {

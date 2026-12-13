@@ -76,6 +76,15 @@ it("omits the subtitle when the panel has no description", async () => {
   expect(host.querySelector("[data-panel-subtitle]")).toBeNull();
 });
 
+it("distinguishes dotted attributes with the same final segment", async () => {
+  const panel: Panel = { id: "p", title: "Resources", viz: "table" };
+  const host = await render(panel, { ...result, frame: { rows: 1, columns: [
+    { name: "resource['k8s.pod.name']", type: "string", role: "dimension" },
+    { name: "host.name", type: "string", role: "dimension" },
+  ], values: [["api"], ["node-1"]] } });
+  expect([...host.querySelectorAll("th")].map(header => header.textContent)).toEqual(["Pod name", "Host name"]);
+});
+
 it("uses readable column names, visible units and shared timestamps in both tables", async () => {
   const panel: Panel = { id: "p", title: "Endpoints", viz: "table" };
   const host = await render(panel, { ...result, frame: { rows: 1, columns: [
@@ -91,7 +100,7 @@ it("uses readable column names, visible units and shared timestamps in both tabl
   const timestamp = host.querySelector("time")?.textContent;
   expect(timestamp).toBeTruthy();
   await choosePanelView(host, "Data");
-  expect(headers()).toEqual(["Route", "SDK language", "Used", "Time"]);
+  expect(headers()).toEqual(["Route", "SDK language", "Used", "SDK version", "Time"]);
   expect(host.querySelector("time")?.textContent).toBe(timestamp);
 });
 it.each(["scatter","histogram"] as const)("%s reserves grid space for titles outside the data",viz=>{

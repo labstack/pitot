@@ -113,7 +113,7 @@ export function FragmentView({ fragment, dark, onQuery, drillClient, resolveVari
     suspended={!fullscreen && panel.id === view}
     menuRef={!fullscreen ? node => { if (node) menus.current.set(panel.id, node); else menus.current.delete(panel.id); } : undefined}
     group={group} height={cardHeight} loading={pending} staleAt={staleAt} editing={false} agentAvailable={false} vars={resolvedVars}
-    range={panel.time?.range ?? time.range} compare={time.compare === "previous_period"} onVariable={setVariable}
+    range={panel.time?.range ?? time.range} compare={time.compare === "previous_period"} onVariable={setVariable} clearableVariables={shown.dashboard.variables?.filter(v => v.include_all).map(v => v.name)}
     {...panelHandlers(panel, shown.results.find(r => r.id === panel.id), setVariable, selection => point(panel, selection))}
     onZoom={zoom} zoomed={zoomed} onZoomReset={resetZoom} onView={hostDisplayMode === undefined || onDisplayMode ? () => void openView(panel.id) : undefined} traceLinks="button" />;
   const viewed = spec.panels.find(p => p.id === view);

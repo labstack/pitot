@@ -10,6 +10,7 @@ const theme = params.get("theme") === "dark" ? "dark" : "light";
 document.documentElement.style.colorScheme = theme;
 document.body.style.backgroundColor = theme === "dark" ? "#151517" : "#ffffff";
 const iframe = document.querySelector("iframe")!;
+iframe.style.colorScheme = theme;
 const fail = (message: string): never => { queueMicrotask(() => { throw new Error(message); }); throw new Error(message); };
 const html = await fetch("/panels.html").then(response => response.text());
 const loaded = new Promise<void>(resolve => iframe.addEventListener("load", () => resolve(), { once: true }));

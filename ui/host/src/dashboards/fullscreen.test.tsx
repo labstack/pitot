@@ -122,7 +122,7 @@ it.each(["Back", "Escape then Back"])("opens shared URL state (%s) without a que
   expect(queries).toBe(1);
   const menu = host.querySelector<HTMLButtonElement>('[aria-label="Latency menu"]')!;
   await act(async () => menu.click());
-  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(el => el.textContent === "View")!.click());
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(el => el.textContent === "View full screen")!.click());
   await vi.waitFor(() => expect(router.state.location.search).toMatchObject({ view: "latency", compare: "1", vars: { service: "checkout" } }));
   expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   expect(queries).toBe(1);

@@ -119,7 +119,7 @@ it("renders all formats safely and keeps trends and current callbacks aligned af
  const props={panel:formattedPanel,result:{...result,frame:formattedFrame},height:300,onPoint,onVariable,onSelect};
  const {host,rerender}=await render(<TableViz {...props}/>);
  expect(host.querySelectorAll('svg[role="img"]')).toHaveLength(2);
- expect(host.querySelector('tbody svg[role="img"] path')?.getAttribute("d")).toBe("M0.0,30.0M200.0,2.0");
+ expect(host.querySelector('tbody svg[role="img"] path')?.getAttribute("d")).toBe("M0.0,19.0M200.0,2.0");
  expect(host.querySelector("tbody tr td:nth-child(4)")?.textContent).toBe("3");
  expect(host.querySelector<HTMLElement>("tbody tr td:nth-child(4) div div div")?.style.width).toBe("50%");
  expect(host.querySelector("tbody tr td:nth-child(5)")?.textContent).toBe("12");
@@ -131,7 +131,7 @@ it("renders all formats safely and keeps trends and current callbacks aligned af
  await act(async()=>host.querySelector<HTMLButtonElement>("th:nth-child(3) button")!.click());
  await act(async()=>host.querySelector<HTMLButtonElement>("th:nth-child(3) button")!.click());
  expect(host.querySelector("tbody tr td")?.textContent).toBe("payment");
- expect(host.querySelector('tbody svg[role="img"] path')?.getAttribute("d")).toBe("M0.0,30.0L100.0,16.0L200.0,2.0");
+ expect(host.querySelector('tbody svg[role="img"] path')?.getAttribute("d")).toBe("M0.0,19.0L100.0,10.5L200.0,2.0");
  const nextPoint=vi.fn(),nextVariable=vi.fn();
  await rerender(<TableViz {...props} onPoint={nextPoint} onVariable={nextVariable}/>);
  const link=host.querySelector<HTMLAnchorElement>("tbody tr a")!;
@@ -159,7 +159,7 @@ it("accepts described SQL arrays and preserves custom cell overrides",async()=>{
  const frame:Frame={columns:[{name:"trend",type:"json",role:"dimension"}],values:[["[1,null,3]"]],rows:1};
  const props={panel:{id:"p",title:"SQL",viz:"table" as const,sql:"SELECT 1",options:{columns:[{field:"trend",format:"sparkline" as const}]}},result:{...result,frame},height:200};
  const {host,rerender}=await render(<TableViz {...props}/>);
- expect(host.querySelector("tbody svg path")?.getAttribute("d")).toBe("M0.0,30.0M200.0,2.0");
+ expect(host.querySelector("tbody svg path")?.getAttribute("d")).toBe("M0.0,19.0M200.0,2.0");
  expect(host.querySelector('[role="status"]')).toBeNull();
  await rerender(<TableViz {...props} renderCell={()=> <span>Custom cell</span>}/>);
  expect(host.textContent).toContain("Custom cell");expect(host.querySelector("tbody svg")).toBeNull();

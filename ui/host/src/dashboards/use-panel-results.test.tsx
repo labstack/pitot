@@ -173,9 +173,11 @@ it("renders an error for an omitted result and allows a manual retry", async () 
       expect(wire.panels).toHaveBeenCalledTimes(1);
       expect(host.current.results.has("loaded")).toBe(true);
       expect(host.current.results.get("a")).toMatchObject({status:"error",error:"No result was returned for this panel; refresh to retry."});
-      expect(host.node.textContent).toContain("No result was returned for this panel; refresh to retry.");
+      expect(host.node.textContent).not.toContain("No result was returned for this panel; refresh to retry.");
       expect(host.node.querySelector('[data-panel-body] > [role="status"]')).toBeNull();
     });
+    await act(async () => within(host.node).getByRole("button", { name: "View details" }).click());
+    expect(host.node.textContent).toContain("No result was returned for this panel; refresh to retry.");
     await act(async () => host.current.refetch());
     await waitForHook(() => { expect(host.current.fetching).toBe(true); expect(wire.panels).toHaveBeenCalledTimes(2); });
     expect(wire.panels.mock.calls[1][0].panels).toEqual(["a", "loaded"]);
@@ -290,7 +292,9 @@ it.each([new Error("Network disconnected"),new DOMException("Request aborted","A
       expect(host.current.fetching).toBe(false);expect(host.current.error?.message).toBe(error.message);
       for(const id of ["a","b"]){
         const card=host.node.querySelector(`[data-panel="${id}"]`)!;
-        expect(card.textContent).toContain("Query failed");expect(card.querySelector<HTMLElement>('[data-panel-error-message]')!.title).toBe(error.message);
+        expect(card.textContent).toContain("This query could not run.");
+        expect(card.textContent).not.toContain(error.message);
+        expect(card.querySelector("[data-panel-error-message]")).toBeNull();
         expect(card.textContent).not.toContain("Ask Pitot to fix it");
         expect([...card.querySelectorAll("button")].some(button=>button.textContent==="Retry")).toBe(true);
       }
@@ -302,7 +306,7 @@ it.each([new Error("Network disconnected"),new DOMException("Request aborted","A
     await act(async()=>retry.click());
     await waitForHook(()=>{expect(host.current.fetching).toBe(false);expect(host.current.results.get("a")?.status).toBe("ok");expect(host.current.results.get("b")?.error).toBe(error.message);});
     expect(wire.panels).toHaveBeenCalledTimes(before+1);expect(wire.panels.mock.lastCall![0].panels).toEqual(["a"]);
-    expect(host.node.querySelector('[data-panel="a"]')!.textContent).not.toContain("Query failed");
+    expect(host.node.querySelector('[data-panel="a"]')!.textContent).not.toContain("This query could not run.");
   }finally{await host.dispose();}
 });
 
@@ -480,7 +484,7 @@ it.each([200, 388])("shows only a fixable error message without an agent at heig
   wire.panels.mockResolvedValue([{id: "a", status: "error", elapsed_ms: 0, error: "Invalid query"}]);
   const host = await mountVisibility(["a"], visibilitySpec, true, {height, agentAvailable: false});
   try {
-    await waitForHook(() => {expect(host.current.fetching).toBe(false); expect(host.node.textContent).toContain("Invalid query");});
+    await waitForHook(() => {expect(host.current.fetching).toBe(false); expect(host.node.textContent).toContain("This query could not run.");});
     const card = within(host.node.querySelector<HTMLElement>('[data-panel="a"]')!);
     expect(card.queryByRole("button", {name: "Retry", hidden: false})).toBeNull();
     expect(card.queryByRole("button", {name: "Ask Pitot to fix it", hidden: false})).toBeNull();

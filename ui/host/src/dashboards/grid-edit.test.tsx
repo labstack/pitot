@@ -11,8 +11,8 @@ import { EditorView } from "@codemirror/view";
 
 type GridOptions = { children: ReactNode; className: string; width?: number; layouts: { lg: Layout; sm: Layout }; dragConfig: {enabled:boolean;handle:string;cancel:string}; resizeConfig:{enabled:boolean}; rowHeight: number; onBreakpointChange?(breakpoint: string): void; onDragStop(next: Layout): void; onResizeStop(next: Layout): void; onLayoutChange?: (next: Layout) => void };
 const grid = vi.hoisted(() => ({ current: undefined as GridOptions | undefined }));
-vi.mock("react-grid-layout", () => ({
-  verticalCompactor: {},
+vi.mock("react-grid-layout", async importOriginal => ({
+  ...await importOriginal<typeof import("react-grid-layout")>(),
   Responsive: (props: GridOptions) => { grid.current = props; return <div>{props.children}</div>; },
 }));
 
@@ -108,7 +108,7 @@ describe("dashboard layout editing", () => {
     const add = [...host.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Add panel")!;
     add.focus();
     await act(async () => add.click());
-    const cancel = await vi.waitFor(() => { const el = [...document.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Cancel"); expect(el).toBeTruthy(); return el!; });
+    const cancel = await vi.waitFor(() => { const el = [...document.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Cancel" && button.closest('[role="dialog"]')); expect(el).toBeTruthy(); return el!; });
     await act(async () => cancel.click());
     await vi.waitFor(() => expect(document.activeElement).toBe(add));
   });

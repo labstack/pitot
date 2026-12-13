@@ -1,6 +1,6 @@
 import { useComputedColorScheme } from "@mantine/core";
 import type { ReactNode } from "react";
-import { accent, fonts, surfaces } from "../../../../tokens";
+import { accent, surfaces } from "../../../../tokens";
 import { chart } from "../../../../theme";
 
 export function RowText({ text, template = false, highlight = "" }: { text: string; template?: boolean; highlight?: string }) {
@@ -27,9 +27,9 @@ export function RowText({ text, template = false, highlight = "" }: { text: stri
   let cursor = 0;
   if (template) for (const match of text.matchAll(/<\*>|<str>|<num>|<ip>|<time>/g)) {
     parts.push(...decorate(cursor,match.index));
-    parts.push(<span key={`chip-${match.index}`} data-template-chip style={{background:surfaces[dark ? "dark" : "light"].inset,color:chart[dark ? "dark" : "light"].text,borderRadius:3,padding:"0 3px",fontSize:"var(--mantine-font-size-xs)"}}>{decorate(match.index,match.index+match[0].length)}</span>);
+    parts.push(<span key={`chip-${match.index}`} data-template-chip style={{background:surfaces[dark ? "dark" : "light"].inset,color:chart[dark ? "dark" : "light"].text,borderRadius:3,padding:"0 3px"}}>{decorate(match.index,match.index+match[0].length)}</span>);
     cursor = match.index+match[0].length;
   }
   parts.push(...decorate(cursor,text.length));
-  return <span title={text} style={{fontFamily:template ? fonts.mono : undefined,color:chart[dark ? "dark" : "light"].text,fontSize:"var(--mantine-font-size-xs)"}}>{parts}</span>;
+  return <span title={text} style={{color:chart[dark ? "dark" : "light"].text}}>{parts}</span>;
 }

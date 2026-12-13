@@ -68,7 +68,7 @@ it.each(["empty", "error", "ok"] as const)("hides chat mutations and unsaved Cop
   try {
     await act(async () => within(view.el).getByRole("button", {name: /^Checkout logs menu/}).click());
     expect(document.body.textContent).not.toMatch(forbidden);
-    const open = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(el => el.textContent === "View")!;
+    const open = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(el => el.textContent === "View full screen")!;
     await act(async () => open.click());
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
     await act(async () => within(document.body.querySelector<HTMLElement>('[role="dialog"]')!).getByRole("button", {name: /^Checkout logs menu/}).click());
@@ -120,7 +120,7 @@ it("keeps performance siblings visible with only one focused visualization", asy
   const view = await mount(presetFixture("performance"));
   try {
     await act(async () => view.el.querySelector<HTMLButtonElement>('[aria-label="p95 latency menu"]')!.click());
-    await act(async () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(el => el.textContent === "View")!.click());
+    await act(async () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(el => el.textContent === "View full screen")!.click());
     expect(view.el.querySelector('[data-panel="latency"]')?.textContent).toContain("Shown in full-screen");
     expect(view.el.querySelector('[data-panel="operations"]')?.textContent).toContain("GET cart");
     expect(document.body.querySelectorAll('[data-panel="latency"]')).toHaveLength(2);
@@ -165,7 +165,7 @@ it.each(["service_map", "table"] as const)("names the %s dialog and returns focu
  try {
   const menu = view.el.querySelector<HTMLButtonElement>('[aria-label$=" menu"]')!;
   await act(async () => menu.click());
-  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(el => el.textContent === "View")!.click());
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(el => el.textContent === "View full screen")!.click());
   const dialog = document.querySelector('[role="dialog"]')!;
   expect(dialog.getAttribute("aria-label")).toBe(menu.getAttribute("aria-label")!.replace(/ menu$/, ""));
   expect(dialog.textContent).toContain(viz === "table" ? "GET cart" : "checkout");
@@ -182,7 +182,7 @@ it("omits shortcuts help and the single-key toggle in inline and full-screen fra
     expect(view.el.querySelector('[aria-label="Keyboard shortcuts (?)"]')).toBeNull();
     expect(view.el.textContent).not.toContain("Single-key shortcuts");
     await act(async()=>view.el.querySelector<HTMLButtonElement>('[aria-label="Checkout logs menu"]')!.click());
-    await act(async()=>[...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button=>button.textContent==="View")!.click());
+    await act(async()=>[...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button=>button.textContent==="View full screen")!.click());
     const dialog=document.querySelector('[role="dialog"]')!;expect(dialog).not.toBeNull();
     expect(dialog.querySelector('[aria-label="Keyboard shortcuts (?)"]')).toBeNull();expect(dialog.textContent).not.toContain("Single-key shortcuts");
   }finally{await view.cleanup();}
@@ -200,7 +200,7 @@ it("returns Escape from a chat full-screen view control to that panel menu acros
     await act(async()=>root.render(<MantineProvider><QueryClientProvider client={client}><ChatFrame/></QueryClientProvider></MantineProvider>));
     const menu=host.querySelector<HTMLButtonElement>('[aria-label$=" menu"]')!;
     await act(async()=>menu.click());
-    await act(async()=>[...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button=>button.textContent==="View")!.click());
+    await act(async()=>[...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button=>button.textContent==="View full screen")!.click());
     const region=host.querySelector<HTMLElement>('[data-fragment-fullscreen]')!;
     expect(region).not.toBeNull();
     await choosePanelView(region, "Data");
