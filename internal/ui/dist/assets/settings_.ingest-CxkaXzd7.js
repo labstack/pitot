@@ -1,0 +1,1 @@
+import{t as e}from"./settings-BOYo1ZFD.js";var t=e;export{t as component};

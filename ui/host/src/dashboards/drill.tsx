@@ -91,7 +91,7 @@ export function DrillDrawer({
     retry: false,
   });
   const examples = useMemo(() => exemplars.data?.traces.length ? exemplarResult(exemplars.data.traces) : undefined, [exemplars.data]);
-  const traceList = target?.kind === "traces" && !directTrace;
+  const traceList = target?.kind === "traces";
   return (
     <Drawer
       opened={Boolean(target)}
