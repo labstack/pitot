@@ -31,15 +31,40 @@ async function render(node: React.ReactNode) {
 }
 
 describe("panel rendering", () => {
-  it.each([false, true])("renders a meter with a large value and formatted endpoints (dark=%s)", dark => {
+  it.each([false, true])("renders a meter with formatted endpoints (dark=%s)", dark => {
     const theme = chartThemeFor(dark);
     for (const size of [{ width: 270, height: 90 }, { width: 780, height: 90 }, { width: 500, height: 248 }]) {
       const option = gaugeOption({ ...panel, viz: "gauge", unit: "percent", min: 0, max: 10, thresholds: [{ value: 1, status: "warn" }, { value: 5, status: "bad" }] }, 1.72, theme, "percent", size);
       expect(option.series).toEqual([]);
       const texts=(option.graphic as {type:string;style:{text:string;fontSize:number}}[]).filter(g=>g.type==="text");
-      expect(texts.map(g=>g.style.text)).toEqual(expect.arrayContaining(["1.72{unit|%}","0.00%","10.0%","■ Degraded"]));
-      expect(texts.find(g=>g.style.text==="1.72{unit|%}")!.style.fontSize).toBeGreaterThanOrEqual(28);
+      expect(texts.map(g=>g.style.text)).toEqual(["0%","10%"]);
     }
+  });
+  it("formats shifted percent gauge bounds at the same needed precision", () => {
+    const option = gaugeOption({...panel, viz:"gauge", unit:"percent", min:.25, max:10.25}, 5, chartThemeFor(false));
+    const texts = (option.graphic as {type:string;style:{text:string}}[]).filter(g => g.type === "text");
+    expect(texts.map(g => g.style.text)).toEqual(["0.25%", "10.25%"]);
+  });
+  it.each([
+    ["count", 1000, 1010, ["1,000", "1,010"]],
+    ["count", 1000, 1000.0000000000001, ["1,000", "1,000.0000000000001"]],
+    ["bytes", 1000, 1000.001, ["1,000 B", "1,000.001 B"]],
+  ] as const)("keeps nearby %s gauge bounds %s and %s distinguishable", (unit, min, max, labels) => {
+    const option = gaugeOption({...panel, viz: "gauge", unit, min, max}, min, chartThemeFor(false));
+    const texts = (option.graphic as {type: string; style: {text: string}}[]).filter(g => g.type === "text");
+    expect(texts.map(g => g.style.text)).toEqual(labels);
+  });
+  it.each([
+    {warning: 1, chips: "Degraded ≥ 1%Unhealthy ≥ 5%", ends: ["0%", "10%"]},
+    {warning: .5, chips: "Degraded ≥ 0.5%Unhealthy ≥ 5.0%", ends: ["0.0%", "10.0%"]},
+  ])("uses one precision for gauge ends and a warning threshold of $warning%", async ({warning, chips, ends}) => {
+    const gauge: Panel = {...panel, viz: "gauge", unit: "percent", min: 0, max: 10,
+      thresholds: [{value: warning, status: "warn"}, {value: 5, status: "bad"}]};
+    const host = await render(<Viz panel={gauge} result={result} dark={false} height={248} group="g" />);
+    const thresholds = within(host).getByLabelText("Gauge thresholds");
+    expect(thresholds.textContent).toBe(chips);
+    const graphics = gaugeOption(gauge, 2, chartThemeFor(false)).graphic as {type: string; style: {text: string}}[];
+    expect(graphics.filter(g => g.type === "text").map(g => g.style.text)).toEqual(ends);
   });
   it("keeps toolbox out of time chart options", () => {
     const option = timeseriesOption(panel, result, chartThemeFor(false));
@@ -64,16 +89,14 @@ describe("panel rendering", () => {
     expect(JSON.parse(host.querySelector("output")!.textContent!)).toEqual({ range: "24h", vars: { service: "payment" } });
     expect(host.querySelector('[aria-label="Reset Requests zoom"]')).toBeNull();
   });
-  it.each([false, true])("drops oversized annotation labels while preserving all deploy lines (dark=%s)", dark => {
+  it.each([false, true])("removes oversized text while preserving deploy markers (dark=%s)", dark => {
     const theme = chartThemeFor(dark);
     const deploys = [1000, 1001, 400000].map(at => ({ service: "cart", namespace: "", version: "a-very-long-version-name", at: new Date(at).toISOString() }));
     const got = withAnnotations(timeseriesOption(panel, result, theme), panel, result, { deploys, anomalies: [] }, {}, theme, { width: 270, height: 248 });
     const grid = got.grid as { top: number };
-    const series = got.series as { markLine: { data: { label: { show: boolean; formatter: string; position: string; distance: number; height: number; backgroundColor: string; overflow: string } }[] } }[];
-    const labels = got.graphic as {style:{text:string;backgroundColor:string;stroke:string;overflow:string}}[];
-    expect(labels).toHaveLength(0); expect(grid.top).toBe(12);
-    expect(series[0].markLine.data).toHaveLength(3);
-    expect(series[0].markLine.data.every(mark=>mark.label.show===false)).toBe(true);
+    expect(got.graphic).toEqual([]);
+    expect(grid.top).toBe(36);
+    expect(got.deployMarkers).toHaveLength(3);
   });
   it("merges adjacent same-state buckets, preserves gaps and unknown, and draws only rounded rects", () => {
     const got = analysis.analysisOption({ ...panel, viz: "state_timeline", thresholds: [{ value: 1, status: "warn" }] }, result, chartThemeFor(true));
@@ -81,15 +104,38 @@ describe("panel rendering", () => {
     expect(series.data.map(d => [d.value[0], d.value[3], d.value[4]])).toEqual([[0, 120000, 1], [120000, 180000, 2], [180000, 240000, 0], [300000, 360000, 1], [360000, 420000, 0]]);
     const selection = (series.data[0] as unknown as { selection: Selection }).selection;
     expect(makeDrill({ ...panel, viz: "state_timeline", drill: "traces" }, result, selection)).toMatchObject({ from: new Date(0).toISOString(), to: new Date(120000).toISOString() });
-    expect(series.data[2].itemStyle.color).not.toBe(chartThemeFor(true).muted);
+    expect(series.data[2].itemStyle.color).toBe(chartThemeFor(true).muted);
     const rect = series.renderItem({}, { value: (i: number) => series.data[0].value[i], coord: (v: number[]) => v, size: () => [0, 20], visual: () => "green" });
     expect(rect.type).toBe("rect"); expect(rect.shape.height).toBe(13); expect(rect.shape.r).toBeGreaterThan(0);
     expect(rect.style).toHaveProperty("stroke", undefined); expect(series).not.toHaveProperty("symbol"); expect(got.series).toHaveLength(1);
   });
   it("supplies a four-state icon legend in place of the unknown note", async () => {
     const host = await render(<Viz panel={{ ...panel, viz: "state_timeline" }} result={result} dark={false} height={248} group="g" />);
-    expect(host.querySelector('[aria-label="State legend"]')?.textContent).toBe("● Healthy■ Degraded◆ Unhealthy○ Unknown");
+    const legend = host.querySelector('[aria-label="State legend"]')!;
+    expect(legend.textContent).toBe("HealthyDegradedUnhealthyUnknown");
+    expect(legend.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(4);
     expect(host.textContent).not.toContain("Gaps and gray");
+  });
+  it("sorts inherited numeric status units in a single-column phone table", async () => {
+    const pressure: Frame = {
+      columns: [{name: "pressure", type: "string", role: "measure", unit: "percent"}],
+      rows: 3, values: [["10", "85", "95"]],
+    };
+    const table: Panel = {
+      ...panel, viz: "table", thresholds: [{value: 80, status: "warn"}, {value: 90, status: "bad"}],
+      options: {columns: [{field: "pressure", format: "status"}]},
+    };
+    const host = await render(<Viz panel={table} result={{...result, frame: pressure}} dark={false} height={248} group="g" />);
+    const rows = () => [...host.querySelectorAll("tbody td")].map(cell => cell.textContent);
+    expect(rows()).toEqual(["10.0%", "85.0%", "95.0%"]);
+    await act(async () => within(host).getByRole("button", {name: /Pressure/}).click());
+    expect.soft(rows()).toEqual(["95.0%", "85.0%", "10.0%"]);
+    const sort = within(host).getByRole<HTMLSelectElement>("combobox", {name: "Sort by"});
+    await act(async () => {
+      sort.value = JSON.stringify(["pressure", false]);
+      sort.dispatchEvent(new Event("change", {bubbles: true}));
+    });
+    expect(rows()).toEqual(["10.0%", "85.0%", "95.0%"]);
   });
   it.each([false, true])("uses round duration intervals and recessive grids (dark=%s)", dark => {
     const theme = chartThemeFor(dark);
@@ -139,9 +185,8 @@ describe("panel rendering", () => {
   });
   it("keeps the tiles and error sparkline at their content heights", async () => {
     const host = await render(<Viz panel={{ ...panel, viz: "health" }} result={{ ...result, frame: { ...frame, health: { health: "healthy", counts: { healthy: 2, degraded: 0, unhealthy: 0, unknown: 0 }, service_count: 2, total_spans: 100, requests: 100, request_errors: 0, error_rate: 0, error_trend: [0, 1] } } }} dark={false} height={248} group="g" />);
-    expect(host.querySelector<HTMLElement>('[aria-label^="Service health:"]')!.style.flex).toBe("0 0 auto");
-    expect(host.querySelector<HTMLElement>('[data-health-tiles]')!.style.flex).toBe("0 0 auto");
-    expect(host.querySelector<HTMLElement>('[data-health-trend]')!.style.flex).toBe("0 1 auto");
+    expect(host.querySelector('[data-health-tiles]')!.children).toHaveLength(2);
+    expect(host.querySelector<HTMLElement>('[data-health-trend]')!.style.flexShrink).toBe("0");
   });
 });
 

@@ -5,7 +5,7 @@ import { chart, series } from "./theme";
 
 /* "unknown" is neutral, not alarming: an empty window has nothing to grade, and
    painting it red claims a failure as confidently as green claimed health. */
-export function healthColor(health: string) {
+function healthColor(health: string) {
   if (health === "healthy") return "ok";
   if (health === "degraded") return "warn";
   if (health === "unknown") return "gray";
@@ -25,6 +25,11 @@ export function statusHex(dark: boolean) {
   return { ok: ok[shade], warn: warn[shade], bad: bad[shade], info: info[shade] };
 }
 
+export function healthMarkColor(health: string, dark: boolean) {
+  const tone = healthColor(health);
+  return tone === "gray" ? dark ? chartTheme(true).muted : "#92929A" : statusHex(dark)[tone];
+}
+
 /** Fixed chart-order identity slots. Overflow is muted, never cycled. */
 export function seriesSlot(index: number, dark: boolean) {
   const palette = series[dark ? "dark" : "light"];
@@ -42,11 +47,4 @@ export function healthSymbol(health: string) {
   if (health === "unhealthy") return "diamond";
   if (health === "degraded") return "roundRect";
   return "circle";
-}
-
-/** Shape is the severity channel, so an ungraded node keeps the circle and
- *  says so with its outline instead: a dashed ring reads as "nothing to grade"
- *  without claiming a place in the severity order. */
-export function healthBorderType(health: string) {
-  return health === "unknown" ? "dashed" : "solid";
 }

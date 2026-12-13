@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { withAnnotations } from "../../../panels/annotations";
 import { timeseriesOption, chartThemeFor } from "../../../panels/compile";
 import { EChartCanvas } from "./echart-canvas";
 
@@ -182,7 +183,7 @@ it("keeps nice duration intervals when adapting to native plot height",async()=>
  }finally {await act(async()=>root.unmount());container.remove();}
 });
 
-it.each([120,170,400,16])("bounds native end labels by priority in a %ipx grid after containment",async(height)=>{
+it.each([120,170,400,16])("fits all native end labels or restores the legend in a %ipx grid after containment",async(height)=>{
  const instance=fresh();const top=40;
  const pixel=(index:number)=>top+height*(.5+index*.01);
  Object.assign(instance,{getModel:()=>({getComponent:()=>({coordinateSystem:{getRect:()=>({y:top,height})}})}),convertToPixel:({seriesIndex}:{seriesIndex:number})=>[500,pixel(seriesIndex)]});
@@ -192,9 +193,74 @@ it.each([120,170,400,16])("bounds native end labels by priority in a %ipx grid a
   await act(async()=>root.render(<EChartCanvas option={option} height={height+80} label="Latency"/>));
   const lines=instance.setOption.mock.calls.filter(([o])=>o.series).at(-1)![0].series;
   const labels=lines.flatMap((line:any,index:number)=>line.endLabel.show?[pixel(index)+line.labelLayout.dy]:[]);
-  expect(labels.length).toBe(height===16?1:3);expect(lines[0].endLabel.show).toBe(true);
-  for(const y of labels){expect(y-8).toBeGreaterThanOrEqual(top);expect(y+8).toBeLessThanOrEqual(top+height);}
+  expect(labels.length).toBe(height===16?0:3);
+  for(const y of labels){expect(y).toBeGreaterThanOrEqual(top);expect(y).toBeLessThanOrEqual(top+height);}
   for(let i=0;i<labels.length;i++)for(let j=i+1;j<labels.length;j++)expect(Math.abs(labels[i]-labels[j])).toBeGreaterThanOrEqual(16);
-  expect(option.legend).toMatchObject({show:true});
+  expect(instance.setOption.mock.lastCall![0].legend).toMatchObject({show:height===16});
+  if (height === 16) expect(instance.setOption.mock.lastCall![0].grid.top).toBe(22);
  } finally {await act(async()=>root.unmount());container.remove();}
+});
+
+it("keeps a deselected series hidden when a wider chart could use end labels", async () => {
+  const instance = fresh();
+  const panel = {id: "p", title: "Latency", viz: "timeseries" as const};
+  const result = {id:"p",status:"ok" as const,elapsed_ms:0,frame:{
+    columns:[{name:"time",type:"time" as const,role:"time" as const},
+      ...["p50","p99"].map(name=>({name,type:"number" as const,role:"measure" as const}))],
+    values:[[0,1000],[3,4],[5,6]],rows:2,
+  }};
+  const theme = chartThemeFor(false);
+  const small = timeseriesOption(panel, result, theme, {width:140,height:240});
+  const large = timeseriesOption(panel, result, theme, {width:500,height:240});
+  expect(large.legend).toMatchObject({show:false});
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<EChartCanvas option={small} height={240} label="Latency" />));
+    const select = instance.on.mock.calls.find(([name]) => name === "legendselectchanged")?.[1];
+    select({selected: {p99: false}});
+    await act(async () => root.render(<EChartCanvas option={large} height={240} label="Latency" />));
+    expect(instance.setOption.mock.lastCall?.[0].legend).toMatchObject({show:true,selected:{p99:false}});
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("moves an anomaly chip below a legend restored after native projection", async () => {
+  const instance = fresh();
+  Object.assign(instance, {
+    getModel: () => ({getComponent: () => ({coordinateSystem: {getRect: () => ({x: 60, y: 30, width: 300, height: 180})}})}),
+    convertToPixel: () => [200, 100],
+  });
+  const panel = {id: "p", title: "Latency", viz: "timeseries" as const};
+  const result = {id: "p", status: "ok" as const, elapsed_ms: 0, frame: {
+    columns: [{name: "time", type: "time" as const, role: "time" as const},
+      ...["p25", "p50", "p90", "p99"].map(name => ({name, type: "number" as const, role: "measure" as const}))],
+    values: [[0, 1000], [1, 2], [3, 4], [5, 6], [7, 8]], rows: 2,
+  }};
+  const theme = chartThemeFor(false);
+  const size = {width: 560, height: 248, measureText: () => 145};
+  const base = timeseriesOption(panel, result, theme, size);
+  expect(base.legend).toMatchObject({show: false});
+  expect(base.legendTopIfShown).toBe(42);
+  const option = withAnnotations(base, panel, result, {deploys: [], anomalies: [{
+    service: "checkout", namespace: "shop", kind: "latency", severity: "warn", title: "Slow",
+    from: new Date(200).toISOString(), to: new Date(800).toISOString(),
+  }]}, {}, theme, size);
+  expect(option.graphic).toEqual([expect.objectContaining({annotation: true, top: 13})]);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<EChartCanvas option={option} height={248} label="Latency" />));
+    const restored = instance.setOption.mock.lastCall![0];
+    expect(restored.legend).toMatchObject({show: true});
+    expect(restored.grid.top).toBe(60);
+    expect(restored.graphic).toEqual([expect.objectContaining({annotation: true, top: 43, right: 16})]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
 });

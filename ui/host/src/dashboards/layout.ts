@@ -29,7 +29,7 @@ const contentSized = new Set<Panel["viz"]>([...compactPanels, "table", "logs", "
 
 export const usesContentHeight = (panel: Panel) => contentSized.has(panel.viz) && (panel.grid ? Boolean(panel.grid.auto_height) : !panel.height);
 
-export const contentRows = (height: number) => Math.min(maxRows * unitsPerRow, Math.max(unitsPerRow, Math.ceil((height + margin) / gridUnit)));
+export const contentRows = (height: number, limit = maxRows * unitsPerRow) => Math.min(limit, Math.max(unitsPerRow, Math.ceil((height + margin) / gridUnit)));
 
 export const savedLayout = (layout: Layout) => verticalCompactor.compact(layout.map(item => ({
   ...item, y: Math.round(item.y / unitsPerRow), h: Math.ceil(item.h / unitsPerRow),

@@ -27,8 +27,8 @@
       1790856060000
     ],
     [
-      "prod / GET https://example.test from same-host (all checks run on service hosts; outside reachability unverified)",
-      "prod / GET https://example.test from same-host (all checks run on service hosts; outside reachability unverified)"
+      "example.test",
+      "example.test"
     ],
     [
       2,

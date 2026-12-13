@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DashboardSpec, PanelResult, VarValue } from "../../../panels/types";
 import { EditorView } from "@codemirror/view";
 
-type GridOptions = { children: ReactNode; className: string; width?: number; layouts: { lg: Layout; sm: Layout }; dragConfig: {enabled:boolean;handle:string;cancel:string}; resizeConfig:{enabled:boolean}; rowHeight: number; onBreakpointChange?(breakpoint: string): void; onDragStop(next: Layout): void; onResizeStop(next: Layout): void; onLayoutChange?: (next: Layout) => void };
+type GridOptions = { children: ReactNode; className: string; width?: number; layouts: { lg: Layout; md: Layout; sm: Layout }; dragConfig: {enabled:boolean;handle:string;cancel:string}; resizeConfig:{enabled:boolean}; rowHeight: number; onBreakpointChange?(breakpoint: string): void; onDragStop(next: Layout): void; onResizeStop(next: Layout, oldItem?: Layout[number], newItem?: Layout[number]): void; onLayoutChange?: (next: Layout) => void };
 const grid = vi.hoisted(() => ({ current: undefined as GridOptions | undefined }));
 vi.mock("react-grid-layout", async importOriginal => ({
   ...await importOriginal<typeof import("react-grid-layout")>(),
@@ -24,6 +24,7 @@ const cleanups: (() => void)[] = [];
 const fetchMock = vi.fn<typeof fetch>();
 let measuredWidth = 1200;
 let reportWidth: ((width: number) => void) | undefined;
+let reportContent: ((width: number) => void) | undefined;
 const rendered = (items: Layout): Layout => items.map(item => ({ ...item, y: item.y * unitsPerRow, h: item.h * unitsPerRow }));
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 beforeEach(() => {
@@ -32,11 +33,13 @@ beforeEach(() => {
   grid.current = undefined;
   measuredWidth = 1200;
   reportWidth = undefined;
+  reportContent = undefined;
   vi.stubGlobal("ResizeObserver", class {
     constructor(private callback: ResizeObserverCallback) {}
     observe(target: Element) {
       const report = (width:number) => this.callback([{ target, contentRect: { width } } as ResizeObserverEntry], this as unknown as ResizeObserver);
       if(!target.closest("[data-panel]"))reportWidth=report;
+      if (!reportContent && target.classList.contains("dashboard-panel-intrinsic")) reportContent = report;
       if (measuredWidth > 0) report(measuredWidth);
     }
     unobserve() {}
@@ -238,6 +241,43 @@ it("ignores narrow breakpoint stop events and never dirties or saves the compact
   expect(save().disabled).toBe(true);
   expect(grid.current!.layouts.lg[0]).toMatchObject({ x: 3, w: 6 });
   expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("only uses a resized table's uncapped measurement while its rows are stacked", async () => {
+  let stacked = false;
+  const rect = HTMLElement.prototype.getBoundingClientRect;
+  const boxes = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function(this: HTMLElement) {
+    return this.classList.contains("dashboard-panel-intrinsic") ? new DOMRect(0, 0, 320, stacked ? 2400 : 210) : rect.call(this);
+  });
+  const table: DashboardSpec = {...spec, panels: [{
+    id: "table", title: "Table", viz: "table", grid: {x: 0, y: 0, w: 12, h: 3, auto_height: true},
+  }]};
+  try {
+    const {host} = await render(true, table, false, {results: [{id: "table", status: "ok", elapsed_ms: 0, frame: {
+      columns: [{name: "count", role: "measure", type: "number"}], values: [[10]], rows: 1,
+    }}]});
+    const atWidth = (width: number, stack: boolean) => act(async () => {
+      stacked = stack;
+      // In the browser the table's container query controls whether the header is visible.
+      host.querySelector("thead")!.style.display = stack ? "none" : "";
+      if (stack) expect(getComputedStyle(host.querySelector("thead")!).display).toBe("none");
+      reportWidth!(width);
+      reportContent!(width);
+    });
+    const old = grid.current!.layouts.lg[0];
+    const resized = {...old, h: old.h + unitsPerRow};
+    await act(async () => grid.current!.onResizeStop([resized], old, resized));
+    expect(grid.current!.layouts.lg[0].h).toBe(resized.h);
+    await atWidth(512, true);
+    expect(grid.current!.width).toBe(512);
+    expect(gridPixels(grid.current!.layouts.sm[0].h)).toBeGreaterThan(2400);
+    await atWidth(900, false);
+    expect(grid.current!.layouts.md[0].h).toBe(3 * unitsPerRow);
+    await atWidth(1200, false);
+    expect(grid.current!.layouts.lg[0].h).toBe(resized.h);
+  } finally {
+    boxes.mockRestore();
+  }
 });
 
 it("loads the latest dashboard on conflict and clears errors when leaving edit mode", async () => {

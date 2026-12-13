@@ -125,23 +125,20 @@ test("all fifteen dashboard panels settle with valid geometry", async ({ page })
     await cardGeometry(card);
     if (panel.viz === "service_map") await mapGeometry(card);
   }
-  // Annotation chips are canvas text; hovering them exposes the authored deploy
-  // details as HTML text. Inspect that text without reading any canvas pixels.
   const timeseries = page.locator('.mantine-Paper-root[data-panel="timeseries"]');
   await timeseries.scrollIntoViewIfNeeded();
-  const plot = await bounds(timeseries.locator('[role="img"]').first());
-  const deploy = timeseries.getByText(/checkout · 1\.1\.0 · /);
-  await expect.poll(async () => {
-    for (const y of [8, 20, 32, 44]) {
-      for (let x = plot.width - 12; x > plot.width / 2; x -= 12) {
-        await page.mouse.move(plot.x + x, plot.y + y);
-        await page.waitForTimeout(50);
-        if (await deploy.first().isVisible()) return true;
-      }
-    }
-    return false;
-  }, { timeout: 30_000, message: "A time-series deploy annotation exposes checkout 1.1.0 as text" }).toBe(true);
+  const marker = timeseries.getByRole("button", {name: /Deploy checkout 1\.1\.0/});
+  const deploy = page.getByRole("tooltip").filter({hasText: /checkout · 1\.1\.0 · /});
+  await expect(marker, "A time-series deploy annotation exposes checkout 1.1.0 as text").toBeVisible();
+  await marker.hover();
+  await expect(deploy).toBeVisible();
   await page.mouse.move(0, 0);
+  await expect(deploy).toBeHidden();
+  await timeseries.getByRole("application").focus();
+  await page.keyboard.press("Tab");
+  await expect(marker).toBeFocused();
+  await expect(deploy).toBeVisible();
+  await marker.blur();
   await expect(page.locator('[aria-label="Loading panel"], [aria-label="Refreshing"]')).toHaveCount(0);
   // Compare every card in one coordinate system after lazy content has settled.
   for (const panel of spec.panels) cards.push(await bounds(page.locator(`.mantine-Paper-root[data-panel="${panel.id}"]`)));

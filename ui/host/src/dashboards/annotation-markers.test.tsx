@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { exactTimestamp, formatTimestampRange } from "../../../format";
-import { withAnnotations, type AnnotationsResponse } from "../../../panels/annotations";
+import { positionDeployMarkers, withAnnotations, type DeployMarker, type AnnotationsResponse } from "../../../panels/annotations";
 import { chartThemeFor } from "../../../panels/compile";
 import type { Panel, PanelResult } from "../../../panels/types";
 const panel: Panel = { id: "p", title: "P", viz: "timeseries", query: { from: "spans", where: ["service = $service"], measures: ["count()"] } };
 const result: PanelResult = { id: "p", status: "ok", elapsed_ms: 1, from_ms: 0, to_ms: 10000, annotation_scope: { services: [{ namespace: "shop", service: "checkout" }] } };
 describe("annotations and formats", () => {
-  it("draws matching deploy lines and anomaly bands, retaining thresholds", () => {
+  it("draws matching deploy markers and anomaly bands, retaining thresholds", () => {
     const option = { series: [{ type: "line", markLine: { data: [{ yAxis: 3 }] } }] };
     const annotations = { deploys: [{ namespace: "shop", service: "checkout", version: "v2", at: new Date(1000).toISOString() }, { namespace: "shop", service: "frontend", version: "v3", at: new Date(2000).toISOString() }], anomalies: [{ namespace: "shop", service: "checkout", kind: "latency", from: new Date(3000).toISOString(), to: new Date(5000).toISOString(), title: "Slow", severity: "bad" }] };
     const got = withAnnotations(option, panel, result, annotations, { service: "checkout" }, chartThemeFor(false));
-    const series = (got.series as { markLine: { data: unknown[] }; markArea: { data: unknown[] } }[])[0]; expect(series.markLine.data).toHaveLength(2); expect(series.markArea.data).toHaveLength(1);
+    const series = (got.series as { markLine: { data: unknown[] }; markArea: { data: unknown[] } }[])[0]; expect(series.markLine.data).toEqual([{ yAxis: 3 }]); expect(got.deployMarkers).toHaveLength(1); expect(series.markArea.data).toHaveLength(1);
   });
 });
 
@@ -25,20 +25,19 @@ const history: AnnotationsResponse = {
   ],
   anomalies: [{ namespace: "shop", service: "checkout", kind: "latency", from: at(-1000), to: at(11000), title: "Slow", severity: "bad" }],
 };
-type Mark = { xAxis: number; lineStyle: { type: string }; tooltip: { formatter(): string } };
 type Area = [{ xAxis: number; itemStyle: { color: string; opacity: number }; tooltip: { formatter(): string } }, { xAxis: number }];
 function markers(data: PanelResult = result, viz: Panel["viz"] = "timeseries", annotations = history) {
   const got = withAnnotations({ series: [{ type: "line" }], tooltip: { trigger: "axis" } }, { ...panel, viz }, data, annotations, { service: "unrelated" }, theme);
-  return got as { tooltip: { renderMode: string }; series: { markLine: { silent: boolean; data: Mark[] }; markArea: { silent: boolean; data: Area[] } }[] };
+  return got as { tooltip: { renderMode: string }; deployMarkers?: DeployMarker[]; series: { markArea: { silent: boolean; data: Area[] } }[] };
 }
 
 describe("annotation scope and windows", () => {
   it("reserve the top lane without mutating the base", () => {
     const option = {grid:{top:12,left:8,right:16,bottom:8},series:[{type:"line"}]};
-    const got = withAnnotations(option,panel,result,history,{},theme) as {grid:{top:number};toolbox?:unknown;series:{markLine:{data:{label:{position:string;distance:number;rotate:number;verticalAlign:string}}[]}}[]};
+    const got = withAnnotations(option,panel,result,history,{},theme) as {grid:{top:number};toolbox?:unknown;deployMarkers: DeployMarker[]};
     expect(got.toolbox).toBeUndefined();
-    expect(got.grid.top).toBe(30);
-    expect(got.series[0].markLine.data[0].label).toEqual({show:false});
+    expect(got.grid.top).toBe(54);
+    expect(got.deployMarkers.map(marker => marker.time)).toEqual([1000, 4000]);
     expect(option.grid.top).toBe(12);
   });
   it("preserves tooltip mode when no annotation markers match", () => {
@@ -58,29 +57,28 @@ describe("annotation scope and windows", () => {
   });
   it.each(["timeseries", "heatmap", "state_timeline"] as const)("draws all in-window records with nil scope on %s", viz => {
     const got = markers({ ...result, annotation_scope: undefined }, viz);
-    expect(got.series[0].markLine.data).toHaveLength(4);
+    expect(got.deployMarkers).toHaveLength(4);
     expect(got.series[0].markArea.data).toHaveLength(1);
   });
   it("uses the checked scope rather than a dashboard service variable", () => {
     const got = markers();
-    expect(got.series[0].markLine.data.map(mark => mark.xAxis)).toEqual([1000, 4000]);
-    expect(got.series[0].markLine.data[0].lineStyle.type).toBe("dashed");
-    expect(got.series[0].markLine.data[0].tooltip.formatter()).toBe(`checkout · v2 · ${exactTimestamp(1000)}`);
+    expect(got.deployMarkers?.map(mark => mark.time)).toEqual([1000, 4000]);
+    expect(got.deployMarkers?.[0].details).toBe(`shop/checkout · v2 · ${exactTimestamp(1000)}`);
     const band = got.series[0].markArea.data[0];
     expect(band[0].xAxis).toBe(0); expect(band[1].xAxis).toBe(10000);
     expect(band[0].itemStyle).toEqual({ color: theme.status.warn, opacity: .09 });
     expect(band[0].tooltip.formatter()).toBe(`shop/checkout · Slow · bad · latency · ${exactTimestamp(-1000)} – ${exactTimestamp(11000)}`);
     expect(got.tooltip.renderMode).toBe("html");
-    expect(got.series[0].markLine.silent).toBe(false); expect(got.series[0].markArea.silent).toBe(false);
+    expect(got.series[0].markArea.silent).toBe(false);
   });
   it("enforces namespaces and keeps an empty checked scope empty", () => {
-    expect(markers({ ...result, annotation_scope: { ...result.annotation_scope!, namespace_scoped: true } }).series[0].markLine.data.map(mark => mark.xAxis)).toEqual([1000]);
+    expect(markers({ ...result, annotation_scope: { ...result.annotation_scope!, namespace_scoped: true } }).deployMarkers?.map(mark => mark.time)).toEqual([1000]);
     const empty = markers({ ...result, annotation_scope: { services: [] } });
-    expect(empty.series[0].markLine.data).toHaveLength(0); expect(empty.series[0].markArea.data).toHaveLength(0);
+    expect(empty.deployMarkers).toBeUndefined(); expect(empty.series[0].markArea.data).toHaveLength(0);
   });
   it("uses half-open windows for deploys and overlapping anomaly bands", () => {
     const got = markers({ ...result, from_ms: 1000, to_ms: 4000 });
-    expect(got.series[0].markLine.data.map(mark => mark.xAxis)).toEqual([1000]);
+    expect(got.deployMarkers?.map(mark => mark.time)).toEqual([1000]);
     expect(got.series[0].markArea.data[0].map(bound => bound.xAxis)).toEqual([1000, 4000]);
     const touching = { deploys: [], anomalies: [
       { ...history.anomalies[0], from: at(-1000), to: at(0) },
@@ -159,4 +157,21 @@ it.each([false, true])("renders repeated 15-minute checks as one faint band with
     expect(areas[0][0].tooltip.formatter()).toContain(`${exactTimestamp(source.from)} – ${exactTimestamp(source.to)}`);
   }
   expect(anomalies[0].from).toBe(at(start + 59 * 60000));
+});
+
+it("projects each deploy to the plot and clamps the glyph at either edge", () => {
+  const markers = history.deploys.slice(0, 3).map(({at, version}) => ({time: Date.parse(at), name: version, details: version, color: theme.muted}));
+  const plot = {x: 30, y: 45, width: 100};
+  const glyphs = positionDeployMarkers(markers, plot, time => (time - 1000) / 10);
+  expect(glyphs.map(glyph => [glyph.x, glyph.y, glyph.markers.map(marker => marker.name)])).toEqual([[42, 21, ["v2"]], [100, 21, ["v3", "v4"]]]);
+});
+
+it("preserves every release's details in one marker at a shared timestamp", () => {
+  const deploys = history.deploys.slice(0, 2).map(deploy => ({...deploy, at: at(1000)}));
+  const data = markers({...result, annotation_scope: undefined}, "timeseries", {deploys, anomalies: []});
+  const glyphs = positionDeployMarkers(data.deployMarkers!, {x: 30, y: 45, width: 100}, () => 80);
+  expect(glyphs).toEqual([{x: 80, y: 21, markers: [
+    expect.objectContaining({name: "Deploy checkout v2", details: `shop/checkout · v2 · ${exactTimestamp(1000)}`}),
+    expect.objectContaining({name: "Deploy frontend v3", details: `shop/frontend · v3 · ${exactTimestamp(1000)}`}),
+  ]}]);
 });

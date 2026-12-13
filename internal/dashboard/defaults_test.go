@@ -114,10 +114,22 @@ func TestDefaultRequestStatsAgreeWithHealth(t *testing.T) {
 				status = "STATUS_CODE_ERROR"
 			}
 			id := fmt.Sprint(len(spans))
+			namespace := "ns"
+			if i == 9 {
+				namespace = "other"
+			}
 			spans = append(spans, telemetry.Span{
-				Namespace: "ns", ServiceName: "api", Kind: "SPAN_KIND_SERVER", TraceID: id, SpanID: id, StatusCode: status,
+				Namespace: namespace, ServiceName: "api", Kind: "SPAN_KIND_SERVER", TraceID: id, SpanID: id, StatusCode: status,
 				StartUnixNanos: at.UnixNano(), EndUnixNanos: at.Add(5 * time.Millisecond).UnixNano(), DurationMS: 5, IngestedAt: at.UnixNano(),
 			})
+			if i == 0 {
+				// A failed downstream call is telemetry, but not a served request.
+				client := spans[len(spans)-1]
+				client.SpanID += "-client"
+				client.Kind = "SPAN_KIND_CLIENT"
+				client.StatusCode = "STATUS_CODE_ERROR"
+				spans = append(spans, client)
+			}
 		}
 	}
 	if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: "request-stats", Spans: spans}); err != nil {
@@ -143,6 +155,21 @@ func TestDefaultRequestStatsAgreeWithHealth(t *testing.T) {
 			rate := results["requests"].Frame.Totals[1].(float64)
 			if got := rate * tc.seconds; math.Abs(got-float64(health.Requests)) > 1e-9 {
 				t.Errorf("requests stat implies %g requests, health counted %d", got, health.Requests)
+			}
+			spec := DefaultSpec()
+			end := start.Add(time.Hour)
+			spec.Time = query.Time{From: &start, To: &end}
+			for _, p := range spec.Panels {
+				if p.ID == "service_health" {
+					p.Query.Limit = 1
+				}
+			}
+			limited, err := e.Run(t.Context(), query.RunRequest{Dashboard: spec, Panels: []string{"service_health"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := limited[0].Frame.Health; got.Requests != health.Requests || got.ErrorRate != health.ErrorRate {
+				t.Errorf("limited health counted %d requests at %v%%, want %d at %v%%", got.Requests, got.ErrorRate, health.Requests, health.ErrorRate)
 			}
 		})
 	}
@@ -224,15 +251,24 @@ func TestDefaultSystemPanelsShowCapacitySilenceVantageAndVersions(t *testing.T) 
 	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	results := runDefault(t, e, d, start, start.Add(2*time.Minute))
+	results := runDefault(t, e, d, start, start.Add(2*time.Minute-time.Nanosecond))
+	if got := defaultValues(t, results["hosts"], "status"); !reflect.DeepEqual(got, []any{"Unhealthy", "Degraded"}) {
+		t.Errorf("host status = %v", got)
+	}
+	if got := defaultValues(t, results["containers"], "status")[0]; got != "Unhealthy" {
+		t.Errorf("container status = %v", got)
+	}
+	if got := defaultValues(t, results["check_latency"], "endpoint_from")[0]; got != "example.test" {
+		t.Errorf("check latency label = %q", got)
+	}
 	if !reflect.DeepEqual(defaultValues(t, results["hosts"], "host"), []any{"bad", "warn"}) || !reflect.DeepEqual(defaultValues(t, results["hosts"], "cpu_percent"), []any{75.0, 75.0}) || !reflect.DeepEqual(defaultValues(t, results["hosts"], "filesystem_percent"), []any{90.0, 80.0}) {
 		t.Fatalf("hosts: %+v", results["hosts"].Frame)
 	}
 	if defaultValues(t, results["containers"], "memory_percent")[0] != 90.0 || defaultValues(t, results["containers"], "cpu_percent")[0] != 90.0 {
 		t.Fatalf("containers: %+v", results["containers"].Frame)
 	}
-	if defaultValues(t, results["check_latency"], "latency")[0] != 250.0 || !strings.Contains(defaultValues(t, results["check_states"], "endpoint_from")[0].(string), "all checks run on service hosts") {
-		t.Fatal("latency or local vantage warning missing")
+	if defaultValues(t, results["check_latency"], "latency")[0] != 250.0 {
+		t.Fatal("unexpected check latency")
 	}
 	if !reflect.DeepEqual(defaultValues(t, results["versions"], "version"), []any{"v2", "v1.5", "v1"}) || defaultValues(t, results["versions"], "first_seen")[0] != start.Add(time.Minute).UnixMilli() || defaultValues(t, results["versions"], "runtime_name")[2] != "Go" || defaultValues(t, results["versions"], "sdk_version")[2] != "1.40" {
 		t.Fatalf("versions: %+v", results["versions"].Frame)
@@ -247,11 +283,65 @@ func TestDefaultSystemPanelsShowCapacitySilenceVantageAndVersions(t *testing.T) 
 		if values[len(values)-1] != state {
 			t.Fatalf("%s: %+v", end, results["check_states"].Frame)
 		}
-		if state == "no recent result" && (defaultValues(t, results["containers"], "reporting")[0] != "not reporting" || defaultValues(t, results["containers"], "status")[0] != 100.0) {
+		if state == "no recent result" && defaultValues(t, results["containers"], "status")[0] != "Not reporting" {
 			t.Fatal("stopped container not marked bad")
 		}
-		if defaultValues(t, results["hosts"], "reporting")[0] != "not reporting" || defaultValues(t, results["hosts"], "status")[0] != 100.0 {
+		if defaultValues(t, results["hosts"], "status")[0] != "Not reporting" {
 			t.Fatal("stopped host not marked bad")
+		}
+	}
+}
+
+func TestDefaultChecksKeepDistinctMethodsAndSchemes(t *testing.T) {
+	e, repo, d := defaultFixture(t)
+	start := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	var metrics []telemetry.Metric
+	for minute := -1; minute < 2; minute++ {
+		for _, check := range []struct {
+			method, url     string
+			status, latency float64
+		}{
+			{"GET", "https://example.test/health", 1, 20},
+			{"POST", "https://example.test/health", 0, 90},
+			{"GET", "http://example.test/health", 1, 10},
+			{"GET", "https://example.test/ready", 1, 30},
+			{"", "https://first.test/health", 1, 40},
+			{"", "https://second.test/health", 1, 50},
+		} {
+			for _, name := range []string{"httpcheck.status", "httpcheck.duration"} {
+				at := start.Add(time.Duration(minute) * time.Minute).UnixNano()
+				m := telemetry.Metric{Namespace: "prod / blue", Name: name, Type: "gauge", Unit: "1",
+					Value: check.status, TimeUnixNanos: at, EventUnixNanos: at, IngestedAt: at,
+					Attributes: map[string]any{"http.url": check.url, "http.method": check.method, "http.status_class": "2xx"},
+					Resource:   map[string]any{"host.name": "collector"}}
+				if name == "httpcheck.duration" {
+					m.Unit, m.Value = "ms", check.latency
+				}
+				m.SeriesID = telemetry.MetricSeriesID(m)
+				metrics = append(metrics, m)
+			}
+		}
+	}
+	if err := repo.Commit(t.Context(), telemetrystore.Batch{ID: "check-identities", Metrics: metrics}); err != nil {
+		t.Fatal(err)
+	}
+	results := runDefault(t, e, d, start, start.Add(90*time.Second))
+	want := map[string]float64{"GET http://example.test/health": 10, "GET https://example.test/health": 20, "POST example.test/health": 90, "example.test/ready": 30, "first.test/health": 40, "second.test/health": 50}
+	for panel, column := range map[string]string{"check_latency": "latency", "check_states": "failure"} {
+		labels, values := defaultValues(t, results[panel], "endpoint_from"), defaultValues(t, results[panel], column)
+		got := make(map[string]float64)
+		for i, label := range labels {
+			value := values[i].(float64)
+			if _, seen := got[label.(string)]; !seen {
+				got[label.(string)] = value
+			}
+		}
+		expected := want
+		if panel == "check_states" {
+			expected = map[string]float64{"GET http://example.test/health": 0, "GET https://example.test/health": 0, "POST example.test/health": 1, "example.test/ready": 0, "first.test/health": 2, "second.test/health": 2}
+		}
+		if !reflect.DeepEqual(got, expected) {
+			t.Errorf("%s = %v, want %v", panel, got, expected)
 		}
 	}
 }
@@ -439,15 +529,10 @@ func TestDefaultCapacityPreservesRetriesCountersNamespacesAndFreshness(t *testin
 			if got := defaultValues(t, result, "namespace"); !reflect.DeepEqual(got, []any{"alpha", "beta"}) {
 				t.Fatalf("%s at %s: namespaces %v", result.ID, offset, got)
 			}
-			state := "reporting"
-			if offset >= 3*time.Minute {
-				state = "not reporting"
-				if got := defaultValues(t, result, "status"); !reflect.DeepEqual(got, []any{100.0, 100.0}) {
+			for _, got := range defaultValues(t, result, "status") {
+				if (got == "Not reporting") != (offset >= 3*time.Minute) {
 					t.Fatalf("%s at %s: status %v", result.ID, offset, got)
 				}
-			}
-			if got := defaultValues(t, result, "reporting"); !reflect.DeepEqual(got, []any{state, state}) {
-				t.Fatalf("%s at %s: reporting %v", result.ID, offset, got)
 			}
 			cpu := []any{75.0, 25.0}
 			if result.ID == "containers" {
@@ -565,7 +650,13 @@ func TestDefaultContainersUseScopeCPUUnitsAndReportedLimitsForStatus(t *testing.
 			if row < 0 {
 				t.Fatal("container missing")
 			}
-			for column, want := range map[string]any{"cpu_percent": tt.wantCPU, "status": tt.wantStatus, "measurement": tt.measurement, "reporting": "reporting"} {
+			statuses := map[string]any{"docker-small": "Healthy", "one-core-warning": "Degraded", "two-core-limit": "Unhealthy", "neither-limit": nil}
+			if want, ok := statuses[tt.name]; ok {
+				if got := defaultValues(t, result, "status")[row]; got != want {
+					t.Errorf("status: got %v, want %v", got, want)
+				}
+			}
+			for column, want := range map[string]any{"cpu_percent": tt.wantCPU, "pressure": tt.wantStatus, "measurement": tt.measurement} {
 				got := defaultValues(t, result, column)[row]
 				if number, ok := want.(float64); ok {
 					if value, ok := got.(float64); ok && math.Abs(value-number) <= 1e-12 {
@@ -595,7 +686,7 @@ func TestDefaultCapacityKeepsSlowReportingCadence(t *testing.T) {
 		}
 	}
 	result := runDefault(t, e, d, start, start.Add(90*time.Minute))["hosts"]
-	if got := defaultValues(t, result, "reporting"); len(got) != 1 || got[0] != "reporting" {
+	if got := defaultValues(t, result, "status"); len(got) != 1 || got[0] == "Not reporting" {
 		t.Fatalf("slow cadence: %+v", result.Frame)
 	}
 	if got := defaultValues(t, result, "last_seen"); got[0] != start.Add(time.Hour).UnixMilli() {

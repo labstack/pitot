@@ -1,6 +1,19 @@
 package dashboard
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
+
+// Qualify an endpoint only when the displayed host and path are ambiguous.
+const checkLabelFields = `coalesce(nullif(method,''),'Unknown method') AS verb,
+ coalesce(nullif(regexp_replace(regexp_replace(url,'^[A-Za-z][A-Za-z0-9+.-]*://([^/@]*@)?',''),'[?#].*$',''),''),'Unknown endpoint') AS endpoint,
+ lower(regexp_extract(url,'^([A-Za-z][A-Za-z0-9+.-]*)://',1)) AS scheme`
+
+const checkNameSQL = `(CASE WHEN count(DISTINCT namespace) OVER ()>1 AND namespace<>'' THEN namespace||' / ' ELSE '' END)||
+ CASE WHEN count(DISTINCT verb) OVER (PARTITION BY namespace,host,endpoint)>1 THEN verb||' ' ELSE '' END||
+ CASE WHEN count(DISTINCT scheme) OVER (PARTITION BY namespace,host,endpoint,verb)>1 AND scheme<>'' THEN scheme||'://' ELSE '' END||endpoint||
+ CASE WHEN count(DISTINCT coalesce(host,'')) OVER ()>1 THEN ' from '||coalesce(nullif(host,''),'Unknown vantage') ELSE '' END`
 
 // SQL for the saved default dashboard, executed through the ordinary panel guard.
 // Merge grid cells with observations instead of ASOF: low cardinality estimates
@@ -13,11 +26,9 @@ const reachabilitySQL = `WITH raw AS (
  AND bucket>=time_bucket(INTERVAL '1 minute',make_timestamp_ns(epoch_ns($__from::TIMESTAMP_NS)-600000000000)) AND bucket<$__to::TIMESTAMP_NS
  AND p.time>=make_timestamp_ns(epoch_ns($__from::TIMESTAMP_NS)-600000000000)::TIMESTAMPTZ_NS AND p.time<$__to::TIMESTAMP_NS::TIMESTAMPTZ_NS),
  keyed AS (SELECT * FROM raw),
- check_hosts AS (SELECT DISTINCT namespace,host FROM keyed WHERE $__window(time)),
- service_hosts AS (SELECT DISTINCT s.namespace,s.host FROM (SELECT namespace,resource['host.name']::VARCHAR AS host FROM resource_rollup WHERE $__window(bucket) AND signal='spans' AND service IS NOT NULL AND service<>'') s
- SEMI JOIN (SELECT namespace,host FROM check_hosts WHERE host<>'') c ON s.namespace=c.namespace AND s.host=c.host),
- vantage AS (SELECT count(*)>0 AND bool_and(coalesce(host<>'',false) AND EXISTS (SELECT 1 FROM service_hosts s WHERE s.namespace=check_hosts.namespace AND s.host=check_hosts.host)) AS all_local FROM check_hosts),
- inventory AS (SELECT DISTINCT entity,endpoint_from||CASE WHEN all_local THEN ' (all checks run on service hosts; outside reachability unverified)' ELSE '' END AS endpoint_from FROM keyed CROSS JOIN vantage WHERE $__window(time)),
+ check_metadata AS (SELECT DISTINCT entity,namespace,host,regexp_extract(substr(endpoint_from,length(namespace||' / ')+1),'^(method unknown|[^ ]*) (.*?) from ',['method','url']) AS endpoint FROM keyed WHERE $__window(time)),
+ check_labels AS (SELECT entity,namespace,host,` + checkLabelFields + ` FROM (SELECT entity,namespace,host,endpoint.method AS method,endpoint.url AS url FROM check_metadata)),
+ inventory AS (SELECT entity,` + checkNameSQL + ` AS endpoint_from FROM check_labels),
  attempts AS (SELECT entity,time,CASE max(flag) WHEN 2 THEN 2 WHEN 1 THEN 0 ELSE 1 END AS failure FROM keyed GROUP BY entity,time),
  gaps AS (SELECT *,epoch_ns(time::TIMESTAMP_NS)::HUGEINT-epoch_ns(lag(time) OVER (PARTITION BY entity ORDER BY time)::TIMESTAMP_NS)::HUGEINT AS gap_ns FROM attempts),
  cadence AS (SELECT *,last_value(CASE WHEN gap_ns>0 THEN gap_ns END IGNORE NULLS) OVER (PARTITION BY entity ORDER BY time) AS interval_ns FROM gaps),
@@ -32,19 +43,21 @@ const reachabilitySQL = `WITH raw AS (
  CASE WHEN g.latest.interval_ns IS NULL OR g.latest.failure=2 THEN 2 WHEN epoch_ns(g.event_at::TIMESTAMP_NS)::HUGEINT-epoch_ns(g.latest.time::TIMESTAMP_NS)::HUGEINT>=2*g.latest.interval_ns THEN 2 ELSE g.latest.failure END::DOUBLE AS failure,
  CASE WHEN g.latest.interval_ns IS NULL THEN 'reporting interval unknown' WHEN epoch_ns(g.event_at::TIMESTAMP_NS)::HUGEINT-epoch_ns(g.latest.time::TIMESTAMP_NS)::HUGEINT>=2*g.latest.interval_ns THEN 'no recent result' WHEN g.latest.failure=2 THEN 'check metadata unsupported or missing' WHEN g.latest.failure=1 THEN 'down' ELSE 'reachable' END AS state
  FROM carried g WHERE g.row_kind=0),
- ranked AS (SELECT *,arg_max(failure,time) OVER (PARTITION BY entity) AS current_failure FROM states)
+ displayed AS (SELECT time,endpoint_from,max(failure) AS failure,arg_max(state,failure ORDER BY state) AS state FROM states GROUP BY time,endpoint_from),
+ ranked AS (SELECT *,arg_max(failure,time) OVER (PARTITION BY endpoint_from) AS current_failure FROM displayed)
  SELECT time,endpoint_from,failure,state FROM ranked ORDER BY current_failure DESC,time DESC,endpoint_from`
 
 const checkLatencySQL = `WITH snapshots AS (
- SELECT series_id,namespace||' / '||coalesce(method,'method unknown')||' '||coalesce(url,'endpoint unknown')||' from '||coalesce(host,'vantage unknown') AS endpoint_from,unit,
+ SELECT series_id,namespace,url,method,host,unit,
  CASE WHEN last_finite_point.time<$__to::TIMESTAMP_NS::TIMESTAMPTZ_NS THEN last_finite_point
  WHEN previous_finite_point.time<$__to::TIMESTAMP_NS::TIMESTAMPTZ_NS THEN previous_finite_point
  WHEN first_finite_point.time<$__to::TIMESTAMP_NS::TIMESTAMPTZ_NS THEN first_finite_point END point
  FROM receiver_rollup WHERE name='httpcheck.duration' AND type IN ('gauge','updown')
  AND bucket>=time_bucket(INTERVAL '1 minute',make_timestamp_ns(epoch_ns($__from::TIMESTAMP_NS)-300000000000)) AND bucket<$__to::TIMESTAMP_NS),
- points AS (SELECT series_id,endpoint_from,point.time AS time,point.value*CASE unit WHEN 's' THEN 1000 WHEN 'ms' THEN 1 WHEN 'us' THEN .001 WHEN 'µs' THEN .001 WHEN 'ns' THEN .000001 END AS duration_ms
+ points AS (SELECT series_id,namespace,url,method,host,point.time AS time,point.value*CASE unit WHEN 's' THEN 1000 WHEN 'ms' THEN 1 WHEN 'us' THEN .001 WHEN 'µs' THEN .001 WHEN 'ns' THEN .000001 END AS duration_ms
  FROM snapshots WHERE point.time>=make_timestamp_ns(epoch_ns($__from::TIMESTAMP_NS)-300000000000)::TIMESTAMPTZ_NS),
- inventory AS (SELECT DISTINCT series_id,endpoint_from FROM points WHERE $__window(time)),
+ check_labels AS (SELECT DISTINCT series_id,namespace,host,` + checkLabelFields + ` FROM points WHERE $__window(time)),
+ inventory AS (SELECT series_id,` + checkNameSQL + ` AS endpoint_from FROM check_labels),
  buckets AS (SELECT b::TIMESTAMPTZ_NS AS time,least((b+INTERVAL '1 minute')::TIMESTAMPTZ_NS,$__to::TIMESTAMP_NS::TIMESTAMPTZ_NS) AS at
  FROM generate_series(time_bucket(INTERVAL '1 minute',$__from::TIMESTAMP_NS),$__to::TIMESTAMP_NS,INTERVAL '1 minute') t(b) WHERE b::TIMESTAMPTZ_NS < $__to::TIMESTAMP_NS::TIMESTAMPTZ_NS),
  grid AS (SELECT * FROM inventory CROSS JOIN buckets),
@@ -52,7 +65,7 @@ const checkLatencySQL = `WITH snapshots AS (
  struct_pack(time:=time,duration_ms:=duration_ms) AS observation FROM points
  UNION ALL SELECT series_id,g.at,0,time,endpoint_from,NULL FROM grid g),
  carried AS (SELECT *,last_value(observation IGNORE NULLS) OVER (PARTITION BY series_id ORDER BY event_at,row_kind ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS latest FROM events)
- SELECT time,endpoint_from,sum(CASE WHEN latest.time>=make_timestamp_ns(epoch_ns(event_at::TIMESTAMP_NS)-300000000000)::TIMESTAMPTZ_NS THEN latest.duration_ms END)::DOUBLE AS latency
+ SELECT time,endpoint_from,max(CASE WHEN latest.time>=make_timestamp_ns(epoch_ns(event_at::TIMESTAMP_NS)-300000000000)::TIMESTAMPTZ_NS THEN latest.duration_ms END)::DOUBLE AS latency
  FROM carried WHERE row_kind=0 GROUP BY time,endpoint_from ORDER BY time DESC,endpoint_from`
 
 // Bounded, retry-deduplicated witnesses supply recent capacity and cadence.
@@ -99,6 +112,17 @@ const reportingSQL = `CASE WHEN i.host IS NULL OR i.host='' /* identity */ THEN 
  WHEN c.interval_ns IS NULL THEN 'reporting interval unknown'
  WHEN epoch_ns($__to::TIMESTAMP_NS)::HUGEINT-epoch_ns(c.last_seen::TIMESTAMP_NS)::HUGEINT >= 2*c.interval_ns THEN 'not reporting' ELSE 'reporting' END`
 
+const (
+	capacityDegraded  = 80
+	capacityUnhealthy = 90
+)
+
+var capacityStatusSQL = fmt.Sprintf(`CASE WHEN reporting<>'reporting' THEN 'Not reporting' WHEN pressure IS NULL THEN NULL
+ WHEN pressure>=%d THEN 'Unhealthy' WHEN pressure>=%d THEN 'Degraded' ELSE 'Healthy' END`, capacityUnhealthy, capacityDegraded)
+
+// Match the dashboard Status column's descending severity order.
+const capacityStatusOrderSQL = `CASE status WHEN 'Unhealthy' THEN 4 WHEN 'Not reporting' THEN 3 WHEN 'Degraded' THEN 2 WHEN 'Healthy' THEN 1 ELSE 0 END DESC`
+
 func hostCapacitySQL() string {
 	return capacityCTE(false) + `,
  cpu_minutes AS (SELECT namespace,host,series_id,state,temporality,
@@ -128,10 +152,12 @@ func hostCapacitySQL() string {
  memory AS (SELECT namespace,entity,100.0*sum(value) FILTER (WHERE state='used')/nullif(sum(value),0) AS memory_percent FROM latest WHERE name='system.memory.usage' GROUP BY namespace,entity),
  mounts AS (SELECT namespace,entity,mountpoint,device,sum(value) FILTER (WHERE state IN ('used','reserved')) AS used_bytes,sum(value) AS total_bytes FROM latest WHERE name='system.filesystem.usage' GROUP BY namespace,entity,mountpoint,device),
  fullest AS (SELECT *,100.0*used_bytes/nullif(total_bytes,0) AS filesystem_percent FROM mounts QUALIFY row_number() OVER (PARTITION BY namespace,entity ORDER BY filesystem_percent DESC NULLS LAST,mountpoint,device)=1),
- results AS (SELECT i.namespace,i.host,` + strings.ReplaceAll(reportingSQL, "/* identity */", "") + ` AS reporting,cpu.cpu_percent,m.memory_percent,f.filesystem_percent,f.mountpoint,f.used_bytes,f.total_bytes,coalesce(c.last_seen,i.observed) AS last_seen FROM inventory i LEFT JOIN cadence c USING(namespace,entity) LEFT JOIN cpu USING(namespace,entity) LEFT JOIN memory m USING(namespace,entity) LEFT JOIN fullest f USING(namespace,entity))
- SELECT namespace,host,CASE WHEN reporting<>'reporting' THEN 100 ELSE greatest(cpu_percent,memory_percent,filesystem_percent) END::DOUBLE AS status,reporting,cpu_percent,memory_percent,filesystem_percent,mountpoint,used_bytes,total_bytes,last_seen,
+ results AS (SELECT i.namespace,i.host,` + strings.ReplaceAll(reportingSQL, "/* identity */", "") + ` AS reporting,cpu.cpu_percent,m.memory_percent,f.filesystem_percent,f.mountpoint,f.used_bytes,f.total_bytes,coalesce(c.last_seen,i.observed) AS last_seen,
+ greatest(cpu.cpu_percent,m.memory_percent,f.filesystem_percent)::DOUBLE AS pressure
+ FROM inventory i LEFT JOIN cadence c USING(namespace,entity) LEFT JOIN cpu USING(namespace,entity) LEFT JOIN memory m USING(namespace,entity) LEFT JOIN fullest f USING(namespace,entity))
+ SELECT namespace,host,` + capacityStatusSQL + ` AS status,pressure,cpu_percent,memory_percent,filesystem_percent,mountpoint,used_bytes,total_bytes,last_seen,
  CASE WHEN memory_percent IS NULL OR filesystem_percent IS NULL OR cpu_percent IS NULL THEN 'measurement missing, unsupported, stale or denominator unavailable' END AS measurement
- FROM results ORDER BY (reporting<>'reporting') DESC,status DESC NULLS LAST,namespace,host`
+ FROM results ORDER BY ` + capacityStatusOrderSQL + `,pressure DESC NULLS LAST,namespace,host`
 }
 func containerCapacitySQL() string {
 	// docker_stats reports percent of one core despite declaring unit "1".
@@ -140,11 +166,13 @@ func containerCapacitySQL() string {
  sum(value*CASE WHEN scope_name='github.com/open-telemetry/opentelemetry-collector-contrib/receiver/dockerstatsreceiver' THEN 1 ELSE CASE unit WHEN '%' THEN 1 WHEN '1' THEN 100 END END) FILTER (WHERE name='container.cpu.utilization') AS cpu_percent,
  sum(value) FILTER (WHERE name='container.cpu.limit' AND scope_name='github.com/open-telemetry/opentelemetry-collector-contrib/receiver/dockerstatsreceiver' AND value>0) AS cpu_limit,
  sum(value) FILTER (WHERE name='container.memory.usage.total') AS total_bytes,sum(value) FILTER (WHERE name='container.memory.usage.limit') AS limit_bytes FROM latest GROUP BY namespace,entity),
- results AS (SELECT i.namespace,i.host,coalesce(i.container,i.container_id) AS container,` + strings.ReplaceAll(reportingSQL, "/* identity */", "OR i.container_id IS NULL OR i.container_id=''") + ` AS reporting,v.cpu_percent,v.cpu_limit,100.0*v.total_bytes/nullif(v.limit_bytes,0) AS memory_percent,v.total_bytes,v.limit_bytes,coalesce(c.last_seen,i.observed) AS last_seen FROM inventory i LEFT JOIN cadence c USING(namespace,entity) LEFT JOIN values_by_container v USING(namespace,entity))
- SELECT namespace,host,container,CASE WHEN reporting<>'reporting' THEN 100 ELSE greatest(cpu_percent/nullif(cpu_limit,0),memory_percent) END::DOUBLE AS status,reporting,cpu_percent,memory_percent,total_bytes,limit_bytes,last_seen,
+ results AS (SELECT i.namespace,i.host,coalesce(i.container,i.container_id) AS container,` + strings.ReplaceAll(reportingSQL, "/* identity */", "OR i.container_id IS NULL OR i.container_id=''") + ` AS reporting,v.cpu_percent,v.cpu_limit,100.0*v.total_bytes/nullif(v.limit_bytes,0) AS memory_percent,v.total_bytes,v.limit_bytes,coalesce(c.last_seen,i.observed) AS last_seen,
+ greatest(v.cpu_percent/nullif(v.cpu_limit,0),memory_percent)::DOUBLE AS pressure
+ FROM inventory i LEFT JOIN cadence c USING(namespace,entity) LEFT JOIN values_by_container v USING(namespace,entity))
+ SELECT namespace,host,container,` + capacityStatusSQL + ` AS status,pressure,cpu_percent,memory_percent,total_bytes,limit_bytes,last_seen,
  nullif(concat_ws('; ',CASE WHEN cpu_limit IS NULL THEN 'cpu limit not reported' END,
  CASE WHEN limit_bytes IS NULL OR limit_bytes=0 THEN 'memory limit not reported' WHEN cpu_percent IS NULL OR memory_percent IS NULL THEN 'measurement missing, unsupported or stale' END),'') AS measurement
- FROM results ORDER BY (reporting<>'reporting') DESC,status DESC NULLS LAST,namespace,host,container`
+ FROM results ORDER BY ` + capacityStatusOrderSQL + `,pressure DESC NULLS LAST,namespace,host,container`
 }
 
 // Resource summaries retain the first observation of each projected tuple per minute.

@@ -29,7 +29,7 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
   onVariable?: (name: string, value: string) => void; onPoint?: (selection: Selection) => void; onZoom?: (from: number, to: number) => void;
   zoomed?: boolean; onZoomReset?: () => void;
   /** Widens the page's time range; the empty state offers it only when given. */
-  onWiden?: () => void; onClearFilter?: () => void; clearableVariables?: readonly string[]; onHeightChange?(height: number): void; selectedForEdit?: boolean; onRangePending?(pending: boolean): void;
+  onWiden?: () => void; onClearFilter?: () => void; clearableVariables?: readonly string[]; onHeightChange?(height: number, stacked: boolean): void; selectedForEdit?: boolean; onRangePending?(pending: boolean): void;
 }) {
   const [keyboardHint, setKeyboardHint] = useState<string>();
   const chartHint = useMemo(() => ({setHint: setKeyboardHint}), []);
@@ -118,20 +118,29 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
   ].filter((text): text is string => Boolean(text)))];
   const tableView = !suspended && Boolean(result?.frame) && (view === "Data" || view === "Chart" && rows && panel.viz !== "text");
   const padding = tableView ? "0 0 12px" : panel.viz === "stat" && view === "Chart" ? "4px 16px 8px" : "12px 16px 16px";
+  const chartTable = tableView && view === "Chart" && panel.viz === "table";
+  const [stackedTable, setStackedTable] = useState(false);
   const contentLimit = view === "Chart" && (panel.viz === "text" || panel.viz === "health") ? pixels(40) - 88 : 420;
   useLayoutEffect(() => {
     const content = intrinsic.current;
-    if (!content || !onHeightChange) return;
+    const scrollport = body.current;
+    if (!scrollport || !chartTable && !onHeightChange) return;
     const paddingHeight = tableView ? 12 : panel.viz === "stat" && view === "Chart" ? 12 : 28;
     const measure = () => {
-      const contentHeight = Math.min(content.getBoundingClientRect().height + paddingHeight, contentLimit);
-      onHeightChange(contentHeight + (header.current?.getBoundingClientRect().height ?? 0) + (footer.current?.getBoundingClientRect().height ?? 0) + 2);
+      const headings = chartTable ? scrollport.querySelector('.dashboard-table-box[data-viz="table"] thead') : null;
+      // The container query hides the header when it stacks the rows.
+      const stacked = headings !== null && getComputedStyle(headings).display === "none";
+      setStackedTable(stacked);
+      if (!content || !onHeightChange) return;
+      const height = content.getBoundingClientRect().height + paddingHeight;
+      onHeightChange(Math.min(height, stacked ? Infinity : contentLimit) +
+        (header.current?.getBoundingClientRect().height ?? 0) + (footer.current?.getBoundingClientRect().height ?? 0) + 2, stacked);
     };
     const observer = new ResizeObserver(measure);
-    for (const element of [header.current, content, footer.current]) if (element) observer.observe(element);
+    for (const element of [header.current, content, footer.current, chartTable && scrollport]) if (element) observer.observe(element);
     measure();
     return () => observer.disconnect();
-  }, [onHeightChange, panel.viz, tableView, view, notes.length, contentLimit]);
+  }, [onHeightChange, panel.viz, tableView, chartTable, view, notes.length, contentLimit]);
   const [fade, setFade] = useState<{bottom:number}>();
   const [horizontalFade, setHorizontalFade] = useState<{ top: number; height: number; width?: number }>();
   useLayoutEffect(()=>{
@@ -205,6 +214,12 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
       <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
       {view !== "Chart" && <Badge variant="outline" color="gray" size="sm">{view}</Badge>}
       {panelTimeLabel(panel) && <Text size="xs" c="dimmed" role="status">{panelTimeLabel(panel)}</Text>}
+      {horizontalFade && <Tooltip label="Show more columns"><ActionIcon size="sm" variant="subtle" color="gray" aria-label="Show more columns" onClick={() => {
+        const scrollport = body.current;
+        if (!scrollport) return;
+        scrollport.focus({ preventScroll: true });
+        scrollport.scrollLeft = scrollport.scrollWidth;
+      }}><CaretRight size={iconSize.inline} /></ActionIcon></Tooltip>}
       {panel.viz === "service_map" && mapView?.canFit && <ActionIcon variant="subtle" color="gray" size="sm" aria-label={mapView.overview ? `Return to readable ${title} view` : `Show whole ${title} graph`} onClick={mapView.fit}><ArrowsOut size={iconSize.action} /></ActionIcon>}
       {zoomed && onZoomReset && ["timeseries", "heatmap", "state_timeline"].includes(panel.viz) && <ActionIcon variant="subtle" color="gray" size="sm" aria-label={`Reset ${title} zoom`} onClick={onZoomReset}><ArrowCounterClockwise size={iconSize.action} /></ActionIcon>}
       <Menu position="bottom-end" withinPortal onChange={opened => {if (opened) closeTooltip();}}>
@@ -237,7 +252,7 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
         scrolling. It paints the card's own ground so the scrolled content has
         an opaque backdrop that spans it, which contrast checks need, and keeps
         the card's rounded bottom corners so that ground does not square them. */}
-    <Box ref={body} data-panel-body data-panel-loading={loadingBody || undefined} className="dashboard-panel-padding" data-panel-table-scroll={tableView || undefined} tabIndex={view !== "Chart" || horizontalFade || fade ? 0 : undefined} style={{ flex: height === undefined ? "0 0 auto" : "1 1 0px", position: "relative", isolation: "isolate", contain: rows || view === "Data" ? "paint" : undefined, minHeight: 0, minWidth: 0, padding, marginInline: tableView ? 16 : undefined, maxHeight: height === undefined ? contentLimit : undefined, overflow: !loadingBody && scrolls ? "auto" : "hidden", display: !loadingBody && (rows || view !== "Chart") ? "block" : "flex", flexDirection: "column", backgroundColor: "inherit", borderBottomLeftRadius: "inherit", borderBottomRightRadius: "inherit" }}>
+    <Box ref={body} data-panel-body data-panel-loading={loadingBody || undefined} className="dashboard-panel-padding" data-panel-table-scroll={tableView || undefined} tabIndex={view !== "Chart" || horizontalFade || fade ? 0 : undefined} style={{ flex: height === undefined ? "0 0 auto" : "1 1 0px", position: "relative", isolation: "isolate", contain: rows || view === "Data" ? "paint" : undefined, minHeight: 0, minWidth: 0, padding, marginInline: tableView ? 16 : undefined, maxHeight: height === undefined && !(chartTable && stackedTable) ? contentLimit : undefined, overflow: !loadingBody && scrolls ? "auto" : "hidden", display: !loadingBody && (rows || view !== "Chart") ? "block" : "flex", flexDirection: "column", backgroundColor: "inherit", borderBottomLeftRadius: "inherit", borderBottomRightRadius: "inherit" }}>
       {onHeightChange ? <div ref={intrinsic} className="dashboard-panel-intrinsic">{content}</div> : content}
       {view === "Chart" && keyboardHint && <Text data-chart-hint aria-hidden="true" size="xs" truncate className="dashboard-chart-hint">{compactHint(keyboardHint)}</Text>}
     </Box>
@@ -245,17 +260,8 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
       {notes.map(text => <Text key={text} data-panel-note fz="xs" c="dimmed" role="status" style={{ overflowWrap: "anywhere" }}>{text === note ? formatPanelNote(text) : text}</Text>)}
     </Box>}
     {refreshDescription && <span id={refreshDescriptionId} hidden>{refreshDescription}</span>}
-    {horizontalFade && <>
-      <Box aria-hidden="true" className="dashboard-table-scroll-fade" data-column-edge={horizontalFade.width ? true : undefined}
-        style={{ top: horizontalFade.top, height: horizontalFade.height, width: horizontalFade.width ? horizontalFade.width + 28 : undefined }} />
-      {horizontalFade.width && <ActionIcon visibleFrom="sm" className="dashboard-table-more-columns" size="xs" variant="default"
-        style={{ top: horizontalFade.top + 8 }} aria-label="Show more columns" onClick={() => {
-          const scrollport = body.current;
-          if (!scrollport) return;
-          scrollport.focus({ preventScroll: true });
-          scrollport.scrollLeft = scrollport.scrollWidth;
-        }}><CaretRight size={iconSize.inline} /></ActionIcon>}
-    </>}
+    {horizontalFade && <Box aria-hidden="true" className="dashboard-table-scroll-fade" data-column-edge={horizontalFade.width ? true : undefined}
+      style={{ top: horizontalFade.top, height: horizontalFade.height, width: horizontalFade.width ? horizontalFade.width + 28 : undefined }} />}
     {fade&&<Box data-panel-scroll-fade aria-hidden="true" style={{position:"absolute",left:16,right:16,bottom:fade.bottom,height:16,pointerEvents:"none",zIndex:1,background:"linear-gradient(to bottom, transparent, var(--mantine-color-default))"}}/>}
   </Paper>;
 }

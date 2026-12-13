@@ -103,7 +103,12 @@ func (e *Executor) runRollupPanel(ctx context.Context, p *Panel, filters []Filte
 		if err != nil {
 			return nil, "", err
 		}
-		f.Health = &HealthFrame{Health: string(result.Health), Counts: result.Counts, TotalSpans: result.TotalSpans, Requests: result.Requests, RequestErrors: result.RequestErrors, ErrorRate: result.ErrorRate * 100, ServiceCount: result.ServiceCount, ErrorTrend: trend.Values, ErrorTrendTimes: trend.Times}
+		// The service list is capped independently of the request window.
+		var rate float64
+		if trend.Requests > 0 {
+			rate = 100 * (float64(trend.RequestErrors) / float64(trend.Requests))
+		}
+		f.Health = &HealthFrame{Health: string(result.Health), Counts: result.Counts, TotalSpans: result.TotalSpans, Requests: trend.Requests, RequestErrors: trend.RequestErrors, ErrorRate: rate, ServiceCount: result.ServiceCount, ErrorTrend: trend.Values, ErrorTrendTimes: trend.Times}
 		for _, s := range result.Services {
 			appendPanelRow(f, s.Service, string(s.Health), float64(s.Spans), scaledCell(s.ErrorRate, 100), s.P50MS, scaledCell(s.P95MS, 1), float64(s.LogCount), float64(s.MetricCount), s.Namespace, float64(s.Requests), float64(s.RequestErrors))
 		}

@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -165,8 +164,8 @@ func TestDefaultResourceInventoryKeepsVantageNamespacesSeparate(t *testing.T) {
 			got := executeResourcePanel(t, e, p, start, end)
 			assertResourceFrame(t, "namespaces", got.Frame)
 			for _, value := range defaultValues(t, got, "endpoint_from") {
-				if strings.Contains(value.(string), "all checks run on service hosts") {
-					t.Fatal("another namespace made a check local")
+				if value != "example.test" {
+					t.Fatalf("unexpected label for the check namespace: %v", value)
 				}
 			}
 		}

@@ -3,10 +3,6 @@ import { bad, ok, warn } from "../tokens";
 
 import type { ChartTheme } from "./compile";
 
-export function tint(hex: string, alpha: number): string {
-  return `rgba(${[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(", ")}, ${alpha})`;
-}
-
 /** Retain identity hues; a contrast outline supplies the visible boundary. */
 export function markStyle(color: string, theme: ChartTheme) {
   return { color, ...(contrastRatio(color,theme.surface) < 3 ? {borderColor:theme.text,borderWidth:1} : {}) };

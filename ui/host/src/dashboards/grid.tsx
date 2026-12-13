@@ -54,12 +54,22 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
   const [resized, setResized] = useState<Set<string>>(new Set());
   useEffect(() => { setDraft(undefined); setResized(new Set()); }, [spec, editing]);
   const baseline = useMemo(() => layoutOf(spec), [spec]);
+  const [width, setWidth] = useState(0);
+  const breakpoint = width >= 1100 ? "lg" : width >= 800 ? "md" : "sm";
   const contentPanels = useMemo(() => new Set(spec.panels.filter(usesContentHeight).map(p => p.id)), [spec]);
   const [measuredRows, setMeasuredRows] = useState(() => new Map<string, number>());
-  const measure = useMemo(() => new Map(spec.panels.map(panel => [panel.id, (height: number) => {
+  const [stackedRows, setStackedRows] = useState(() => new Map<string, number>());
+  const measure = useMemo(() => new Map(spec.panels.map(panel => [panel.id, (height: number, stacked: boolean) => {
     if (!Number.isFinite(height) || height <= 0) return;
-    const rows = contentRows(height);
-    setMeasuredRows(previous => previous.get(panel.id) === rows ? previous : new Map(previous).set(panel.id, rows));
+    const rows = contentRows(height, stacked ? Infinity : undefined);
+    setStackedRows(previous => {
+      if (stacked) return previous.get(panel.id) === rows ? previous : new Map(previous).set(panel.id, rows);
+      if (!previous.has(panel.id)) return previous;
+      const next = new Map(previous);
+      next.delete(panel.id);
+      return next;
+    });
+    if (!stacked) setMeasuredRows(previous => previous.get(panel.id) === rows ? previous : new Map(previous).set(panel.id, rows));
   }])), [spec]);
   const clearableVariables = useMemo(() => spec.variables?.filter(canClearVariable).map(v => v.name), [spec.variables]);
   const windowHeight = useWindowHeight();
@@ -75,9 +85,7 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
   };
   const focusedPanel = useRef<string | undefined>(view);
   if (view) focusedPanel.current = view;
-  const [width, setWidth] = useState(0);
   const gridReady = width > 0;
-  const breakpoint = width >= 1100 ? "lg" : width >= 800 ? "md" : "sm";
   const canEdit = editing && breakpoint === "lg";
   // WidthProvider starts at 1280px and renders before its first observer
   // delivery (even with measureBeforeMount). Observe the stable container,
@@ -111,9 +119,12 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
   }, [spec, view, gridReady]);
 
   const measuredLayout = useMemo(() => {
-    const items = baseline.map(item => ({
-      ...item, h: contentPanels.has(item.i) ? measuredRows.get(item.i) ?? item.h : item.h,
-    }));
+    const items = baseline.map(item => {
+      const stacked = stackedRows.get(item.i);
+      if (stacked !== undefined) return {...item, h: stacked, maxH: undefined};
+      if (!contentPanels.has(item.i) || resized.has(item.i)) return item;
+      return {...item, h: measuredRows.get(item.i) ?? item.h};
+    });
     if (breakpoint === "sm") return verticalCompactor.compact(items
       .sort((a, b) => a.y - b.y || a.x - b.x).map(item => ({ ...item, x: 0, w: 12 })), 12);
     const bands = new Map<number, number>();
@@ -121,7 +132,7 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     return verticalCompactor.compact(items.map(item => ({
       ...item, h: contentPanels.has(item.i) ? bands.get(item.y)! : item.h,
     })), 12);
-  }, [baseline, breakpoint, contentPanels, measuredRows]);
+  }, [baseline, breakpoint, contentPanels, measuredRows, stackedRows, resized]);
   const layout = canEdit && draft ? draft : measuredLayout;
   const dirty = Boolean(draft);
   const withLayout = (panels: Panel[]) => {
@@ -190,7 +201,7 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     spec: { ...panel, dashboard_time: time },
   });
   const card = (panel: Panel, height: number | undefined, fullscreen = false) => <PanelCard panel={panel} title={interpolate(panel.title, vars)} result={results.get(panel.id)} loading={fetching && fetchingIds.includes(panel.id)} height={height} group={group} editing={canEdit && !fullscreen} agentAvailable={agentAvailable}
-    onHeightChange={!fullscreen && contentPanels.has(panel.id) && !resized.has(panel.id) && panel.id !== view ? measure.get(panel.id) : undefined} selectedForEdit={!fullscreen && panelEdit?.panel?.id === panel.id}
+    onHeightChange={!fullscreen && panel.id !== view && (panel.viz === "table" || contentPanels.has(panel.id) && !resized.has(panel.id)) ? measure.get(panel.id) : undefined} selectedForEdit={!fullscreen && panelEdit?.panel?.id === panel.id}
     suspended={!fullscreen && panel.id === view}
     menuRef={!fullscreen ? node => { if (node) menus.current.set(panel.id, node); else menus.current.delete(panel.id); } : fullscreenMenu}
     compare={time.compare === "previous_period"} range={panel.time?.range ?? time.range} annotations={annotations} vars={vars} onVariable={onVariable} clearableVariables={clearableVariables}

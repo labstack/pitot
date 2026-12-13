@@ -9,18 +9,33 @@ export type Deploy = { namespace: string; service: string; version: string; at: 
 export type Anomaly = { namespace: string; service: string; kind: string; from: string; to: string; title: string; severity: string };
 export type AnnotationsResponse = { deploys: Deploy[]; anomalies: Anomaly[]; truncated?: boolean };
 
+export type DeployMarker = { time: number; name: string; details: string; color: string };
+export const deployTargetSize = 24;
+
+export function positionDeployMarkers(markers: DeployMarker[], plot: { x: number; y: number; width: number }, project: (time: number) => number) {
+  const half = deployTargetSize / 2;
+  if (plot.width < deployTargetSize) return [];
+  const groups: { x: number; y: number; markers: DeployMarker[] }[] = [];
+  for (const marker of [...markers].sort((a, b) => a.time - b.time || a.name.localeCompare(b.name))) {
+    const pixel = project(marker.time);
+    if (!Number.isFinite(pixel)) continue;
+    const x = Math.max(plot.x + half, Math.min(plot.x + plot.width - half, pixel));
+    const group = groups.at(-1);
+    if (group && x - group.x < deployTargetSize) group.markers.push(marker);
+    else groups.push({ x, y: plot.y - deployTargetSize, markers: [marker] });
+  }
+  return groups;
+}
+
 export function withAnnotations(option: Record<string, unknown>, panel: Panel, result: PanelResult, annotations: AnnotationsResponse, _vars: Record<string, VarValue>, theme: ChartTheme, size: ChartSize = { width: 500, height: 248 }): Record<string, unknown> {
   if (!["timeseries", "heatmap", "state_timeline"].includes(panel.viz)) return option;
   const scope = result.annotation_scope;
   if (result.annotation_error) return option;
   const matches = (a: { service: string; namespace: string }) => !scope || scope.services.some(s => s.service === a.service && (s.namespace === a.namespace || a.namespace === "" && !scope.namespace_scoped));
   const from = result.from_ms ?? -Infinity, to = result.to_ms ?? Infinity;
-  const deploys = annotations.deploys.filter(matches).filter(a => Date.parse(a.at) >= from && Date.parse(a.at) < to).map(a => ({
-    xAxis: Date.parse(a.at), name: `${a.service} ${a.version}`,
-    label: { show: false },
-    symbol: ["none", "path://M0,0 L0,-6"], symbolSize: [1,6],
-    lineStyle: { type: "dashed", color: theme.muted, width: 1 },
-    tooltip: { formatter: () => escapeHTML(`${a.service} · ${a.version} · ${exactTimestamp(a.at)}`) },
+  const deploys: DeployMarker[] = annotations.deploys.filter(matches).filter(a => Date.parse(a.at) >= from && Date.parse(a.at) < to).map(a => ({
+    time: Date.parse(a.at), color: theme.muted, name: `Deploy ${a.service} ${a.version}`,
+    details: `${a.namespace ? a.namespace + "/" : ""}${a.service} · ${a.version} · ${exactTimestamp(a.at)}`,
   }));
   // All annotations share the plot's full height. Union connected windows in
   // time order, including across services, so their alpha never stacks. Keep
@@ -65,10 +80,7 @@ export function withAnnotations(option: Record<string, unknown>, panel: Panel, r
     if (used && used + (legend?.itemGap ?? 6) + entry > size.width) break;
     used += (used ? legend?.itemGap ?? 6 : 0) + entry;
   }
-  const candidates = [
-    ...(anomalies.length ? [{text:"anomaly",details:anomalies.map(a=>a[0].tooltip!.formatter()).join("<br/>")}] : []),
-    ...[...deploys].sort((a,b)=>a.xAxis-b.xAxis).map(d=>({text:d.name,details:d.tooltip.formatter()})),
-  ];
+  const candidates = anomalies.length ? [{text:"anomaly",details:episodes.map(episode => (episode.count > 1 ? `${episode.count} windows<br/>` : "") + episode.details.join("<br/>")).join("<br/>")}] : [];
   const required = candidates.reduce((n,l)=>n+measure(l.text)+12,0);
   const share = Boolean(legend?.show && required <= size.width-16-used-12);
   const budget = share ? size.width-16-used-12 : laneWidth;
@@ -78,10 +90,9 @@ export function withAnnotations(option: Record<string, unknown>, panel: Panel, r
     if(occupied+width>budget) return false;
     occupied+=width; return true;
   });
-  const top = (typeof grid.top === "number" ? grid.top : 8) + (labels.length && !share ? 18 : 0);
-  const bandTop = share ? 1 : top-17;
-  // Labels occupy measured, disjoint boxes in the row. Excess labels are
-  // dropped; every deploy line and anomaly area keeps its own exact time.
+  const annotationTop = (typeof grid.top === "number" ? grid.top : 8) + (labels.length && !share ? 18 : 0);
+  const top = annotationTop + (deploys.length ? deployTargetSize : 0);
+  const bandTop = share ? 1 : annotationTop-17;
   let rightOffset = share ? 16 : typeof grid.right === "number" ? grid.right : 16;
   const chips = labels.map(l=>{
     const width = measure(l.text);
@@ -108,13 +119,12 @@ export function withAnnotations(option: Record<string, unknown>, panel: Panel, r
   }
   return {
     ...option, ...(deploys.length || anomalies.length ? { tooltip: { ...((option.tooltip as Record<string, unknown>) ?? {}), renderMode: "html" } } : {}),
+    ...(deploys.length ? { deployMarkers: deploys } : {}),
     grid:{...grid,top}, ...(axes ? {yAxis:axes} : {}),graphic:graphics,
     series: trimmedSeries.map((s, i) => {
       if (i !== 0) return s;
-      const markLine = (s.markLine ?? {}) as { data?: unknown[] };
       const markArea = (s.markArea ?? {}) as { data?: unknown[] };
       return { ...s,
-        markLine: { ...markLine, silent: false, symbol: ["none", "none"], data: [...(markLine.data ?? []), ...deploys] },
         markArea: { ...markArea, silent: false, data: [...(markArea.data ?? []), ...anomalies] },
       };
     }),

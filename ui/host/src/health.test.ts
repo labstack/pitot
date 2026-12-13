@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { healthBorderType, healthColor, healthSymbol } from "../../chart";
+import { contrastRatio } from "@labstack/ui";
+import { chartTheme, healthMarkColor, healthSymbol } from "../../chart";
 import {serviceMapModel} from "../../panels/rollups";
 import {layoutServiceMapRaw} from "./dashboards/viz/service-map-layout";
 import {demoFrame} from "../tests/service-map-demo";
@@ -13,15 +14,24 @@ describe("status encoding", () => {
     // Shape is the severity channel and an ungraded node has no place in it,
     // so it keeps the circle and separates itself by outline and by colour.
     expect(healthSymbol("unknown")).toBe(healthSymbol("healthy"));
-    expect(healthBorderType("unknown")).not.toBe(healthBorderType("healthy"));
-    expect(healthColor("unknown")).not.toBe(healthColor("healthy"));
+    expect(healthMarkColor("unknown", true)).not.toBe(healthMarkColor("healthy", true));
   });
 
   it("preserves unknown health without inferring a verdict from traffic", () => {
     const healthColumn=demoFrame.columns.findIndex(c=>c.name==="health");
     const f=structuredClone(demoFrame);f.values[healthColumn]=f.values[healthColumn].map(()=>"unknown");
     expect(serviceMapModel(f).nodes.every(n=>n.health==="unknown")).toBe(true);
-    expect(healthColor("unknown")).toBe("gray");
+  });
+
+  it.each([false, true])("gives every health mark an opaque color (dark=%s)", dark => {
+    for (const health of ["healthy", "degraded", "unhealthy", "unknown"]) {
+      expect(healthMarkColor(health, dark)).toMatch(/^#[0-9a-f]{6}$/i);
+    }
+  });
+  it("uses an opaque light Unknown mark near the graphic contrast minimum", () => {
+    const contrast = contrastRatio(healthMarkColor("unknown", false), chartTheme(false).surface);
+    expect(contrast).toBeGreaterThanOrEqual(3);
+    expect(contrast).toBeLessThan(3.4);
   });
 });
 

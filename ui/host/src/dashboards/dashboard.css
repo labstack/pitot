@@ -31,7 +31,7 @@
 .dashboard-table-scroll-fade {
   position: absolute;
   inset-inline-end: 16px;
-  width: 20px;
+  width: 40px;
   pointer-events: none;
   z-index: 1;
   background: linear-gradient(to right, transparent, var(--mantine-color-default));
@@ -41,16 +41,16 @@
   background: linear-gradient(to right, transparent, var(--mantine-color-default) 28px);
 }
 
-.dashboard-table-more-columns {
-  position: absolute;
-  inset-inline-end: 16px;
-  z-index: 2;
+.dashboard-health {
+  container-type: inline-size;
+  flex: 0 0 auto;
+  min-height: 0;
 }
 
-@media (max-width: 48em) {
-  .dashboard-table-scroll-fade {
-    display: none;
-  }
+[data-health-tiles] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--mantine-spacing-sm);
 }
 
 .dashboard-health-metric + .dashboard-health-metric {
@@ -58,7 +58,11 @@
   padding-inline-start: var(--mantine-spacing-sm);
 }
 
-@media (max-width: 36em) {
+@container (width < 480px) {
+  [data-health-tiles] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .dashboard-health-metric + .dashboard-health-metric {
     border-inline-start: 0;
     padding-inline-start: 0;
@@ -198,9 +202,10 @@ code { font-family: var(--mantine-font-family-monospace); }
    the body or operation at full width, so nothing important scrolls away. */
 .dashboard-table-box:is([data-viz="logs"], [data-viz="traces"]) {
   container-type: inline-size;
+  container-name: dashboard-events;
 }
 
-@container (max-width: 560px) {
+@container dashboard-events (max-width: 560px) {
   .dashboard-table-box .dashboard-table {
     min-width: 0 !important;
   }
@@ -272,5 +277,104 @@ code { font-family: var(--mantine-font-family-monospace); }
     min-width: 21px;
     height: 21px;
     min-height: 21px;
+  }
+}
+
+.chart-deploy-marker {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--mantine-radius-xs);
+  background: transparent;
+  cursor: pointer;
+  font-size: var(--mantine-font-size-xs);
+}
+
+.chart-deploy-marker:hover,
+.chart-deploy-marker:focus-visible {
+  background: var(--mantine-color-default-hover);
+}
+
+.dashboard-table-box[data-viz="table"] {
+  container: dashboard-table / inline-size;
+}
+
+@media (width >= 480px) {
+  .dashboard-table-box[data-single-column] {
+    container-type: normal;
+  }
+}
+
+.dashboard-table-phone-sort {
+  display: none;
+}
+
+.dashboard-table .dashboard-table-number {
+  text-align: end;
+}
+
+.dashboard-table-measure {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  gap: 8px;
+}
+
+@container dashboard-table (width < 480px) {
+  .dashboard-table-box[data-viz="table"] .dashboard-table {
+    display: block;
+  }
+
+  .dashboard-table-box[data-viz="table"] .dashboard-table :is(thead, colgroup) {
+    display: none;
+  }
+
+  .dashboard-table-box[data-viz="table"] .dashboard-table tbody {
+    display: block;
+  }
+
+  .dashboard-table-box[data-viz="table"] .dashboard-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding: 8px 0;
+  }
+
+  .dashboard-table-box[data-viz="table"] .dashboard-table tbody tr:not(:last-child) {
+    border-bottom: 1px solid var(--labstack-border-soft);
+  }
+
+  .dashboard-table-box[data-viz="table"] .dashboard-table tbody td {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .dashboard-table-box[data-viz="table"] .dashboard-table tbody td > * {
+    white-space: normal;
+  }
+
+  .dashboard-table-box[data-viz="table"] .dashboard-table-measure {
+    justify-content: start;
+  }
+
+  .dashboard-table-box[data-viz="table"] .dashboard-table-phone-sort {
+    display: block;
+    margin-bottom: 8px;
+  }
+
+  .dashboard-table-box[data-viz="table"] .dashboard-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--mantine-color-dimmed);
+    font-size: var(--mantine-font-size-xs);
   }
 }

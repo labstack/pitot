@@ -2,7 +2,7 @@ import { TraceIdCopy } from "../../trace-id-copy";
 import { statusLabel } from "./status-label";
 import { Notice, SortHeader, StatusBadge } from "@labstack/ui";
 import { seriesSlot } from "../../../../chart";
-import { Anchor, Box, Button, Group, Table, Text, UnstyledButton, useComputedColorScheme } from "@mantine/core";
+import { Anchor, Box, Button, Group, NativeSelect, Table, Text, UnstyledButton, useComputedColorScheme } from "@mantine/core";
 import { createSortedRowModel, rowSortingFeature, sortFn_alphanumeric, sortFn_basic, tableFeatures, useTable, type ColumnDef, type SortingState } from "@tanstack/react-table";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { displayLabel } from "../../../../panels/labels";
@@ -22,6 +22,16 @@ import { statusInk } from "../../../../panels/style";
 const features = tableFeatures({ rowSortingFeature, sortedRowModel: createSortedRowModel(), sortFns: { basic: sortFn_basic, alphanumeric: sortFn_alphanumeric } });
 
 type Row = Cell[];
+
+function statusSeverity(value: Cell, format: ColumnFormat, panel: Panel, better?: "lower" | "higher") {
+  const {status, text} = columnDisplay(format, value, 0, panel, better);
+  const word = text.toLowerCase();
+  if (status === "bad" || word === "unhealthy" || word === "bad" || word.includes("error") || word === "fatal") return 4;
+  if (word === "not reporting") return 3;
+  if (status === "warn" || word === "warn" || word === "degraded") return 2;
+  if (status === "ok" || word === "healthy" || word === "ok") return 1;
+  return 0;
+}
 
 export type TableCellProps = { column: Column; value: Cell; row: Cell[]; rowIndex: number; columnIndex: number };
 
@@ -74,7 +84,10 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
   const rows = useMemo<Row[]>(() => Array.from({ length: frame.rows }, (_, r) => frame.columns.map((_, c) => (typeof frame.values[c]?.[r] === "number" && !Number.isFinite(frame.values[c][r]) ? null : frame.values[c]?.[r] ?? null))), [frame]);
   const firstMeasure = frame.columns.findIndex((c) => c.role === "measure");
   const maxima = useMemo(() => frame.columns.map((c, i) => (c.role === "measure" ? Math.max(0, ...frame.values[i].filter((v): v is number => typeof v === "number" && Number.isFinite(v))) : 0)), [frame]);
-  const columns = useMemo<ColumnDef<typeof features, Row>[]>(() => frame.columns.map<ColumnDef<typeof features, Row>>((column, index) => ({
+  const columns = useMemo<ColumnDef<typeof features, Row>[]>(() => frame.columns.map<ColumnDef<typeof features, Row>>((column, index) => {
+    const configured = inspect ? undefined : panel.options?.columns?.find(c => c.field === column.name);
+    const format = configured && { ...configured, unit: cellUnit(column, panel, configured) as Unit | undefined };
+    return {
     id: column.name,
     header: columnHeader(column, panel, inspect, frame.columns),
     accessorFn: (row) => row[index],
@@ -82,22 +95,26 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
       const value = info.getValue() as Cell;
       const custom = renderCell?.({ column, value, row: info.row.original, rowIndex: info.row.index, columnIndex: index });
       if (custom !== undefined) return custom;
-      const format = inspect ? undefined : panel.options?.columns?.find(c => c.field === column.name);
       if (format) {
+        if (format.format === "unit" && index === firstMeasure && typeof value === "number") {
+          const status = statusFor(value, panel.thresholds, panel.better ?? result.better);
+          return <Text inherit ff="monospace" style={{color: status === "warn" || status === "bad" ? statusInk(status, dark) : undefined}}
+            >{formatValue(format.unit, value)}</Text>;
+        }
         if (format.format === "sparkline" && !panel.query && column.type !== "json") return <Text inherit c="dimmed" role="status">Sparkline requires an array column</Text>;
         const selection = { ...model.selection(model.rows[info.row.index]), trace_id: value === null ? undefined : String(value) };
         const target = format.format === "trace_link" ? makeDrill(panel, result, selection) : undefined;
         const traceHref = target && !traceLinks ? drillHref(window.location.href, target) : undefined;
-        return <FormattedCell format={{ ...format, unit: cellUnit(column, panel, format) as Unit | undefined }} value={value} max={maxima[index]} panel={panel} better={result.better}
+        return <FormattedCell format={format} value={value} max={maxima[index]} panel={panel} better={result.better}
           trend={panel.query ? frame.trends?.[column.name]?.[info.row.index] ?? [] : undefined} traceHref={traceHref} traceButton={traceLinks === "button" && Boolean(target && selection.trace_id && traceInteractive)}
           onTrace={() => pointCallback.current?.(selection)} onService={(name, value) => variableCallback.current?.(name, value)} />;
       }
       if (column.type === "number" && typeof value === "number") {
         const unit = cellUnit(column, panel);
         const status = !inspect && index === firstMeasure ? statusFor(value, panel.thresholds, panel.better ?? result.better) : null;
-        return <Box style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
+        return <Box className="dashboard-table-measure">
           <Text inherit ff="monospace" style={{color:status === "warn" || status === "bad" ? statusInk(status,dark) : undefined}}>{formatValue(unit, value)}</Text>
-          {!inspect && index === firstMeasure && maxima[index] > 0 && <Box w={56} h={6} bg="var(--labstack-border-soft)" style={{ borderRadius: 3, overflow: "hidden", flex: "none" }}><Box h="100%" w={`${(value / maxima[index]) * 100}%`} bg={seriesSlot(0, dark)} /></Box>}
+          {!inspect && index === firstMeasure && maxima[index] > 0 && <Box w={56} h={6} bg={barTrack(dark)} style={{ borderRadius: 3, overflow: "hidden", flex: "none" }}><Box h="100%" w={`${(value / maxima[index]) * 100}%`} bg={seriesSlot(0, dark)} /></Box>}
         </Box>;
       }
       if (column.type === "time" && typeof value === "number") return <Timestamp value={value} cell inherit style={{ whiteSpace: "nowrap" }} />;
@@ -105,8 +122,12 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
       if (!inspect && column.name === "trace_id") return <TraceIdCopy value={text}><Text inherit ff="monospace" title={text} data-trace-id={text}>{(text.length > 16 ? `${text.slice(0,16)}…` : text)}</Text></TraceIdCopy>;
       return <Text inherit className="dashboard-dimension-nowrap" style={panel.viz === "traces" ? { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } : undefined} title={text} ff={column.type === "json" || /(_id|^id)$/.test(column.name) ? "monospace" : undefined}>{text}</Text>;
     },
-    sortFn: column.role === "measure" ? "basic" : "alphanumeric",
-  })).filter(c=>!hidden.has(c.id!)).sort((a,b)=> {
+    sortFn: format?.format === "status"
+      ? (left, right) => statusSeverity(left.original[index], format, panel, result.better) - statusSeverity(right.original[index], format, panel, result.better)
+      : column.role === "measure" ? "basic" : "alphanumeric",
+    sortDescFirst: format?.format === "status" ? true : undefined,
+  };
+  }).filter(c=>!hidden.has(c.id!)).sort((a,b)=> {
     if(inspect || panel.viz!=="log_patterns") return 0;
     const order=["severity","body_template","service","count","trend"];
     return order.indexOf(a.id!)-order.indexOf(b.id!);
@@ -138,7 +159,28 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
     : panel.viz === "traces" ? (frame.columns.find(column => column.name === name)?.type === "time" ? 146 : traceWidths[name])
     : panel.viz === "log_patterns" ? ({ severity: 100, service: 140, count: 140, trend: 100 } as Record<string, number>)[name] : undefined;
   const minWidth=inspect ? undefined : panel.viz === "logs" && columns.some(c=>c.id==="body") ? fixedWidths.reduce((sum,n)=>sum+n,0)+Math.max(180,...fixedWidths) : panel.viz === "log_patterns" ? 660 : undefined;
-  return <Box className="dashboard-table-box" data-viz={inspect ? "data" : panel.viz}>
+  return <Box className="dashboard-table-box" data-viz={inspect ? "data" : panel.viz} data-single-column={columns.length === 1 || undefined}>
+    {!inspect && panel.viz === "table" && columns.length > 0 && rows.length > 1 && <NativeSelect className="dashboard-table-phone-sort" size="xs" label="Sort by"
+      value={sorting[0] ? JSON.stringify([sorting[0].id, sorting[0].desc]) : ""}
+      onChange={event => {
+        const value = event.currentTarget.value;
+        if (!value) return setSorting([]);
+        const [id, desc] = JSON.parse(value) as [string, boolean];
+        setSorting([{id, desc}]);
+      }}
+      data={[{value: "", label: "Default order"}, ...columns.flatMap(column => {
+        const type = frame.columns.find(field => field.name === column.id)?.type;
+        const [descending, ascending] = column.sortDescFirst ? ["worst first", "best first"]
+          : type === "number" ? ["highest first", "lowest first"]
+          : type === "time" ? ["newest first", "oldest first"]
+          : ["Z to A", "A to Z"];
+        const choices = [
+          {value: JSON.stringify([column.id, true]), label: `${column.header}, ${descending}`},
+          {value: JSON.stringify([column.id, false]), label: `${column.header}, ${ascending}`},
+        ];
+        return ascending === "A to Z" ? choices.reverse() : choices;
+      })]} />}
+
     <Table className="dashboard-table" stickyHeader highlightOnHover style={{minWidth, ...(panel.viz === "traces" ? { width: "100%", tableLayout: "auto" } : {}) }}>
       <colgroup>{columns.map(c=><col key={c.id} data-field={c.id} style={{width:columnWidth(c.id!)}} />)}</colgroup>
       <Table.Thead>
@@ -162,7 +204,7 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
           {row.getAllCells().map(cell => {
             const column=frame.columns.find(c=>c.name===cell.column.id)!;
             const content = expandable(column) ? <div data-row-text style={{display:expanded.has(row.index)?"block":"-webkit-box",WebkitLineClamp:expanded.has(row.index)?undefined:1,WebkitBoxOrient:"vertical",maxHeight:expanded.has(row.index)?undefined:"1.5em",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"normal",overflowWrap:"anywhere"}}><table.FlexRender cell={cell}/></div> : <table.FlexRender cell={cell}/>;
-            return <Table.Td key={cell.id} data-field={column.name} ta={column.type === "number" ? "right" : undefined} style={{ minWidth: columnWidth(column.name), ...(panel.viz === "traces" && column.type !== "time" ? { overflow: "hidden" } : {}) }}>
+            return <Table.Td key={cell.id} data-field={column.name} data-label={!inspect && panel.viz === "table" ? cell.column.columnDef.header as string : undefined} className={column.type === "number" ? "dashboard-table-number" : undefined} style={{ minWidth: columnWidth(column.name), ...(panel.viz === "traces" && column.type !== "time" ? { overflow: "hidden" } : {}) }}>
               {controls?.details && expandable(column) ? <UnstyledButton style={{width:"100%", textAlign:"left"}} aria-expanded={expanded.has(row.index)} onClick={event => {event.stopPropagation(); toggle(row.index);}}>{content}</UnstyledButton> : content}
             </Table.Td>;
           })}
@@ -181,6 +223,8 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
   </Box>;
 }
 
+const barTrack = (dark: boolean) => `color-mix(in srgb, ${seriesSlot(0, dark)} 10%, transparent)`;
+
 function FormattedCell({ format, value, max, panel, better, trend, traceHref, traceButton, onTrace, onService }: {
   format: ColumnFormat; value: Cell; max: number; panel: Panel; better?: "lower" | "higher"; trend?: (number | null)[];
   traceHref?: string; traceButton?: boolean; onTrace: () => void; onService: (name: string, value: string) => void;
@@ -189,14 +233,13 @@ function FormattedCell({ format, value, max, panel, better, trend, traceHref, tr
   const display = columnDisplay(format, value, max, panel, better, trend);
   switch (display.kind) {
     case "unit": return <Text inherit ff="monospace">{display.text}</Text>;
-    case "bar": return <Box style={{display:"flex",alignItems:"center",justifyContent:"flex-end",gap:8}}>
+    case "bar": return <Box className="dashboard-table-measure">
       <Text inherit ff="monospace" style={{whiteSpace:"nowrap"}}>{typeof value==="number" ? formatLabel(format.unit,value) : display.text}</Text>
-      <Box w={64} h={6} bg="var(--labstack-border-soft)" style={{borderRadius:3,overflow:"hidden",flex:"none"}}><Box h={6} w={`${(display.fraction ?? 0) * 100}%`} bg={seriesSlot(0, dark)} /></Box>
+      <Box w={64} h={6} bg={barTrack(dark)} style={{borderRadius:3,overflow:"hidden",flex:"none"}}><Box h={6} w={`${(display.fraction ?? 0) * 100}%`} bg={seriesSlot(0, dark)} /></Box>
     </Box>;
     case "status": {
-      const bad = display.status === "bad" || display.text === "bad" || display.text === "unhealthy" || display.text.includes("ERROR");
-      const warn = display.status === "warn" || display.text === "warn" || display.text === "degraded" || display.text === "WARN";
-      return <StatusBadge tone={bad ? "danger" : warn ? "warning" : display.status === "ok" ? "success" : "neutral"}>{statusLabel(display.text)}</StatusBadge>;
+      const severity = statusSeverity(value, format, panel, better);
+      return <StatusBadge tone={severity >= 3 ? "danger" : severity === 2 ? "warning" : severity === 1 ? "success" : "neutral"}>{statusLabel(display.text)}</StatusBadge>;
     }
     case "sparkline": return display.unsupported
       ? <Text inherit c="dimmed" role="status">{display.unsupported}</Text>

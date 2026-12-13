@@ -1,7 +1,15 @@
 import { duration, percent } from "../format";
+import type { Panel } from "./types";
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 const plain = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
+
+const intervalFactors = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
+
+export function spanMs(interval?: string): number | undefined {
+  const match = /^(\d+)(ms|s|m|h|d)$/.exec(interval ?? "");
+  return match ? Number(match[1]) * intervalFactors[match[2] as keyof typeof intervalFactors] : undefined;
+}
 
 function small(value: number): string {
   return Math.abs(value) < 1e-4 ? value.toExponential(2).replace(/\.?(0+)(?=e)/, "") : String(Number(value.toPrecision(3)));
@@ -61,7 +69,7 @@ const durationScales = [[3_600_000, "h"], [60_000, "m"], [1000, "s"], [1, "ms"]]
 
 /** Axis ticks: the same units, shorter. Given the axis's bounds, a duration
  *  axis reads in one unit, so 0, 5s and 10s are not printed as 0ms, 5s, 10s. */
-export function formatAxis(unit?: string, axis?: { min: number; max: number; interval: number }): (value: number) => string {
+export function formatAxis(unit?: string, axis?: { min: number; max: number; interval: number; values?: readonly number[] }): (value: number) => string {
   const factor = unit === undefined ? undefined : durationFactor[unit];
   if (unit === "bytes" && axis && axis.interval > 0) {
     const extent = Math.max(Math.abs(axis.min), Math.abs(axis.max));
@@ -73,10 +81,11 @@ export function formatAxis(unit?: string, axis?: { min: number; max: number; int
     // Every tick uses the decimals the step needs: 0.0%, 0.5%, 1.0%, not 0.00%, 0.5%, 1.00%.
     // A step finer than four decimals keeps the per-value format, which reads 2e-5%.
     // The tolerance is relative, so a tiny step never rounds to a whole zero.
-    const places = [0, 1, 2, 3, 4].find(p => {
-      const steps = axis.interval * 10 ** p;
-      return Math.round(steps) !== 0 && Math.abs(steps - Math.round(steps)) < 1e-6 * Math.abs(steps);
-    });
+    const values = [axis.min, axis.max, axis.interval, ...axis.values ?? []];
+    const places = [0, 1, 2, 3, 4].find(p => values.every(value => {
+      const steps = value * 10 ** p;
+      return steps === 0 || Math.round(steps) !== 0 && Math.abs(steps - Math.round(steps)) < 1e-6 * Math.abs(steps);
+    }));
     if (places !== undefined) {
       const fixed = new Intl.NumberFormat("en", { minimumFractionDigits: places, maximumFractionDigits: places });
       return (value: number) => Number.isFinite(value) ? `${fixed.format(value)}%` : "—";
@@ -93,6 +102,27 @@ export function formatAxis(unit?: string, axis?: { min: number; max: number; int
     if (unit === "ms" || unit === "s" || unit === "ns") return formatValue(unit, value).replace(/(\.\d*?)0+([a-z]*)$/, "$1$2").replace(/\.([a-z]*)$/, "$1");
     return formatValue(unit, value);
   };
+}
+
+const gaugeBoundSuffix: Record<string, string> = {
+  ms: " ms", s: " s", ns: " ns", bytes: " B", percent: "%", ratio: "×", per_second: "/s", per_minute: "/min",
+};
+
+export function formatGaugeScale({min = 0, max = 100, thresholds}: Pick<Panel, "min" | "max" | "thresholds">, unit?: string): (value: number) => string {
+  const values = thresholds?.map(threshold => threshold.value) ?? [];
+  const format = formatAxis(unit, {min, max, interval: Math.abs(max - min), values});
+  const ticks = [...new Set([min, max, ...values].filter(Number.isFinite))];
+  if (new Set(ticks.map(format)).size === ticks.length) return format;
+
+  // Rounded chart ticks can coincide. Seventeen significant digits preserve
+  // distinct doubles, and displaying the original unit avoids conversion loss.
+  const extent = Math.max(Math.abs(min), Math.abs(max));
+  const exact = new Intl.NumberFormat("en", {
+    maximumSignificantDigits: 17,
+    notation: extent >= 1e15 || extent < 1e-4 ? "scientific" : "standard",
+  });
+  const suffix = unit && Object.hasOwn(gaugeBoundSuffix, unit) ? gaugeBoundSuffix[unit] : "";
+  return value => Number.isFinite(value) ? exact.format(value) + suffix : "—";
 }
 
 /** Whether axis ticks print the unit themselves, so an axis name need not repeat it. */
