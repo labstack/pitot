@@ -5,11 +5,12 @@ import { Anchor, Box, Button, Group, Paper, Stack, Text } from "@mantine/core";
 import { useHash } from "@mantine/hooks";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { getJSON } from "./api";
 import { usePitotApp } from "./app-context";
 import { authorizedFetch, useRuntimeStatus, useViewer } from "./auth";
 import { ConnectTelemetry, IngestTokens, IngestTokensSummary } from "./connect-telemetry";
+import { followLink } from "./navigation";
 import { docs } from "../../links";
 import "./settings.css";
 
@@ -88,23 +89,69 @@ function SettingsSection({ id, title, description, children }: { id: string; tit
 export default function Settings() {
   const { agentAvailable } = usePitotApp();
   const [hash] = useHash();
+  const [hashSelection, selectHashAgain] = useReducer((selection: number) => selection + 1, 0);
+  const content = useRef<HTMLDivElement>(null);
   const [endpointOverride, setEndpointOverride] = useState("");
-  const currentSection = hash || "#telemetry";
+  const [currentSection, setCurrentSection] = useState("telemetry");
   const { account_ownership: ownership } = useRuntimeStatus();
   const canManage = useViewer().role === "admin";
   const account = ownership === "local" ? undefined : accountOwnershipNotice[ownership];
+
+  useEffect(() => {
+    if (!content.current) return;
+    const sections = Array.from(content.current.querySelectorAll<HTMLElement>(".settings-section"));
+    let target = sections.find(section => `#${section.id}` === hash);
+    let anchorScroll = window.scrollY;
+
+    const update = () => {
+      if (target && Math.abs(window.scrollY - anchorScroll) <= 1) {
+        setCurrentSection(target.id);
+        return;
+      }
+      target = undefined;
+      const margin = parseFloat(getComputedStyle(sections[0]).scrollMarginTop) || 0;
+      const atBottom = window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1;
+      const section = atBottom ? sections.at(-1) : sections.filter(item => item.getBoundingClientRect().top <= margin + 1).at(-1);
+      setCurrentSection(section?.id ?? "telemetry");
+    };
+
+    // Connection details can expand after mount and move the hash target.
+    const layoutChanged = () => {
+      if (target) {
+        target.scrollIntoView({ block: "start", behavior: "instant" });
+        anchorScroll = window.scrollY;
+      }
+      update();
+    };
+    layoutChanged();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(layoutChanged) : undefined;
+    sections.forEach(section => observer?.observe(section));
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", layoutChanged);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", layoutChanged);
+    };
+  }, [hash, hashSelection, agentAvailable, account]);
+
+  const sectionLink = (id: string, label: string) => <NavItem label={label} href={`#${id}`} active={currentSection === id} current="location"
+    onClick={hash === `#${id}` ? followLink(() => {
+      document.getElementById(id)?.focus({ preventScroll: true });
+      selectHashAgain();
+    }) : undefined} />;
 
   return <Stack px={{ base: "md", sm: "xl" }} pt="lg" pb="xl" gap="xl">
     <PageHeader title="Settings" description="Manage telemetry connections and authorized agents." />
     <Box className="settings-layout">
       <Stack component="nav" aria-label="Settings sections" className="settings-navigation" gap={4}>
-        <NavItem label="Telemetry" href="#telemetry" active={currentSection === "#telemetry"} current="location" />
-        <NavItem label="Ingest tokens" renderRoot={props => <Link {...props} to="/settings/ingest" state={{ ingestEndpointOverride: endpointOverride.trim() || undefined }} />} />
-        {!agentAvailable && <NavItem label="Chat" href="#chat" active={currentSection === "#chat"} current="location" />}
-        {account && <NavItem label="User accounts" href="#user-accounts" active={currentSection === "#user-accounts"} current="location" />}
-        <NavItem label="Connected agents" href="#connected-agents" active={currentSection === "#connected-agents"} current="location" />
+        {sectionLink("telemetry", "Telemetry")}
+        <NavItem label="Ingest tokens" active={currentSection === "ingest-tokens"} current="location" renderRoot={props => <Link {...props} to="/settings/ingest" state={{ ingestEndpointOverride: endpointOverride.trim() || undefined }} />} />
+        {!agentAvailable && sectionLink("chat", "Chat")}
+        {account && sectionLink("user-accounts", "User accounts")}
+        {sectionLink("connected-agents", "Connected agents")}
       </Stack>
-      <Stack gap="xl" className="settings-content">
+      <Stack ref={content} gap="xl" className="settings-content">
         <SettingsSection id="telemetry" title="Connect telemetry" description={<>Point an OpenTelemetry collector or SDK at this workspace. See <Anchor href={docs.ingest} underline="always">Sending telemetry</Anchor> for setup instructions.</>}>
           <ConnectTelemetry endpointOverride={endpointOverride} onEndpointOverride={setEndpointOverride} />
         </SettingsSection>

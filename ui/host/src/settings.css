@@ -23,12 +23,7 @@
   scroll-margin-top: calc(var(--app-shell-header-offset, 0px) + var(--mantine-spacing-md));
 }
 
-.settings-content .mantine-Paper-root:has(> [data-labstack-notice-stripe]) {
-  max-width: 70ch;
-}
-
-.settings-short-input,
-.settings-connection-fields {
+.settings-short-input {
   width: min(100%, 28rem);
 }
 
@@ -36,7 +31,8 @@
   overflow-wrap: anywhere;
 }
 
-.settings-token-table time {
+.settings-token-table time,
+.settings-token-table [data-label="Hint"] {
   white-space: nowrap;
 }
 

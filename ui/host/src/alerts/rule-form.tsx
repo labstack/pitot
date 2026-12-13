@@ -100,7 +100,7 @@ export function RuleForm({ rule, onClose, onSave }: { rule?: Rule; onClose(): vo
     finally { setSaving(false); }
   };
 
-  return <Modal opened onClose={() => { if (!saving) discard.request(); }} closeOnEscape={false} onKeyDown={saving ? undefined : discard.onKeyDown} closeButtonProps={{ "aria-label": "Close" }} title={rule ? `Edit rule · ${rule.name}` : "New alert rule"} size="xl" fullScreen={phone} classNames={{ content: "rule-modal", body: "rule-modal-body" }}>
+  return <Modal opened onClose={() => { if (!saving) discard.request(); }} closeOnEscape={false} onKeyDown={saving ? undefined : discard.onKeyDown} closeButtonProps={{ "aria-label": "Close" }} title={rule ? `Edit rule · ${rule.name}` : "New alert rule"} size="xl" padding="lg" fullScreen={phone} classNames={{ content: "rule-modal", body: "rule-modal-body" }}>
     {discard.prompt}
     <Stack gap="xl" className="rule-form-fields">
       <Stack component="section" gap="md">
@@ -115,18 +115,18 @@ export function RuleForm({ rule, onClose, onSave }: { rule?: Rule; onClose(): vo
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <Autocomplete label="Namespace" placeholder="All namespaces (*)" data={catalog.data?.namespaces ?? []} value={draft.namespace ?? ""} onChange={namespace => set({ namespace })} />
           <Autocomplete label="Service" description={unseen
-            ? <Text component="span" size="inherit" c="warn">No telemetry from {service} in the last hour. Check the service name.</Text>
+            ? <Text span inherit c="warn">No telemetry from {service} in the last hour. Check the service name.</Text>
             : "Leave empty to evaluate every service."} data={services.data?.services ?? []} value={draft.service ?? ""} onChange={value => set({ service: value })} />
         </SimpleGrid>
         <Stack gap="xs" align="flex-start">
           <Box w="100%">
             <Textarea label="Expression" required autosize minRows={2} classNames={{ input: "code-entry-input" }} value={draft.expression} onChange={event => set({ expression: event.currentTarget.value })}
               description={<>Use <code>error_rate</code> for served requests and <code>call_error_rate</code> for outbound calls. Both range from 0 to 1. Latency is in milliseconds.
-                {mistake && <Text component="span" display="block" size="inherit" c="warn">{mistake}</Text>}
+                {mistake && <Text span inherit display="block" c="warn"><code>{mistake.variable}</code> runs from 0 to 1, so {mistake.threshold} can never be reached. For {mistake.threshold}%, write {mistake.fraction}.</Text>}
               </>} />
           </Box>
           <Menu position="bottom-start">
-            <Menu.Target><Button size="compact-sm" variant="subtle">Start from a template</Button></Menu.Target>
+            <Menu.Target><Button size="compact-sm" variant="subtle" px={0}>Start from a template</Button></Menu.Target>
             <Menu.Dropdown>{templates.map(t => <Menu.Item key={t.label} onClick={() => set({ expression: t.expression })}>{t.label}<Text size="xs" c="dimmed"><code>{t.expression}</code></Text></Menu.Item>)}</Menu.Dropdown>
           </Menu>
         </Stack>

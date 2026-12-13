@@ -1,7 +1,7 @@
 import { LoadingSkeleton } from "../loading-skeleton";
 import { LiveDataMeta } from "../live-data-meta";
 import { ConfirmDialog, DataState, Notice, PageHeader, StatusBadge } from "@labstack/ui";
-import { ActionIcon, Anchor, Box, Button, Group, Menu, Modal, Paper, Stack, Switch, Table, Text, VisuallyHidden } from "@mantine/core";
+import { ActionIcon, Anchor, Box, Button, Group, Menu, Modal, Paper, Stack, Switch, Table, Text, Tooltip, VisuallyHidden } from "@mantine/core";
 import { DotsThree, Plus } from "@phosphor-icons/react";
 import { iconSize } from "../icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -141,9 +141,10 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
       rule.service && rule.service !== "*" ? rule.service : "All services",
       <Stack gap={4} align="flex-start">
         <Text className="alert-expression" ff="monospace" size="xs" role="region" aria-label={`Expression for ${rule.name}`} tabIndex={0}>{rule.expression}</Text>
-        {exploreQuery && <Anchor size="xs" title={exploreNote}
-          href={`/explore${defaultStringifySearch(toExploreParams({ q: exploreQuery, range: defaultRange, tab: "query" }))}`}
-          onClick={followLink(() => onExplore(exploreQuery))}>Open in Explore</Anchor>}
+        {exploreQuery && <Tooltip label={exploreNote} multiline w={240} events={{ hover: true, focus: true, touch: true }}>
+          <Anchor size="xs" href={`/explore${defaultStringifySearch(toExploreParams({ q: exploreQuery, range: defaultRange, tab: "query" }))}`}
+            onClick={followLink(() => onExplore(exploreQuery))}>Open in Explore</Anchor>
+        </Tooltip>}
       </Stack>,
       !rule.enabled ? <StatusBadge tone="neutral">Disabled</StatusBadge>
         : !alerts.isSuccess ? <StatusBadge tone="neutral">Unknown</StatusBadge>
@@ -179,7 +180,7 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
           </Paper>)}
         </Stack>
         : <Table.ScrollContainer minWidth={760} scrollAreaProps={{ viewportProps: { tabIndex: 0, role: "region", "aria-label": "Alert rules" } }}>
-          <Table aria-label="Alert rules" verticalSpacing="sm" withTableBorder>
+          <Table aria-label="Alert rules" verticalSpacing="sm">
             <Table.Thead><Table.Tr>{ruleColumns.map(label => <Table.Th key={label}>{label === "Actions" ? <VisuallyHidden>Actions</VisuallyHidden> : label}</Table.Th>)}</Table.Tr></Table.Thead>
             <Table.Tbody>{rows?.map(({ id, cells }) => <Table.Tr key={id}>{cells.map((cell, index) => <Table.Td key={ruleColumns[index]}>{cell}</Table.Td>)}</Table.Tr>)}</Table.Tbody>
           </Table>
@@ -198,7 +199,7 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
           </Paper>)}
         </Stack>
         : <Table.ScrollContainer minWidth={760} scrollAreaProps={{ viewportProps: { tabIndex: 0, role: "region", "aria-label": "Alert history" } }}>
-          <Table aria-label="Alert history" verticalSpacing="xs">
+          <Table aria-label="Alert history" verticalSpacing="sm">
             <Table.Thead><Table.Tr>{historyColumns.map(label => <Table.Th key={label} ta={label === "Value" ? "right" : undefined}>{label}</Table.Th>)}</Table.Tr></Table.Thead>
             <Table.Tbody>{historyRows.map(({ id, cells }) => <Table.Tr key={id}>
               {cells.map((cell, index) => <Table.Td key={historyColumns[index]} ta={historyColumns[index] === "Value" ? "right" : undefined}>{cell}</Table.Td>)}
@@ -209,7 +210,7 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
 
     {editing && <RuleForm rule={editing.rule} onClose={closeForm} onSave={save} />}
     {deleting && <ConfirmDialog opened onClose={closeDelete} title={`Delete ${deleting.name}?`} confirmLabel="Delete rule" tone="danger" pending={remove.isPending ? "confirm" : null} error={remove.error?.message} onConfirm={() => remove.mutate(deleting)}>
-      The rule {deleting.name} and its alert history are removed. This cannot be undone.
+      Deleting {deleting.name} removes the rule and its alert history. You can&apos;t undo this.
     </ConfirmDialog>}
     {tested && <Modal opened onClose={closeTest} returnFocus={false} closeButtonProps={{ "aria-label": "Close test" }} title={`Test · ${tested.rule.name}`}>
       {tested.error ? <Notice tone="danger">{tested.error}</Notice>

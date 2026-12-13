@@ -7,6 +7,7 @@ import { Copy, LinkBreak } from "@phosphor-icons/react";
 import { iconSize } from "../icons";
 import { Timestamp } from "../timestamp";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { followLink } from "../navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ALL, type DashboardSpec, type VarValue } from "../../../panels/types";
@@ -50,20 +51,20 @@ export function DashboardPage({ dashboardId, search, onSearch, onOpen }: { dashb
   if (missing || record.error || !record.data) {
     const available = list.data?.filter(board => board.id !== dashboardId);
     const fallback = available?.find(board => board.is_default) ?? available?.[0];
-    const dashboard = list.data?.find(board => board.id === dashboardId);
+    const name = list.data?.find(board => board.id === dashboardId)?.name ?? "this dashboard";
     const cause = record.error instanceof ApiError
-      ? record.error.status === 403 ? "You don't have access to this dashboard." : "The server couldn't load it."
-      : "Pitot couldn't reach the server.";
+      ? record.error.status === 403 ? `You don't have access to ${name}.` : `The server couldn't load ${name}.`
+      : `Pitot couldn't reach the server to load ${name}.`;
     return <Box maw={1600} mx="auto" px={{ base: "md", sm: "xl" }} pt="lg" pb="xl" className="dashboard-page-failure">
       {missing ? <DataState variant="page" state="empty" empty={{
         title: "Dashboard not found",
         icon: <LinkBreak size={iconSize.action} />,
         description: "The link may be out of date, or someone may have deleted the dashboard.",
         action: fallback ? <Button onClick={() => onOpen(fallback.id, true)}>{fallback.is_default ? "Open your default dashboard" : "Open another dashboard"}</Button>
-          : <Button component="a" href="/dashboards">Browse dashboards</Button>,
+          : <Button renderRoot={props => <Link {...props} to="/dashboards" />}>Browse dashboards</Button>,
       }} /> : <DataState variant="page" state="error" error={{
         title: "Couldn't load this dashboard",
-        message: dashboard ? <>{dashboard.name}. {cause}</> : cause,
+        message: cause,
         onRetry: () => void record.refetch(),
       }} />}
     </Box>;

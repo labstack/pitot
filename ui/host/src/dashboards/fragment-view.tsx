@@ -117,7 +117,7 @@ export function FragmentView({ fragment, dark, onQuery, drillClient, resolveVari
     {...panelHandlers(panel, shown.results.find(r => r.id === panel.id), setVariable, selection => point(panel, selection))}
     onZoom={zoom} zoomed={zoomed} onZoomReset={resetZoom} onView={hostDisplayMode === undefined || onDisplayMode ? () => void openView(panel.id) : undefined} traceLinks="button" />;
   const viewed = spec.panels.find(p => p.id === view);
-  return <Stack ref={region} data-dashboard-fragment gap="md" p="md">
+  return <Stack ref={region} data-dashboard-fragment gap="md" py="md" px={inChat ? 0 : "md"}>
     <Box hidden={hostFocused} style={hostFocused ? { display: "none" } : undefined}><Stack gap="md">
     {spec.panels.length > 1 && <Text data-fragment-header fw={600}>{fragmentTitle(shown)}</Text>}
     <VariableBar variables={spec.variables ?? []} vars={vars} options={options.data ?? {}} onChange={setVariable} />

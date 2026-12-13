@@ -1,1 +1,0 @@
-import{In as e,Pr as t,pr as n}from"./index-CiW8Eiyg.js";var r=t();function i({labels:t}){return t.length?(0,r.jsx)(n,{gap:`xs`,"data-edit-chips":!0,children:t.map((t,n)=>(0,r.jsx)(`span`,{title:t,children:(0,r.jsx)(e,{tone:`neutral`,children:t})},n))}):null}export{i as t};

@@ -1,7 +1,7 @@
 import { LoadingSkeleton } from "./loading-skeleton";
 import { Timestamp } from "./timestamp";
-import { ConfirmDialog, CopyCode, DataState, Notice, PageHeader } from "@labstack/ui";
-import { Anchor, Box, Button, Group, Paper, Stack, Table, Text, TextInput, VisuallyHidden } from "@mantine/core";
+import { ConfirmDialog, CopyCode, DataState, Notice } from "@labstack/ui";
+import { Anchor, Button, Group, Paper, Stack, Table, Text, TextInput, Title, VisuallyHidden } from "@mantine/core";
 import { Plus } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -87,10 +87,10 @@ export function IngestTokensSummary({ endpointOverride }: { endpointOverride: st
   const tokens = useQuery({ ...ingestTokensQuery, enabled: canManage });
   const count = tokens.data?.tokens?.length;
   if (!canManage) return <Text size="sm" c="dimmed">Ask an administrator to create or revoke an ingest token.</Text>;
-  return <Stack gap="sm" align="flex-start">
+  return <Stack gap="sm">
     {count === 0 ? <Notice tone="warning" title="No active tokens">Create a token to start sending telemetry.</Notice>
       : count !== undefined && <Text size="sm" c="dimmed">{count} active {count === 1 ? "token" : "tokens"}</Text>}
-    <Anchor component={Link} to="/settings/ingest" state={{ ingestEndpointOverride: endpointOverride.trim() || undefined }} size="sm" underline="always">Manage ingest tokens</Anchor>
+    <Anchor component={Link} to="/settings/ingest" state={{ ingestEndpointOverride: endpointOverride.trim() || undefined }} size="sm" underline="always" w="fit-content">Manage ingest tokens</Anchor>
   </Stack>;
 }
 
@@ -220,8 +220,8 @@ function TokenManager({ endpointOverride }: { endpointOverride?: string }) {
                 <Table.Tbody role="rowgroup">{active.map(token => <Table.Tr role="row" key={token.id}>
                   <Table.Th role="rowheader" scope="row"><Text size="sm" fw={600} className="settings-token-name">{token.name}</Text></Table.Th>
                   <Table.Td role="cell" data-label="Hint">{token.hint ? <Text size="sm" ff="monospace">foi_…{token.hint}</Text> : <Text size="sm" c="dimmed">Not recorded</Text>}</Table.Td>
-                  <Table.Td role="cell" data-label="Created"><Timestamp size="sm" cell value={token.created_at} /></Table.Td>
-                  <Table.Td role="cell" data-label="Last used"><Timestamp size="sm" cell value={token.last_used_at} empty="Never" c={token.last_used_at ? undefined : "dimmed"} /></Table.Td>
+                  <Table.Td role="cell" data-label="Created"><Timestamp size="sm" value={token.created_at} /></Table.Td>
+                  <Table.Td role="cell" data-label="Last used"><Timestamp size="sm" value={token.last_used_at} empty="Never" c={token.last_used_at ? undefined : "dimmed"} /></Table.Td>
                   <Table.Td role="cell" className="settings-token-action"><Button variant="default" size="sm" disabled={revoke.isPending} onClick={() => { revoke.reset(); setRevoking(token); }}>Revoke</Button></Table.Td>
                 </Table.Tr>)}</Table.Tbody>
               </Table>}
@@ -229,7 +229,7 @@ function TokenManager({ endpointOverride }: { endpointOverride?: string }) {
     </Paper>
     <ConfirmDialog opened={revoking !== null} onClose={() => { revoke.reset(); setRevoking(null); }} title={`Revoke ${revoking?.name ?? "token"}?`} confirmLabel="Revoke token" tone="danger" pending={revoke.isPending ? "confirm" : null} error={revoke.error?.message} onConfirm={() => revoking && revoke.mutate(revoking)}>
       {lastToken
-        ? <Stack gap="xs"><Notice tone="danger" title="This is the last active token">Revoking it stops all ingest. Create a new token to resume ingest.</Notice><Text size="sm">The revocation takes effect immediately and cannot be undone.</Text></Stack>
+        ? <Stack gap="xs"><Notice tone="danger" title="This is the last active token">Revoking it stops all ingest. Create a new token to resume ingest.</Notice><Text size="sm">The revocation takes effect immediately. You can&apos;t undo this.</Text></Stack>
         : "Collectors using this token lose access immediately. Other tokens keep working. You can't undo this."}
     </ConfirmDialog>
   </>;
@@ -251,23 +251,22 @@ export function ConnectTelemetry({ endpointOverride, onEndpointOverride }: { end
   const authorization = `${header}: Bearer <your token>`;
   const config = collectorConfig(endpoint, header, tlsConfigured);
 
-  return <>
+  return <Stack gap="lg">
     <Paper withBorder radius="md" p="lg">
-      <Stack gap="lg" align="flex-start">
-        <Stack gap="xs" className="settings-connection-fields">
+      <Stack gap="lg">
+        <Stack gap="xs">
           <CopyCode key={endpoint} value={endpoint} field={{ label: "Endpoint" }} label="Copy endpoint" />
           <Text c="dimmed" size="sm">{overTLS(endpoint, tlsConfigured) ? "OTLP over gRPC, secured with TLS." : "OTLP over gRPC without TLS. Use a secure endpoint if you send telemetry across a public network."}</Text>
           <TextInput label="Endpoint override" description="Enter the hostname and port your collector uses to reach Pitot." value={endpointOverride} onChange={event => onEndpointOverride(event.currentTarget.value)}
             className="settings-short-input" classNames={{ input: "code-entry-input" }} />
         </Stack>
-        <Box className="settings-connection-fields">
-          <CopyCode value={authorization} field={{ label: "Authorization" }} label="Copy authorization" />
-        </Box>
+        <CopyCode value={authorization} field={{ label: "Authorization" }} label="Copy authorization" />
       </Stack>
     </Paper>
     <Stack gap="sm">
-      <PageHeader order={2} title="Collector configuration" description="Merge these blocks into your collector configuration alongside the existing receivers. Set INGEST_TOKEN in the collector's environment." />
+      <Title order={3}>Collector configuration</Title>
+      <Text size="sm" c="dimmed">Merge these blocks into your collector configuration alongside the existing receivers. Set <code>INGEST_TOKEN</code> in the collector&apos;s environment.</Text>
       <CopyCode value={config} label="Copy configuration" codeLabel="Collector configuration" />
     </Stack>
-  </>;
+  </Stack>;
 }

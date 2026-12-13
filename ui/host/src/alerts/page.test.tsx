@@ -115,8 +115,10 @@ describe("AlertsPage", () => {
     const { ui, wait } = await render();
     await wait(() => expect(ui.getAllByRole("link", { name: "Open in Explore" })).toHaveLength(exploreCases.length));
     expect(within(ui.getByRole("row", { name: /Outbound errors/ })).queryByRole("link", { name: "Open in Explore" })).toBeNull();
-    expect(ui.getAllByTitle(/appears as 5% in Explore/)).toHaveLength(exploreCases.length);
-    for (const button of ui.getAllByRole("link", { name: "Open in Explore" })) await act(async () => button.click());
+    const links = ui.getAllByRole("link", { name: "Open in Explore" });
+    await act(async () => links[0].focus());
+    await wait(() => expect(ui.getByRole("tooltip").textContent).toMatch(/appears as 5% in Explore/));
+    for (const link of links) await act(async () => link.click());
     expect(onExplore.mock.calls.map(([q]) => q)).toEqual(exploreCases.map(c => c.text));
   });
 
@@ -331,7 +333,7 @@ describe("AlertsPage", () => {
     await input("Service", "checkuot");
     await input("Expression", "error_rate > 5");
     await wait(() => expect(ui.getByText(/No telemetry from checkuot in the last hour/)).toBeTruthy());
-    expect(ui.getByText(/error_rate runs from 0 to 1/)).toBeTruthy();
+    expect(ui.getByText(/runs from 0 to 1, so 5/).querySelector("code")?.textContent).toBe("error_rate");
     const description = (field: string) => ui.getByLabelText(new RegExp(`^${field}\\b`), { selector: "input, textarea" })
       .getAttribute("aria-describedby")?.split(/\s+/).map(id => document.getElementById(id)?.textContent).join(" ");
     expect(description("Expression")).toContain("error_rate runs from 0 to 1");
