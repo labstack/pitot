@@ -14,7 +14,18 @@ it.each([{width:220,height:140},{width:500,height:300},{width:159,height:56}])("
   expect(bands).toHaveLength(2);
   expect(bands[0].shape.x).toBe(4 + (size.width - 8) * .5);
   expect(bands[0].shape.width).toBeCloseTo((size.width - 8) * .3);
+  expect(bands[1].shape.x + bands[1].shape.width).toBeCloseTo(size.width - 4);
+  expect(graphics.indexOf(bands[1])).toBeLessThan(graphics.findIndex((g:any) => g.id === "gauge-fill"));
   expect(graphics.filter((g:any)=>g.type === "text").map((g:any)=>g.style.text)).toEqual(expect.arrayContaining(["0","100"]));
+});
+it("keeps the non-healthy range visible from the start of a higher-is-better scale", () => {
+  const theme = chartThemeFor(true);
+  const option = gaugeOption({id:"g",title:"G",viz:"gauge",min:10,max:30,better:"higher",thresholds:[{value:20,status:"warn"}]},15,theme,
+    undefined,{width:208,height:40}) as any;
+  const band = option.graphic.find((g:any) => g.type === "rect" && !g.id);
+  const fill = option.graphic.find((g:any) => g.id === "gauge-fill");
+  expect(band).toMatchObject({shape:{x:4,width:100},style:{fill:theme.status.warn}});
+  expect(fill.shape.width).toBe(50);
 });
 it("draws only current named overlays and preserves the previous Other count", () => {
   const f = (names:string[]):Frame => ({rows:names.length,columns:[{name:"time",type:"time",role:"time"},{name:"service",type:"string",role:"dimension"},{name:"count",type:"number",role:"measure"}],values:[names.map(()=>1000),names,names.map(name=>name.startsWith("Other")?Number(name.match(/\d+/)![0]):1)]});

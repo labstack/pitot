@@ -21,6 +21,12 @@ describe("status encoding", () => {
     const f=structuredClone(demoFrame);f.values[healthColumn]=f.values[healthColumn].map(()=>"unknown");
     expect(serviceMapModel(f).nodes.every(n=>n.health==="unknown")).toBe(true);
   });
+
+  it.each([false, true])("gives every health mark an opaque color (dark=%s)", dark => {
+    for (const health of ["healthy", "degraded", "unhealthy", "unknown"]) {
+      expect(healthMarkColor(health, dark)).toMatch(/^#[0-9a-f]{6}$/i);
+    }
+  });
 });
 
 describe("map symbols", () => {

@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { withAnnotations } from "../../../panels/annotations";
 import { timeseriesOption, chartThemeFor } from "../../../panels/compile";
 import { EChartCanvas } from "./echart-canvas";
 
@@ -221,6 +222,43 @@ it("keeps a deselected series hidden when a wider chart could use end labels", a
     select({selected: {p99: false}});
     await act(async () => root.render(<EChartCanvas option={large} height={240} label="Latency" />));
     expect(instance.setOption.mock.lastCall?.[0].legend).toMatchObject({show:true,selected:{p99:false}});
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("moves an anomaly chip below a legend restored after native projection", async () => {
+  const instance = fresh();
+  Object.assign(instance, {
+    getModel: () => ({getComponent: () => ({coordinateSystem: {getRect: () => ({x: 60, y: 30, width: 300, height: 180})}})}),
+    convertToPixel: () => [200, 100],
+  });
+  const panel = {id: "p", title: "Latency", viz: "timeseries" as const};
+  const result = {id: "p", status: "ok" as const, elapsed_ms: 0, frame: {
+    columns: [{name: "time", type: "time" as const, role: "time" as const},
+      ...["p25", "p50", "p90", "p99"].map(name => ({name, type: "number" as const, role: "measure" as const}))],
+    values: [[0, 1000], [1, 2], [3, 4], [5, 6], [7, 8]], rows: 2,
+  }};
+  const theme = chartThemeFor(false);
+  const size = {width: 560, height: 248, measureText: () => 145};
+  const base = timeseriesOption(panel, result, theme, size);
+  expect(base.legend).toMatchObject({show: false});
+  expect(base.legendTopIfShown).toBe(42);
+  const option = withAnnotations(base, panel, result, {deploys: [], anomalies: [{
+    service: "checkout", namespace: "shop", kind: "latency", severity: "warn", title: "Slow",
+    from: new Date(200).toISOString(), to: new Date(800).toISOString(),
+  }]}, {}, theme, size);
+  expect(option.graphic).toEqual([expect.objectContaining({annotation: true, top: 13})]);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<EChartCanvas option={option} height={248} label="Latency" />));
+    const restored = instance.setOption.mock.lastCall![0];
+    expect(restored.legend).toMatchObject({show: true});
+    expect(restored.grid.top).toBe(60);
+    expect(restored.graphic).toEqual([expect.objectContaining({annotation: true, top: 43, right: 16})]);
   } finally {
     await act(async () => root.unmount());
     container.remove();

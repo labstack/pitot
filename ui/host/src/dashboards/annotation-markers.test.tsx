@@ -165,3 +165,13 @@ it("projects each deploy to the plot and clamps the glyph at either edge", () =>
   const glyphs = positionDeployMarkers(markers, plot, time => (time - 1000) / 10);
   expect(glyphs.map(glyph => [glyph.x, glyph.y, glyph.markers.map(marker => marker.name)])).toEqual([[42, 21, ["v2"]], [100, 21, ["v3", "v4"]]]);
 });
+
+it("preserves every release's details in one marker at a shared timestamp", () => {
+  const deploys = history.deploys.slice(0, 2).map(deploy => ({...deploy, at: at(1000)}));
+  const data = markers({...result, annotation_scope: undefined}, "timeseries", {deploys, anomalies: []});
+  const glyphs = positionDeployMarkers(data.deployMarkers!, {x: 30, y: 45, width: 100}, () => 80);
+  expect(glyphs).toEqual([{x: 80, y: 21, markers: [
+    expect.objectContaining({name: "Deploy checkout v2", details: `shop/checkout · v2 · ${exactTimestamp(1000)}`}),
+    expect.objectContaining({name: "Deploy frontend v3", details: `shop/frontend · v3 · ${exactTimestamp(1000)}`}),
+  ]}]);
+});

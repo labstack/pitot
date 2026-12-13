@@ -7,9 +7,6 @@ import { editedSQL, openSqlDashboard, openSqlEditor } from "../../support/panel-
 import { editorOverlapTargets, proveEditorText } from "../../support/editor-contrast";
 
 const tags = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
-// Contrast and ARIA follow the theme, not these two desktop widths, so this spec
-// runs at the narrower one; screenshots.spec.ts reviews both widths.
-test.skip(({ viewport }) => viewport?.width !== 1100, "Accessibility runs once per theme at the narrower width");
 async function scan(surface: Page | Frame, info: TestInfo, label: string, selector?: string) {
   let report: axe.AxeResults;
   await settle(surface);

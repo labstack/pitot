@@ -69,11 +69,15 @@ export function layoutEndLabels<T extends Option>(option: T, rect: {x?: number; 
 }
 
 export function showSeriesLegend<T extends Option>(option: T): T {
-  const legend = option.legend as {data?: string[]};
+  const legend = option.legend as {data?: string[]; show?: boolean};
   const show = Boolean(legend?.data && legend.data.length > 1);
   const grid = option.grid as {top: number};
   const series = (option.series as Record<string, unknown>[]).map(line => ({...line, endLabel: {show: false}}));
-  return {...option, legend: {...legend, show}, grid: {...grid, top: grid.top + (show ? Number(option.legendTopIfShown ?? 22) - 12 : 0), right: 16}, series};
+  const extra = show && !legend.show ? Number(option.legendTopIfShown ?? 22) - 12 : 0;
+  const right = 16;
+  const graphic = (option.graphic as {annotation?: boolean; top: number}[] | undefined)?.map(item =>
+    item.annotation ? {...item, top: item.top + extra, right} : item);
+  return {...option, legend: {...legend, show}, grid: {...grid, top: grid.top + extra, right}, series, ...(graphic ? {graphic} : {})};
 }
 
 const colorFor = (name: string, index: number, theme: ChartTheme) => (isOtherSeries(name) ? theme.muted : seriesSlot(index, theme.dark));

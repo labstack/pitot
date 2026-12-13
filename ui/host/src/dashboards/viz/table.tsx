@@ -85,7 +85,8 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
   const firstMeasure = frame.columns.findIndex((c) => c.role === "measure");
   const maxima = useMemo(() => frame.columns.map((c, i) => (c.role === "measure" ? Math.max(0, ...frame.values[i].filter((v): v is number => typeof v === "number" && Number.isFinite(v))) : 0)), [frame]);
   const columns = useMemo<ColumnDef<typeof features, Row>[]>(() => frame.columns.map<ColumnDef<typeof features, Row>>((column, index) => {
-    const format = inspect ? undefined : panel.options?.columns?.find(c => c.field === column.name);
+    const configured = inspect ? undefined : panel.options?.columns?.find(c => c.field === column.name);
+    const format = configured && { ...configured, unit: cellUnit(column, panel, configured) as Unit | undefined };
     return {
     id: column.name,
     header: columnHeader(column, panel, inspect, frame.columns),
@@ -98,13 +99,13 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
         if (format.format === "unit" && index === firstMeasure && typeof value === "number") {
           const status = statusFor(value, panel.thresholds, panel.better ?? result.better);
           return <Text inherit ff="monospace" style={{color: status === "warn" || status === "bad" ? statusInk(status, dark) : undefined}}
-            >{formatValue(cellUnit(column, panel, format), value)}</Text>;
+            >{formatValue(format.unit, value)}</Text>;
         }
         if (format.format === "sparkline" && !panel.query && column.type !== "json") return <Text inherit c="dimmed" role="status">Sparkline requires an array column</Text>;
         const selection = { ...model.selection(model.rows[info.row.index]), trace_id: value === null ? undefined : String(value) };
         const target = format.format === "trace_link" ? makeDrill(panel, result, selection) : undefined;
         const traceHref = target && !traceLinks ? drillHref(window.location.href, target) : undefined;
-        return <FormattedCell format={{ ...format, unit: cellUnit(column, panel, format) as Unit | undefined }} value={value} max={maxima[index]} panel={panel} better={result.better}
+        return <FormattedCell format={format} value={value} max={maxima[index]} panel={panel} better={result.better}
           trend={panel.query ? frame.trends?.[column.name]?.[info.row.index] ?? [] : undefined} traceHref={traceHref} traceButton={traceLinks === "button" && Boolean(target && selection.trace_id && traceInteractive)}
           onTrace={() => pointCallback.current?.(selection)} onService={(name, value) => variableCallback.current?.(name, value)} />;
       }
@@ -159,7 +160,7 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
     : panel.viz === "log_patterns" ? ({ severity: 100, service: 140, count: 140, trend: 100 } as Record<string, number>)[name] : undefined;
   const minWidth=inspect ? undefined : panel.viz === "logs" && columns.some(c=>c.id==="body") ? fixedWidths.reduce((sum,n)=>sum+n,0)+Math.max(180,...fixedWidths) : panel.viz === "log_patterns" ? 660 : undefined;
   return <Box className="dashboard-table-box" data-viz={inspect ? "data" : panel.viz}>
-    {!inspect && panel.viz === "table" && columns.length > 1 && <NativeSelect className="dashboard-table-phone-sort" size="xs" aria-label="Sort rows"
+    {!inspect && panel.viz === "table" && columns.length > 0 && <NativeSelect className="dashboard-table-phone-sort" size="xs" aria-label="Sort rows"
       value={sorting[0] ? JSON.stringify([sorting[0].id, sorting[0].desc]) : ""}
       onChange={event => {
         const value = event.currentTarget.value;

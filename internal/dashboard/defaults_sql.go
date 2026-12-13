@@ -26,7 +26,7 @@ const reachabilitySQL = `WITH raw AS (
  AND bucket>=time_bucket(INTERVAL '1 minute',make_timestamp_ns(epoch_ns($__from::TIMESTAMP_NS)-600000000000)) AND bucket<$__to::TIMESTAMP_NS
  AND p.time>=make_timestamp_ns(epoch_ns($__from::TIMESTAMP_NS)-600000000000)::TIMESTAMPTZ_NS AND p.time<$__to::TIMESTAMP_NS::TIMESTAMPTZ_NS),
  keyed AS (SELECT * FROM raw),
- check_metadata AS (SELECT DISTINCT entity,namespace,host,regexp_extract(substr(endpoint_from,length(namespace||' / ')+1),'^(method unknown|[^ ]+) (.*?) from ',['method','url']) AS endpoint FROM keyed WHERE $__window(time)),
+ check_metadata AS (SELECT DISTINCT entity,namespace,host,regexp_extract(substr(endpoint_from,length(namespace||' / ')+1),'^(method unknown|[^ ]*) (.*?) from ',['method','url']) AS endpoint FROM keyed WHERE $__window(time)),
  check_labels AS (SELECT entity,namespace,host,` + checkLabelFields + ` FROM (SELECT entity,namespace,host,endpoint.method AS method,endpoint.url AS url FROM check_metadata)),
  inventory AS (SELECT entity,` + checkNameSQL + ` AS endpoint_from FROM check_labels),
  attempts AS (SELECT entity,time,CASE max(flag) WHEN 2 THEN 2 WHEN 1 THEN 0 ELSE 1 END AS failure FROM keyed GROUP BY entity,time),

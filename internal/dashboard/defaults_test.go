@@ -305,6 +305,8 @@ func TestDefaultChecksKeepDistinctMethodsAndSchemes(t *testing.T) {
 			{"POST", "https://example.test/health", 0, 90},
 			{"GET", "http://example.test/health", 1, 10},
 			{"GET", "https://example.test/ready", 1, 30},
+			{"", "https://first.test/health", 1, 40},
+			{"", "https://second.test/health", 1, 50},
 		} {
 			for _, name := range []string{"httpcheck.status", "httpcheck.duration"} {
 				at := start.Add(time.Duration(minute) * time.Minute).UnixNano()
@@ -324,7 +326,7 @@ func TestDefaultChecksKeepDistinctMethodsAndSchemes(t *testing.T) {
 		t.Fatal(err)
 	}
 	results := runDefault(t, e, d, start, start.Add(90*time.Second))
-	want := map[string]float64{"GET http://example.test/health": 10, "GET https://example.test/health": 20, "POST example.test/health": 90, "example.test/ready": 30}
+	want := map[string]float64{"GET http://example.test/health": 10, "GET https://example.test/health": 20, "POST example.test/health": 90, "example.test/ready": 30, "first.test/health": 40, "second.test/health": 50}
 	for panel, column := range map[string]string{"check_latency": "latency", "check_states": "failure"} {
 		labels, values := defaultValues(t, results[panel], "endpoint_from"), defaultValues(t, results[panel], column)
 		got := make(map[string]float64)
@@ -336,7 +338,7 @@ func TestDefaultChecksKeepDistinctMethodsAndSchemes(t *testing.T) {
 		}
 		expected := want
 		if panel == "check_states" {
-			expected = map[string]float64{"GET http://example.test/health": 0, "GET https://example.test/health": 0, "POST example.test/health": 1, "example.test/ready": 0}
+			expected = map[string]float64{"GET http://example.test/health": 0, "GET https://example.test/health": 0, "POST example.test/health": 1, "example.test/ready": 0, "first.test/health": 2, "second.test/health": 2}
 		}
 		if !reflect.DeepEqual(got, expected) {
 			t.Errorf("%s = %v, want %v", panel, got, expected)

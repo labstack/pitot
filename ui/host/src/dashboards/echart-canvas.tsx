@@ -162,7 +162,7 @@ export function EChartCanvas({ option, optionForSize, height, label, onClick, on
         return Array.isArray(pixel) ? pixel : [];
       });
       const laidOutLegend = compiled.legend as typeof legend;
-      chart.current?.setOption({series: compiled.series, grid: compiled.grid, legend: {...laidOutLegend, selected: retained}});
+      chart.current?.setOption({series: compiled.series, grid: compiled.grid, legend: {...laidOutLegend, selected: retained}, graphic: compiled.graphic});
       rect = plotRect();
     }
     if (rect && seriesOf(compiled).some(series => series.type === "scatter")) {

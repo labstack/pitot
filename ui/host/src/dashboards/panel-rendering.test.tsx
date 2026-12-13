@@ -78,7 +78,7 @@ describe("panel rendering", () => {
     expect(series.data.map(d => [d.value[0], d.value[3], d.value[4]])).toEqual([[0, 120000, 1], [120000, 180000, 2], [180000, 240000, 0], [300000, 360000, 1], [360000, 420000, 0]]);
     const selection = (series.data[0] as unknown as { selection: Selection }).selection;
     expect(makeDrill({ ...panel, viz: "state_timeline", drill: "traces" }, result, selection)).toMatchObject({ from: new Date(0).toISOString(), to: new Date(120000).toISOString() });
-    expect(series.data[2].itemStyle.color).not.toBe(chartThemeFor(true).muted);
+    expect(series.data[2].itemStyle.color).toBe(chartThemeFor(true).muted);
     const rect = series.renderItem({}, { value: (i: number) => series.data[0].value[i], coord: (v: number[]) => v, size: () => [0, 20], visual: () => "green" });
     expect(rect.type).toBe("rect"); expect(rect.shape.height).toBe(13); expect(rect.shape.r).toBeGreaterThan(0);
     expect(rect.style).toHaveProperty("stroke", undefined); expect(series).not.toHaveProperty("symbol"); expect(got.series).toHaveLength(1);
@@ -89,6 +89,27 @@ describe("panel rendering", () => {
     expect(legend.textContent).toBe("HealthyDegradedUnhealthyUnknown");
     expect(legend.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(4);
     expect(host.textContent).not.toContain("Gaps and gray");
+  });
+  it("sorts inherited numeric status units in a single-column phone table", async () => {
+    const pressure: Frame = {
+      columns: [{name: "pressure", type: "string", role: "measure", unit: "percent"}],
+      rows: 3, values: [["10", "85", "95"]],
+    };
+    const table: Panel = {
+      ...panel, viz: "table", thresholds: [{value: 80, status: "warn"}, {value: 90, status: "bad"}],
+      options: {columns: [{field: "pressure", format: "status"}]},
+    };
+    const host = await render(<Viz panel={table} result={{...result, frame: pressure}} dark={false} height={248} group="g" />);
+    const rows = () => [...host.querySelectorAll("tbody td")].map(cell => cell.textContent);
+    expect(rows()).toEqual(["10.0%", "85.0%", "95.0%"]);
+    await act(async () => within(host).getByRole("button", {name: /Pressure/}).click());
+    expect.soft(rows()).toEqual(["95.0%", "85.0%", "10.0%"]);
+    const sort = within(host).getByRole<HTMLSelectElement>("combobox", {name: "Sort rows"});
+    await act(async () => {
+      sort.value = JSON.stringify(["pressure", false]);
+      sort.dispatchEvent(new Event("change", {bubbles: true}));
+    });
+    expect(rows()).toEqual(["10.0%", "85.0%", "95.0%"]);
   });
   it.each([false, true])("uses round duration intervals and recessive grids (dark=%s)", dark => {
     const theme = chartThemeFor(dark);

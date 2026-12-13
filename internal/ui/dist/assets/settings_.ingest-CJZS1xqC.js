@@ -1,0 +1,1 @@
+import{t as e}from"./settings-B8q_cMnr.js";var t=e;export{t as component};
