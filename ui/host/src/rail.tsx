@@ -26,8 +26,9 @@ const recentLimit = 5;
 export default function Rail({ collapsed = false, agentAvailable, activeThreadID, activeDashboardID, activePath, onNewChat, onSelectThread, onDeletedThread, onSelectDashboard, onNavigate }: RailProps) {
   const history = useChatHistory(agentAvailable && !collapsed);
   const dashboards = useQuery({ queryKey: dashboardsKey, queryFn: listDashboards, refetchInterval: 30_000, staleTime: dashboardsStaleTime, enabled: !collapsed });
-  const threads = history.data?.pages[0]?.items ?? [];
-  const recentThreads = threads.slice(0, recentLimit);
+  const pages = history.data?.pages ?? [];
+  const threads = pages.flatMap(page => page.items);
+  const recentThreads = pages[0]?.items.slice(0, recentLimit) ?? [];
   const selectedThread = threads.find(thread => thread.id === activeThreadID);
   if (selectedThread && !recentThreads.includes(selectedThread)) recentThreads.push(selectedThread);
   const boards = dashboards.data ?? [];

@@ -11,9 +11,12 @@ test("keeps palette search steady and opens services, trace IDs and unsent draft
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), agent_available: true } });
   });
-  await page.route("**/api/agent/threads?*", route => route.fulfill({
-    json: { items: [{ id: "palette-chat", title: "Checkout investigation" }], next_cursor: null },
-  }));
+  await page.route("**/api/agent/threads?*", route => {
+    const query = new URL(route.request().url()).searchParams.get("q");
+    // The server matches the original title, while rendering the renamed one.
+    const items = !query || query === "checkout" ? [{ id: "palette-chat", title: "Payments follow-up" }] : [];
+    return route.fulfill({ json: { items, next_cursor: null } });
+  });
   await page.route("**/api/telemetry/schema?*", async route => {
     const namespace = new URL(route.request().url()).searchParams.get("namespace");
     await route.fulfill({ json: namespace ? { services: [{ value: "server" }] } : {
@@ -40,6 +43,10 @@ test("keeps palette search steady and opens services, trace IDs and unsent draft
   await search.fill("no-such-result");
   await expect(palette.getByText("No results found.")).toBeVisible();
   expect(Math.abs((await search.boundingBox())!.y - initialY)).toBeLessThan(2);
+
+  await search.fill("checkout");
+  await expect(palette.getByRole("group", { name: "Chats, 1 result" })
+    .getByRole("option", { name: "Payments follow-up" })).toBeVisible();
 
   await search.fill("server", { timeout: 5000 });
   await expect(palette.getByRole("option", { name: "monk/server" })).toBeVisible();
@@ -69,4 +76,20 @@ test("keeps palette search steady and opens services, trace IDs and unsent draft
   await expect(composer).toHaveValue(/^Build me a dashboard for my services/);
   await expect(composer).toBeFocused();
   expect(chatPosts).toEqual([]);
+});
+
+
+test("returns editor focus to the visible search trigger after resizing to a phone", async ({ page }) => {
+  await page.goto("/dashboards");
+  const desktopSearch = page.getByRole("button", { name: /Search or jump to/ });
+  await desktopSearch.click();
+  await page.getByRole("dialog", { name: "Search or jump to" }).getByRole("option", { name: "New dashboard" }).click();
+  const editor = page.getByRole("dialog", { name: "New dashboard" });
+  await expect(editor).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(desktopSearch).toBeHidden();
+  await editor.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(page.getByRole("button", { name: "Search", exact: true })).toBeFocused();
 });

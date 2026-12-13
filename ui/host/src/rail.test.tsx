@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Rail from "./rail";
+import { threadHistoryQueryKey } from "./api";
 
 const fetchMock = vi.fn<typeof fetch>();
 const cleanups: (() => void)[] = [];
@@ -37,7 +38,7 @@ function mount(props: Partial<Parameters<typeof Rail>[0]> = {}) {
   const render = () => root.render(<QueryClientProvider client={client}><MantineProvider>
     <Rail agentAvailable {...handlers} {...props} />
   </MantineProvider></QueryClientProvider>);
-  return { root, handlers, render };
+  return { root, handlers, render, client };
 }
 
 function setValue(input: HTMLInputElement, value: string) {
@@ -102,6 +103,23 @@ describe("Rail", () => {
     expect(screen.queryByText(/Built from|Private request/)).toBeNull();
     expect(screen.queryByRole("link", { name: "View all chats" })).toBeNull();
     expect(screen.queryByRole("link", { name: "View all dashboards" })).toBeNull();
+  });
+
+  it("keeps an active chat from a later cached page alongside recent chats", async () => {
+    const { client, render } = mount({ activePath: "/chat/older", activeThreadID: "older" });
+    client.setQueryDefaults(threadHistoryQueryKey, { staleTime: Infinity });
+    client.setQueryData([...threadHistoryQueryKey, ""], {
+      pages: [
+        { items: Array.from({ length: 6 }, (_, i) => ({ id: `recent-${i}`, title: `Recent chat ${i}` })), next_cursor: "next" },
+        { items: [{ id: "older", title: "Older investigation" }], next_cursor: null },
+      ],
+      pageParams: ["", "next"],
+    });
+    await act(async () => render());
+    expect(screen.getByRole("link", { name: "Older investigation", current: "page" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Recent chat 0" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Recent chat 5" })).toBeNull();
+    expect(screen.getByRole("link", { name: "View all chats" })).toBeTruthy();
   });
 
   it("remembers a collapsed section across mounts", async () => {

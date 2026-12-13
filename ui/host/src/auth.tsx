@@ -58,29 +58,53 @@ function viewerFromMe(user: unknown): Viewer | null {
   };
 }
 
-async function jsonRequest(path: string, body?: unknown) {
+function authRequestError(path: string, status?: number, reason?: string, mode?: Status["auth_mode"]) {
+  switch (path) {
+    case "/api/auth/status":
+      return "Authentication status could not be loaded. Reload the page to try again.";
+    case "/api/auth/link/verify": {
+      const recovery = mode === "oidc" ? "Sign in with SSO or ask your operator for a new link."
+        : mode === "local" ? "Request a new link or sign in by email."
+        : "Ask your operator for a new link.";
+      const message = status === 401 ? "That sign-in link has expired or is invalid." : "The sign-in link could not be verified.";
+      return `${message} ${recovery}`;
+    }
+    case "/api/auth/code/send":
+      if (status === 429) return "Too many codes were requested. Wait a moment before trying again.";
+      if (status === 503) return "Email delivery is unavailable. Contact your Pitot administrator.";
+      if (status === 400) return "We couldn’t send a sign-in code. Check the email address and try again.";
+      return "We couldn’t send a sign-in code. Try again in a moment.";
+    case "/api/auth/code/verify":
+      if (status === 401 && reason === "user not found or suspended") return "This account cannot sign in. Contact your administrator.";
+      if (status === 401) return "That code is wrong or has expired. Try again or request a new code.";
+      return "The code could not be verified. Try again.";
+    case "/api/auth/setup":
+      if (status === 410 && reason?.includes("SCIM")) return "Browser setup is disabled. Ask your identity administrator to provision an account.";
+      if (status === 410) return "The setup window has closed. Restart Pitot to get a new setup token.";
+      if (reason === "failed to create session" || reason === "failed to issue ingest token" || reason === "setup already complete") {
+        return "The admin account was created. Reload the page and sign in.";
+      }
+      if (status === 403) return "Check that the setup token is current and setup is still required.";
+      if (status === 400 || reason === "failed to create admin") return "The admin account could not be created. Check the setup details and try again.";
+      return "Setup could not finish. Reload the page to check whether setup is still required.";
+    default:
+      return "Try again in a moment.";
+  }
+}
+
+async function jsonRequest(path: string, body?: unknown, mode?: Status["auth_mode"]) {
   const response = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "same-origin",
   }).catch(() => undefined);
+  const payload = await response?.json().catch(() => ({}));
   if (!response?.ok) {
-    const status = response?.status;
-    if (path === "/api/auth/setup" && status === 410) {
-      const payload = await response?.json().catch(() => ({})) as { message?: string } | undefined;
-      if (payload?.message?.includes("SCIM")) throw new Error("Browser setup is disabled. Ask your identity administrator to provision an account.");
-    }
-    const messages: Record<string, string> = {
-      "/api/auth/status": "Authentication status could not be loaded. Reload the page to try again.",
-      "/api/auth/link/verify": status === 401 ? "That sign-in link has expired or is invalid. Request a new link or sign in by email." : "The sign-in link could not be verified. Try signing in by email.",
-      "/api/auth/code/send": status === 429 ? "Too many codes were requested. Wait a moment before trying again." : "We couldn’t send a sign-in code. Check the email address and try again.",
-      "/api/auth/code/verify": status === 401 ? "That code is wrong or has expired. Try again or request a new code." : "The code could not be verified. Try again.",
-      "/api/auth/setup": status === 410 ? "The setup window has closed. Restart Pitot to get a new setup token." : status === 403 ? "Check that the setup token is current and setup is still required." : "The admin account could not be created. Check the setup details and try again.",
-    };
-    throw new Error(messages[path] ?? "Try again in a moment.");
+    const reason = typeof payload?.message === "string" ? payload.message : undefined;
+    throw new Error(authRequestError(path, response?.status, reason, mode));
   }
-  return response.json().catch(() => ({}));
+  return payload;
 }
 
 // The setup credential is delivered in the URL printed at first boot. Reading
@@ -197,15 +221,15 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!sessionReady || viewer !== "none" || !loginToken) return;
+    if (!sessionReady || !statusReady || viewer !== "none" || !loginToken) return;
     resetPendingCode(true);
     setBusy(true);
     setError("");
-    jsonRequest("/api/auth/link/verify", { token: loginToken })
+    jsonRequest("/api/auth/link/verify", { token: loginToken }, status?.auth_mode)
       .then(() => { setViewer("user"); void refreshAccount(); })
       .catch((value) => setError(value instanceof Error ? value.message : String(value)))
       .finally(() => { setLoginToken(""); setBusy(false); });
-  }, [loginToken, sessionReady, viewer]);
+  }, [loginToken, sessionReady, statusReady, status?.auth_mode, viewer]);
 
   useEffect(() => {
     if (authenticated && sessionReady && returnTo) window.location.replace(returnTo);

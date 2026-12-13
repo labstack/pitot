@@ -66,8 +66,10 @@ export function CommandPalette({ agentAvailable, onNewChat, onCreateWithAI, onNe
     ] },
   ];
   const previews = groups.map(({ label, results }) => {
+    // Chat search can match a thread’s original title even after a rename.
+    const serverMatches = label === "Chats" && chatQuery === needle;
     const ranked = results.map(result => ({ result, rank: matchRank(result, needle) }))
-      .filter(match => match.rank < 2)
+      .filter(match => serverMatches || match.rank < 2)
       .sort((a, b) => a.rank - b.rank || (b.result.updatedAt ?? "").localeCompare(a.result.updatedAt ?? ""))
       .map(match => match.result);
     const showingAll = expanded === label;

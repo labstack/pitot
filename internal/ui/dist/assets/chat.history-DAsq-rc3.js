@@ -1,1 +1,0 @@
-import{M as e}from"./index-D-OwQUKT.js";var t=e;export{t as component};

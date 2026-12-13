@@ -42,6 +42,76 @@ describe("AuthGate OAuth return", () => {
     window.happyDOM.setURL("https://pitot.example.com/");
   });
 
+  async function mountSignIn() {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const app = createRootRoute({ component: () => <AuthGate><div>Pitot application</div></AuthGate> });
+    const index = createRoute({ getParentRoute: () => app, path: "/", component: () => null });
+    const router = createRouter({ routeTree: app.addChildren([index]) });
+    await act(async () => root.render(<MantineProvider><RouterProvider router={router} /></MantineProvider>));
+    return { root, ui: within(container) };
+  }
+
+  it("offers SSO recovery for an expired OIDC sign-in link", async () => {
+    window.happyDOM.setURL("https://pitot.example.com/?login_token=expired-link");
+    fetchMock.mockImplementation(async input => {
+      if (String(input) === "/api/auth/status") return json({ setup_required: false, auth_mode: "oidc", smtp_configured: false });
+      if (String(input) === "/api/auth/link/verify") return json({ message: "invalid or expired login link" }, 401);
+      return authResponse(input, { message: "not authenticated" }, 401);
+    });
+    const { root, ui } = await mountSignIn();
+    try {
+      expect(await ui.findByRole("link", { name: "Continue with SSO" })).toBeTruthy();
+      const alert = await ui.findByRole("alert");
+      expect(alert.textContent).toContain("Sign in with SSO");
+      expect(alert.textContent).not.toContain("sign in by email");
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it.each([
+    [503, "email delivery unavailable", "Email delivery is unavailable. Contact your Pitot administrator."],
+    [400, "invalid email address", "Check the email address and try again."],
+  ])("gives the appropriate recovery after email-code send returns %s", async (status, message, recovery) => {
+    fetchMock.mockImplementation(async input => String(input) === "/api/auth/code/send"
+      ? json({ message }, status)
+      : authResponse(input, { message: "not authenticated" }, 401));
+    const { root, ui } = await mountSignIn();
+    try {
+      const email = await ui.findByRole<HTMLInputElement>("textbox", { name: "Email" });
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(email, "v@example.com");
+        email.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+      });
+      await act(async () => ui.getByRole("button", { name: "Continue with email" }).click());
+      const alert = await ui.findByRole("alert");
+      expect(alert.textContent).toContain(recovery);
+      if (status === 503) expect(alert.textContent).not.toContain("Check the email address");
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it.each(["failed to create session", "failed to issue ingest token"])("directs the administrator to sign in after setup returns %s", async message => {
+    fetchMock.mockImplementation(async input => {
+      if (String(input) === "/api/auth/status") return json({ setup_required: true, auth_mode: "local", smtp_configured: true });
+      if (String(input) === "/api/auth/setup") return json({ message }, 500);
+      return authResponse(input, { message: "not authenticated" }, 401);
+    });
+    const { root, ui } = await mountSignIn();
+    try {
+      const submit = await ui.findByRole("button", { name: "Create admin" });
+      await act(async () => submit.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+      const alert = await ui.findByRole("alert");
+      expect(alert.textContent).toContain("The admin account was created. Reload the page and sign in.");
+      expect(alert.textContent).not.toContain("try again");
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
   it("shows login instead of redirecting without an account session", async () => {
     fetchMock.mockImplementation(async (input) => authResponse(input, { message: "not authenticated" }, 401));
     const container = document.createElement("div");
@@ -331,7 +401,10 @@ describe("AuthGate OAuth return", () => {
     await act(async () => root.unmount());
   });
 
-  it("offers a verify button and returns focus to the first digit after a rejected code", async () => {
+  it.each([
+    ["invalid or expired code", "That code is wrong or has expired."],
+    ["user not found or suspended", "This account cannot sign in. Contact your administrator."],
+  ])("explains a rejected code request (%s) and returns focus to the first digit", async (message, recovery) => {
     window.happyDOM.setURL("https://pitot.example.com/");
     const posts: Array<{ path: string; body: unknown }> = [];
     fetchMock.mockImplementation(async (input, init) => {
@@ -341,7 +414,7 @@ describe("AuthGate OAuth return", () => {
       if (init?.method === "POST") {
         posts.push({ path, body: JSON.parse(String(init.body)) });
         if (path === "/api/auth/code/send") return json({ code_sent: true });
-        if (path === "/api/auth/code/verify") return json({ message: "invalid or expired code" }, 401);
+        if (path === "/api/auth/code/verify") return json({ message }, 401);
       }
       throw new Error(`unexpected request: ${path}`);
     });
@@ -374,7 +447,7 @@ describe("AuthGate OAuth return", () => {
       });
     }
 
-    await vi.waitFor(() => expect(document.body.textContent).toContain("That code is wrong or has expired."));
+    await vi.waitFor(() => expect(document.body.textContent).toContain(recovery));
     const cleared = Array.from(document.querySelectorAll<HTMLInputElement>('input[inputmode="numeric"]'));
     expect(cleared.map((cell) => cell.value)).toEqual(["", "", "", "", "", ""]);
     await vi.waitFor(() => expect(document.activeElement).toBe(cleared[0]));
