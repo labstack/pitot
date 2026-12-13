@@ -46,7 +46,9 @@ function Pane({ pane = "thread-1", question = "q1", geometry }: { pane?: string;
   }, [geometry, turnRef]);
   return <>
     <div key={pane} ref={setScroller} data-scroller tabIndex={0}>
-      <div ref={contentRef} style={{ paddingBottom: 16 }}>
+      <div ref={contentRef} style={
+        // eslint-disable-next-line no-restricted-syntax -- Model fixed 16 px padding because happy-dom has no layout.
+        { paddingBottom: 16 }}>
         <div data-history data-chat-anchor>Earlier turn</div>
         <div key={question} ref={setTurn} data-chat-turn>
           <div data-question data-chat-anchor>{question}</div>

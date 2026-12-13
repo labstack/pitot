@@ -1,5 +1,5 @@
 import { pitotTheme } from "../../../../theme";
-import { MantineProvider } from "@mantine/core";
+import { MantineProvider, rem } from "@mantine/core";
 import { within } from "@testing-library/dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -135,7 +135,7 @@ it.each([[[37],"1 pattern · 37 events in the window"],[[37,5],"2 patterns · 42
   const table=container.querySelector("table")!,summary=container.querySelector<HTMLElement>("[data-pattern-summary]")!;
   expect(summary?.textContent).toBe(text);
   expect(table.parentElement!.nextElementSibling).toBe(summary);
-  expect(summary.style.position).not.toBe("absolute");expect(summary.style.marginTop).toBe("8px");
+  expect(summary.style.position).not.toBe("absolute");expect(summary.style.marginTop).toBe(rem(8));
   expect(summary.style.flexShrink).toBe("0");
 });
 

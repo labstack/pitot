@@ -7,7 +7,7 @@ export const test = base.extend<{ mcpHost: (scenario: string, theme: Theme, opti
     page.on("pageerror", error => faults.push(error.message));
     await use(async (scenario, theme, options) => {
       if (options?.clock) await page.clock.install();
-      await page.goto(`/?${new URLSearchParams({ scenario, theme, ...(options?.hold ? { hold: "1" } : {}) })}`);
+      await page.goto(`/mcp-host/?${new URLSearchParams({ scenario, theme, ...(options?.hold ? { hold: "1" } : {}) })}`);
       await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
       const frame = page.frames().find(frame => frame.parentFrame() === page.mainFrame());
       if (!frame) throw new Error("MCP App frame is missing");

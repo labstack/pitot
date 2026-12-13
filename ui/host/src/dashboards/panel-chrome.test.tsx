@@ -1,5 +1,5 @@
 import { choosePanelView } from "../../tests/panel-view";
-import { MantineProvider } from "@mantine/core";
+import { MantineProvider, rem } from "@mantine/core";
 import { act } from "react";
 import { within } from "@testing-library/dom";
 import { createRoot } from "react-dom/client";
@@ -371,7 +371,8 @@ it.each(["traces","logs","table","log_patterns"] as const)("reserves a separate 
   // the rendered clipping and footer styles, including an overflowing row.
   const bodyRect=DOMRect.fromRect({x:16,y:70,width:728,height:200});
   const rowRect=DOMRect.fromRect({x:16,y:250,width:728,height:34});
-  const noteRect=DOMRect.fromRect({x:16,y:bodyRect.bottom+parseFloat(footer.style.paddingTop||"0"),width:728,height:18});
+  expect(footer.style.paddingTop).toBe(rem(8));
+  const noteRect=DOMRect.fromRect({x:16,y:bodyRect.bottom+8,width:728,height:18});
   const visibleRowBottom=body.style.contain==="paint"?Math.min(rowRect.bottom,bodyRect.bottom):rowRect.bottom;
   expect(noteRect.top).toBeGreaterThanOrEqual(visibleRowBottom+8);
   expect(body.contains(footer)).toBe(false);expect(body.nextElementSibling).toBe(footer);

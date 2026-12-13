@@ -27,6 +27,6 @@ export function Timestamp({ value, end, cell, empty = "—", label, precision, r
   return <Tooltip label={exact} events={focusEvents}>
     {renderTarget ? renderTarget(text, description) : until
       ? <Text component="span" {...textProps} {...description} tabIndex={0}>{text}</Text>
-      : <Text component="time" {...textProps} {...description} dateTime={at.toISOString()} tabIndex={0} ff={cell ? "monospace" : undefined}>{text}</Text>}
+      : <Text component="time" {...textProps} {...description} dateTime={at.toISOString()} tabIndex={0} data-mono={cell || undefined}>{text}</Text>}
   </Tooltip>;
 }

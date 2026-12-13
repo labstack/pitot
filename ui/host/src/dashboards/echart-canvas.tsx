@@ -1,4 +1,4 @@
-import { Tooltip } from "@mantine/core";
+import { Box, Tooltip } from "@mantine/core";
 import { formatChartTimestamp, formatTimestampRange } from "../../../format";
 import { LabelLayout } from "echarts/features";
 import { adaptValueAxis } from "../../../panels/units";
@@ -241,11 +241,11 @@ export function EChartCanvas({ option, optionForSize, height, label, onClick, on
   const overview = label + ": " + series.length + " series" + (keyboard?.bounds ? "; " + formatTimestampRange(keyboard.bounds.from, keyboard.bounds.to) : "");
   const markers = deploys.map(({x, y, markers}) => <Tooltip key={markers.map(marker => marker.details).join("|")}
     label={markers.map(marker => <div key={marker.details}>{marker.details}</div>)} events={{hover: true, focus: true, touch: true}} position="bottom" multiline>
-    <button type="button" className="chart-deploy-marker" aria-label={markers.map(marker => marker.name).join(", ")}
-      style={{left: x - deployTargetSize / 2, top: y, width: deployTargetSize, height: deployTargetSize, color: markers[0].color}}>
+    <Box component="button" type="button" className="chart-deploy-marker" aria-label={markers.map(marker => marker.name).join(", ")}
+      c={markers[0].color} style={{left: x - deployTargetSize / 2, top: y, width: deployTargetSize, height: deployTargetSize}}>
       <svg aria-hidden="true" width="10" height="9" viewBox="0 0 10 9"><path d="M0 0h10L5 9Z" fill="currentColor" /></svg>
       {markers.length > 1 && <span aria-hidden="true">{markers.length}</span>}
-    </button>
+    </Box>
   </Tooltip>);
   return keyboard ? <ChartKeyboard height={height} rangeReset={rangeReset} onRangeChange={previewRange} onRangeBarHeight={reserveRangeBar} points={points} label={overview} summary={summary} onClick={onClick} canSelect={keyboard.canSelect} onHighlight={highlight} onZoom={onZoom} bounds={keyboard.bounds} pointWindow={pointWindow}
     onRangePending={keyboard.onRangePending} onActiveChange={next => {

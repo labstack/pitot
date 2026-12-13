@@ -52,3 +52,5 @@ export const fonts = {
    *  brand lockup. Headings differ by weight and size, not by family. */
   body: '"Geist Variable", "Geist", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
 } as const;
+
+export const brandMarkMuted = { light: "#B4B4BB", dark: "#4A4A52" } as const;

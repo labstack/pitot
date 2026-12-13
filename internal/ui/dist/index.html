@@ -19,10 +19,12 @@
         var scheme = stored === "light" || stored === "dark" || stored === "auto" ? stored : "auto";
         var computed = scheme !== "auto" ? scheme : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         document.documentElement.setAttribute("data-mantine-color-scheme", computed);
+        var ground = document.querySelector('meta[name="theme-color"][media="(prefers-color-scheme: ' + computed + ')"]');
+        if (ground) document.documentElement.style.setProperty("--pitot-first-paint", ground.content);
       } catch (e) {}
     </script>
-    <script type="module" crossorigin src="/assets/index-rkMfgM0M.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-BiipDz2h.css">
+    <script type="module" crossorigin src="/assets/index-CMMyOrtt.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-CBlgav8D.css">
   </head>
   <body>
     <div id="root"></div>

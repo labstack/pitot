@@ -1,7 +1,7 @@
 import type { Message } from "@ag-ui/client";
 import type { Status, Viewer } from "../auth";
 import type { DashboardSummary } from "../dashboards/api";
-import { answer, answeredMessages, dashboard, dashboardSummary, health, healthContent, results, savedMessages, services, serviceSpans, invalidResult, exploreQuery, exploreInvalid, exploreTypo, ingestToken } from "./fixtures";
+import { answer, answeredMessages, dashboard, dashboardSummary, health, healthContent, results, savedMessages, services, serviceSpans, invalidResult, exploreQuery, exploreInvalid, exploreTypo, ingestToken, traceDetail } from "./fixtures";
 
 export type Scenario = {
   signedOut?: boolean;
@@ -28,7 +28,7 @@ const threadTitle = (messages: Message[]) => {
   return letters.length > 72 ? `${letters.slice(0, 72).join("").trim()}…` : title || "Untitled investigation";
 };
 
-export function makeService(scenario: Scenario = {}, staticFetch: typeof fetch = fetch) {
+export function makeService(scenario: Scenario = {}, staticFetch: typeof fetch = fetch, origin = location.origin) {
   const unexpected: string[] = [];
   const requests: string[] = [];
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -39,12 +39,12 @@ export function makeService(scenario: Scenario = {}, staticFetch: typeof fetch =
   const history = scenario.chat === "answered" ? answeredMessages : scenario.chat === "saved" ? savedMessages : [];
   const threads = new Map<string, Thread>();
   if (!scenario.empty || history.length) threads.set("commerce-review", { id: "commerce-review", title: history.length ? threadTitle(history) : "Commerce health", updated_at: dashboard.updated_at, messages: structuredClone(history) });
-  const origin = (threadId: string, messages: Message[]) => {
+  const dashboardOrigin = (threadId: string, messages: Message[]) => {
     const question = messages.filter(message => message.role === "user").at(-1);
     return { thread_id: threadId, message_id: question?.id ?? "question-001", request_excerpt: String(question?.content ?? "") };
   };
   let saved: DashboardSummary | undefined = !scenario.empty || history.length
-    ? { ...dashboardSummary, ...(scenario.chat === "saved" && { origin: origin("commerce-review", history) }) }
+    ? { ...dashboardSummary, ...(scenario.chat === "saved" && { origin: dashboardOrigin("commerce-review", history) }) }
     : undefined;
   const delay = (callback: () => void, ms: number) => {
     const timer = setTimeout(() => { timers.delete(timer); if (!disposed) callback(); }, ms);
@@ -99,7 +99,7 @@ export function makeService(scenario: Scenario = {}, staticFetch: typeof fetch =
             : index === 0 ? 0 : 60;
           delay(() => {
             if (closed) return;
-            if (event.type === "TOOL_CALL_RESULT" && event.toolCallId === "save") saved = { ...dashboardSummary, origin: origin(body.threadId, messages) };
+            if (event.type === "TOOL_CALL_RESULT" && event.toolCallId === "save") saved = { ...dashboardSummary, origin: dashboardOrigin(body.threadId, messages) };
             if (event.type === "RUN_FINISHED") thread.messages = [...messages, ...structuredClone(scenario.run === "dashboard" ? savedMessages : answeredMessages).slice(1)];
             controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
             if (index === events.length - 1 && scenario.run !== "running") { close(); signal?.removeEventListener("abort", close); }
@@ -112,8 +112,8 @@ export function makeService(scenario: Scenario = {}, staticFetch: typeof fetch =
   }
 
   const handle: typeof fetch = async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
-    if (url.origin !== location.origin) return fail(`Unexpected origin: ${url.origin}`);
+    const url = new URL(input instanceof Request ? input.url : String(input), origin);
+    if (url.origin !== origin) return fail(`Unexpected origin: ${url.origin}`);
     const method = init?.method ?? (input instanceof Request ? input.method : "GET");
     const path = url.pathname;
     requests.push(`${method} ${path}`);
@@ -182,6 +182,8 @@ export function makeService(scenario: Scenario = {}, staticFetch: typeof fetch =
       }
       return panelResponse(results.filter(result => (!body.panels || body.panels.includes(result.id)) && requested.some(panel => panel.id === result.id)).map(result => scenario.dashboard === "invalid" && result.id === invalidResult.id ? invalidResult : result));
     }
+    if (path === `/api/traces/${traceDetail.data.trace_id}` && method === "GET") return json(traceDetail);
+    if (path === "/api/alerting/email" && method === "GET") return json({ available: true, default_destination: true, max_recipients: 5 });
     if (path === "/api/alerting/rules" && method === "GET") return json({ rules: scenario.empty ? [] : [{ id: "checkout-errors", name: "Checkout errors", service: "checkout", expression: "error_rate > 0.01", enabled: true, for_seconds: 60, cooldown_s: 300, repeat_interval_s: 3600, notify_on_resolve: true, created_at: dashboard.created_at, updated_at: dashboard.updated_at }] });
     if (path === "/api/alerting/alerts" && method === "GET") return json({ alerts: scenario.empty ? [] : [{ id: "checkout-firing", rule_id: "checkout-errors", service: "checkout", state: "firing", value: 0.0124, fired_at: dashboard.created_at, last_evaluated_at: dashboard.updated_at, created_at: dashboard.created_at }] });
     if (path === "/api/annotations/query" && method === "POST") return json({ deploys: [], anomalies: [] });

@@ -1,22 +1,9 @@
 /* Third-party integration boundaries, plus the two rules Mantine has no token
    for. Everything else is styled by the theme in ui/theme.ts. */
 
-/* The ground for the first paint, before the app's own variables exist. The
-   attribute is set by the inline script in index.html; Mantine's CSS supplies
-   its default palette at that moment, not this one, so the ground is stated
-   literally here. The two values are `ground` in ui/tokens.ts — CSS cannot
-   import them, so changing one means changing both.
-
-   `light-dark()` cannot do this job: Mantine's own stylesheet sets
-   `color-scheme` on `:root`, which outranks `html`, to a variable that is not
-   defined until MantineProvider runs — so the function would resolve to its
-   light argument every time. */
+/* index.html supplies the selected scheme’s ground before React runs. */
 html {
-  background: #F5F5F6;
-}
-
-html[data-mantine-color-scheme="dark"] {
-  background: #0B0B0C;
+  background: var(--labstack-ground, var(--pitot-first-paint, var(--mantine-color-body)));
 }
 
 /* Headings share the body grotesk; a touch of negative tracking at display
@@ -38,6 +25,7 @@ body,
 }
 
 .chat-composer-field {
+  --composer-border: var(--labstack-control-border);
   background: var(--labstack-raised);
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
@@ -402,7 +390,7 @@ input.mantine-Spotlight-search.mantine-Input-input {
   padding: 8px 12px;
   text-align: left;
   color: var(--mantine-color-dimmed);
-  font-size: 13px;
+  font-size: var(--mantine-font-size-sm);
   font-weight: 400;
   line-height: 20px;
   border-radius: inherit;
@@ -443,3 +431,9 @@ input.mantine-Spotlight-search.mantine-Input-input {
   padding: 6px 8px;
 }
 
+
+.auth-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+
+.palette-dialog, .palette-actions { overscroll-behavior: contain; }
+
+.palette-dialog .palette-search-input { outline: none; }

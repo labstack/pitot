@@ -19,7 +19,7 @@ import { createID } from "../src/id";
 import { storyNow } from "../src/catalog/fixtures";
 import { paletteControls } from "../src/palette/palette";
 import { pinUTC } from "./utc";
-import { assertTextLayout } from "./checks";
+import { assertControlAlignment, assertFocusOrder, assertOverlayContainment, assertRowAlignment, assertTextLayout } from "@labstack/design";
 import { assertScrollbarsClear } from "./scrollbars";
 import { viewportOptions } from "./viewports";
 
@@ -91,6 +91,10 @@ const preview: Preview = {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     await Promise.all(document.getAnimations().filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => undefined)));
     assertTextLayout(document.body);
+    assertControlAlignment(document.body);
+    assertRowAlignment(document.body);
+    assertFocusOrder(document.body);
+    assertOverlayContainment(document.body);
     assertScrollbarsClear(document.body);
   },
   decorators: [(Story, { globals, parameters }) => <MantineProvider key={globals.colorScheme} theme={pitotTheme} cssVariablesResolver={pitotCssVariables} defaultColorScheme={globals.colorScheme === "dark" ? "dark" : "light"} forceColorScheme={parameters.interactiveColorScheme ? undefined : globals.colorScheme === "dark" ? "dark" : "light"}><IconContext.Provider value={iconDefaults}><Story /></IconContext.Provider></MantineProvider>],

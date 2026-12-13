@@ -1,0 +1,1 @@
+import{n as e}from"./settings-CxLLlynN.js";var t=e;export{t as component};

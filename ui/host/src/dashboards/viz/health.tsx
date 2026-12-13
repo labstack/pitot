@@ -42,11 +42,11 @@ export function HealthViz({ panel, result, dark, onSelect, onPoint, onVariable, 
             const content = <>
               <HealthShape health={service.health} dark={dark} />
               <Text span fz="xs" truncate td={select ? "underline" : undefined} style={{textAlign:"left"}} title={service.name}>{service.name}</Text>
-              <Text span fz="xs" c={errorTone} style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}} title="Request errors and error count over requests">{service.metric}{counts}</Text>
-              <Text span fz="xs" style={{textAlign:"right",fontVariantNumeric:"tabular-nums"}} title="p95 latency">{formatValue("ms", service.p95)} p95</Text>
+              <Text span fz="xs" c={errorTone} ta="right" title="Request errors and error count over requests">{service.metric}{counts}</Text>
+              <Text span fz="xs" ta="right" title="p95 latency">{formatValue("ms", service.p95)} p95</Text>
             </>;
-            const style={display:"grid",gridTemplateColumns:"12px minmax(0, 1fr) auto 80px",alignItems:"center",textAlign:"left" as const,gap:8,minHeight:17,minWidth:0,width:"100%"};
-            return select ? <Anchor key={service.id} component="button" type="button" c="var(--mantine-color-text)" underline="never" data-health-service={service.id} style={style} onClick={()=>select(service)}>{content}</Anchor> : <Box key={service.id} data-health-service={service.id} style={style}>{content}</Box>;
+            const style={display:"grid",gridTemplateColumns:"12px minmax(0, 1fr) auto 80px",alignItems:"center",textAlign:"left" as const,minHeight:17,minWidth:0,width:"100%"};
+            return select ? <Anchor key={service.id} component="button" type="button" c="var(--mantine-color-text)" underline="never" data-health-service={service.id} className="dashboard-health-service" style={style} onClick={()=>select(service)}>{content}</Anchor> : <Box key={service.id} data-health-service={service.id} className="dashboard-health-service" style={style}>{content}</Box>;
           })}
         </Box>}
       </Metric>

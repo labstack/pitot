@@ -632,7 +632,7 @@ it('keeps rejected drafts and failed steps in independently collapsed groups in 
  const {root}=await mountStreamChat(messages,false);try {
  const rejected=button('2 drafts rejected')!,failed=button('1 step failed')!;
  expect(rejected.closest('[data-chat-anchor]')).toBe(failed.closest('[data-chat-anchor]'));
- expect(rejected.style.color).toBe('var(--mantine-color-dimmed)');
+ expect(rejected.classList.contains('chat-app-toggle')).toBe(true);
  expect(rejected.getAttribute('aria-expanded')).toBe('false');expect(failed.getAttribute('aria-expanded')).toBe('false');
  await act(async()=>rejected.click());expect(document.body.textContent).toContain('Draft diagnosis');expect(document.body.textContent).toContain('Stale diagnosis');expect(document.body.textContent).not.toContain('Operational diagnosis');
  expect(failed.getAttribute('aria-expanded')).toBe('false');

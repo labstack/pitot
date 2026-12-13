@@ -19,6 +19,8 @@
         var scheme = stored === "light" || stored === "dark" || stored === "auto" ? stored : "auto";
         var computed = scheme !== "auto" ? scheme : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         document.documentElement.setAttribute("data-mantine-color-scheme", computed);
+        var ground = document.querySelector('meta[name="theme-color"][media="(prefers-color-scheme: ' + computed + ')"]');
+        if (ground) document.documentElement.style.setProperty("--pitot-first-paint", ground.content);
       } catch (e) {}
     </script>
   </head>

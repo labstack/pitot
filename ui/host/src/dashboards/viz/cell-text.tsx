@@ -1,12 +1,6 @@
-import { useComputedColorScheme } from "@mantine/core";
 import type { ReactNode } from "react";
-import { accent, surfaces } from "../../../../tokens";
-import { chart } from "../../../../theme";
 
 export function RowText({ text, template = false, highlight = "" }: { text: string; template?: boolean; highlight?: string }) {
-  const dark = useComputedColorScheme("light") === "dark";
-  const tint = accent[dark ? 5 : 7];
-  const rgb = [1,3,5].map(i => parseInt(tint.slice(i,i+2),16)).join(", ");
   const matches: number[] = [];
   if (highlight) {
     const lower = text.toLowerCase(), needle = highlight.toLowerCase();
@@ -18,7 +12,7 @@ export function RowText({ text, template = false, highlight = "" }: { text: stri
     for (const at of matches) {
       const lo = Math.max(start,at), hi = Math.min(end,at+highlight.length);
       if (lo >= hi) continue;
-      parts.push(text.slice(cursor,lo), <mark key={lo} data-highlight-match style={{background:`rgba(${rgb}, ${dark ? .22 : .30})`,color:"inherit",borderRadius:3,padding:"0 2px"}}>{text.slice(lo,hi)}</mark>);
+      parts.push(text.slice(cursor,lo), <mark key={lo} data-highlight-match>{text.slice(lo,hi)}</mark>);
       cursor = hi;
     }
     parts.push(text.slice(cursor,end)); return parts;
@@ -27,9 +21,9 @@ export function RowText({ text, template = false, highlight = "" }: { text: stri
   let cursor = 0;
   if (template) for (const match of text.matchAll(/<\*>|<str>|<num>|<ip>|<time>/g)) {
     parts.push(...decorate(cursor,match.index));
-    parts.push(<span key={`chip-${match.index}`} data-template-chip style={{background:surfaces[dark ? "dark" : "light"].inset,color:chart[dark ? "dark" : "light"].text,borderRadius:3,padding:"0 3px"}}>{decorate(match.index,match.index+match[0].length)}</span>);
+    parts.push(<span key={`chip-${match.index}`} data-template-chip>{decorate(match.index,match.index+match[0].length)}</span>);
     cursor = match.index+match[0].length;
   }
   parts.push(...decorate(cursor,text.length));
-  return <span title={text} style={{color:chart[dark ? "dark" : "light"].text}}>{parts}</span>;
+  return <span title={text} className="dashboard-row-text">{parts}</span>;
 }

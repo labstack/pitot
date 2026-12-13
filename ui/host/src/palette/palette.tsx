@@ -119,8 +119,8 @@ export function CommandPalette({ agentAvailable, onNewChat, onCreateWithAI, onNe
     }}
     shortcut={["ctrl + K", "meta + K"]} tagsToIgnore={[]} triggerOnContentEditable
     scrollable
-    classNames={{ header: "palette-title", actionsList: "palette-actions", action: "palette-action", actionsGroup: "palette-group", footer: "palette-footer" }}>
-    <Spotlight.Search styles={{ input: { outline: "none" } }} data-autofocus type="search" role="combobox" aria-expanded={opened} aria-controls={listId}
+    classNames={{ content: "palette-dialog", header: "palette-title", actionsList: "palette-actions", action: "palette-action", actionsGroup: "palette-group", footer: "palette-footer" }}>
+    <Spotlight.Search classNames={{ input: "palette-search-input" }} data-autofocus type="search" role="combobox" aria-expanded={opened} aria-controls={listId}
       aria-activedescendant={activeId} aria-autocomplete="list"
       aria-label="Search pages, services, dashboards and chats" placeholder="Search or jump to…" leftSection={<MagnifyingGlass size={iconSize.action} />}
       onKeyDownCapture={event => {

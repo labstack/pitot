@@ -1,0 +1,1 @@
+import{Nr as e,_n as t,bn as n,gn as r}from"./index-CMMyOrtt.js";import{t as i}from"./settings-CxLLlynN.js";function a(e){let i=n();return t(i.stores.location,r(e,i))}var o=e();function s(){let e=a({select:e=>e.state.ingestEndpointOverride});return(0,o.jsx)(i,{endpointOverride:e})}export{s as component};

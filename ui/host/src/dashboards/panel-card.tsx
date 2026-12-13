@@ -241,7 +241,7 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
         </Tooltip>}
         {constants.length > 0 && <Group gap={4} mt={4}>{constants.map(({name, value}) =>
           <Badge key={name} size="xs" variant="outline" color="gray" title={`${name}: ${value}`}>{value}</Badge>)}</Group>}
-        {panel.options?.highlight && <Text component="span" data-highlight-term title={`highlight: ${panel.options.highlight}`} fz="xs" c="dimmed" style={{display:"inline-block",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",border:"1px solid var(--labstack-border-soft)",borderRadius:4,padding:"0 5px"}}>highlight: {panel.options.highlight}</Text>}
+        {panel.options?.highlight && <Text component="span" bd="1px solid var(--labstack-border-soft)" px={5} className="panel-highlight-term" data-highlight-term title={`highlight: ${panel.options.highlight}`} fz="xs" c="dimmed" style={{display:"inline-block",maxWidth:"100%",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>highlight: {panel.options.highlight}</Text>}
       </Box>
       <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
       {view !== "Chart" && <Badge variant="outline" color="gray" size="sm">{view}</Badge>}
@@ -275,19 +275,19 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
         scrolling. It paints the card's own ground so the scrolled content has
         an opaque backdrop that spans it, which contrast checks need, and keeps
         the card's rounded bottom corners so that ground does not square them. */}
-    <Box ref={body} data-panel-body data-panel-loading={loadingBody || undefined} className="dashboard-panel-padding" data-panel-table-scroll={tableView || undefined} tabIndex={view !== "Chart" || horizontalFade || fade ? 0 : undefined} style={{ flex: height === undefined ? "0 0 auto" : "1 1 0px", position: "relative", isolation: "isolate", contain: !resultMode && (rows || view === "Data") ? "paint" : undefined, minHeight: 0, minWidth: 0, padding, marginInline: tableView ? 16 : undefined, maxHeight: !resultMode && height === undefined && !(chartTable && stackedTable) ? contentLimit : undefined, overflow: resultMode ? "visible" : !loadingBody && scrolls ? "auto" : "hidden", display: !loadingBody && (rows || view !== "Chart") ? "block" : "flex", flexDirection: "column", backgroundColor: "inherit", borderBottomLeftRadius: "inherit", borderBottomRightRadius: "inherit" }}>
+    <Box ref={body} data-panel-body data-panel-loading={loadingBody || undefined} className="dashboard-panel-padding" p={padding} mx={tableView ? "md" : undefined} data-panel-table-scroll={tableView || undefined} tabIndex={view !== "Chart" || horizontalFade || fade ? 0 : undefined} style={{ flex: height === undefined ? "0 0 auto" : "1 1 0px", position: "relative", isolation: "isolate", contain: !resultMode && (rows || view === "Data") ? "paint" : undefined, minHeight: 0, minWidth: 0, maxHeight: !resultMode && height === undefined && !(chartTable && stackedTable) ? contentLimit : undefined, overflow: resultMode ? "visible" : !loadingBody && scrolls ? "auto" : "hidden", display: !loadingBody && (rows || view !== "Chart") ? "block" : "flex", flexDirection: "column" }}>
       {onHeightChange ? <div ref={intrinsic} className="dashboard-panel-intrinsic">{content}</div>
         : resultMode && tableView && (panel.viz !== "logs" || view === "Data")
         ? <Box className="result-table-scroll" role="region" aria-label="Query result table" tabIndex={0}>{content}</Box> : content}
       {view === "Chart" && keyboardHint && <Text data-chart-hint aria-hidden="true" size="xs" truncate className="dashboard-chart-hint">{compactHint(keyboardHint)}</Text>}
     </Box>
-    {notes.length > 0 && <Box ref={footer} data-panel-notes className="dashboard-panel-padding" pb={12} style={{ display: "flex", flexDirection: "column", gap: 4, flexShrink: 0, position: "relative", zIndex: 1, paddingTop: 8, background: "inherit", borderTop: "1px solid var(--labstack-border-soft)", borderBottomLeftRadius: "inherit", borderBottomRightRadius: "inherit" }}>
+    {notes.length > 0 && <Box ref={footer} data-panel-notes className="dashboard-panel-padding" pb="sm" pt={8} style={{ display: "flex", flexDirection: "column", flexShrink: 0, position: "relative", zIndex: 1 }}>
       {notes.map(text => <Text key={text} data-panel-note fz="xs" c="dimmed" role="status" style={{ overflowWrap: "anywhere" }}>{text === note ? formatPanelNote(text) : text}</Text>)}
     </Box>}
     {refreshDescription && <span id={refreshDescriptionId} hidden>{refreshDescription}</span>}
     {horizontalFade && <Box aria-hidden="true" className="dashboard-table-scroll-fade" data-column-edge={horizontalFade.width ? true : undefined}
       style={{ top: horizontalFade.top, height: horizontalFade.height, width: horizontalFade.width ? horizontalFade.width + 28 : undefined }} />}
-    {fade&&<Box data-panel-scroll-fade aria-hidden="true" style={{position:"absolute",left:16,right:16,bottom:fade.bottom,height:16,pointerEvents:"none",zIndex:1,background:"linear-gradient(to bottom, transparent, var(--mantine-color-default))"}}/>}
+    {fade&&<Box data-panel-scroll-fade aria-hidden="true" style={{position:"absolute",left:16,right:16,bottom:fade.bottom,height:16,pointerEvents:"none",zIndex:1}}/>}
   </Paper>;
 }
 

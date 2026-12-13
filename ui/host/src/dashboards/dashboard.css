@@ -164,7 +164,7 @@ code { font-family: var(--mantine-font-family-monospace); }
 .stat-unit { font-size: 0.6em; }
 
 .panel-markdown {
-  font-size: 14px;
+  font-size: var(--mantine-font-size-sm);
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
@@ -174,7 +174,7 @@ code { font-family: var(--mantine-font-family-monospace); }
 }
 
 .panel-markdown code {
-  font-size: 12px;
+  font-size: var(--mantine-font-size-xs);
 }
 
 .panel-markdown td[align="right"] { text-align: right; }
@@ -504,7 +504,7 @@ code { font-family: var(--mantine-font-family-monospace); }
 }
 
 @media (pointer: coarse) {
-  .cm-editor .cm-content { font-size: 16px; }
+  .cm-editor .cm-content { font-size: var(--mantine-font-size-lg); }
 }
 
 .waterfall-critical-segment {
@@ -567,3 +567,55 @@ code { font-family: var(--mantine-font-family-monospace); }
   margin-inline: 0 !important;
   text-align: start !important;
 }
+
+/* Data values use the same face as code without inheriting chip padding. */
+[data-mono] { font-family: var(--mantine-font-family-monospace); }
+
+.dashboard-loading-grid { gap: var(--dashboard-grid-gap); }
+[data-skeleton-axis] { border-bottom: 1px solid var(--labstack-border-soft); }
+[data-skeleton-row] {
+  gap: var(--mantine-spacing-md);
+  padding-block: var(--mantine-spacing-sm);
+  border-bottom: 1px solid var(--labstack-border-soft);
+}
+.skeleton-heatmap { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+.skeleton-health { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+
+.panel-highlight-term { border-radius: var(--mantine-radius-sm); }
+[data-panel-body], [data-panel-notes] {
+  background: inherit;
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+}
+[data-panel-notes] { gap: 4px; border-top: 1px solid var(--labstack-border-soft); }
+[data-panel-scroll-fade] { background: linear-gradient(to bottom, transparent, var(--mantine-color-default)); }
+
+.flame-legend-dot { border-radius: 50%; }
+.flame-chart-surface { overflow: hidden; border-radius: var(--mantine-radius-md); }
+.waterfall-ruler-tick { border-left: 1px solid currentColor; }
+.waterfall-bar { border-radius: var(--mantine-radius-sm); }
+
+.dashboard-row-text { color: var(--mantine-color-text); }
+[data-highlight-match] {
+  background: color-mix(in srgb, var(--mantine-color-accent-7) 30%, transparent);
+  color: inherit;
+  border-radius: var(--mantine-radius-xs);
+  padding-inline: 2px;
+}
+[data-mantine-color-scheme="dark"] [data-highlight-match] {
+  background: color-mix(in srgb, var(--mantine-color-accent-5) 22%, transparent);
+}
+[data-template-chip] {
+  background: var(--labstack-inset);
+  border-radius: var(--mantine-radius-xs);
+  padding-inline: 3px;
+}
+.dashboard-health-legend { row-gap: 4px; }
+.dashboard-health-service { gap: 8px; }
+.dashboard-stat { gap: 4px; }
+.dashboard-bar-track { border-radius: var(--mantine-radius-xs); overflow: hidden; flex: none; }
+.dashboard-categorized-number { display: flex; align-items: center; gap: 8px; }
+.explore-save-actions { border-top: 1px solid var(--labstack-border-soft); }
+
+.service-map-status-glyph { flex: none; }
+.service-map-name { flex: none; font-weight: 600; white-space: nowrap; }

@@ -1,1 +1,0 @@
-import{Pr as e,_n as t,vn as n,xn as r}from"./index-rkMfgM0M.js";import{t as i}from"./settings-CIi2BOpl.js";function a(e){let i=r();return n(i.stores.location,t(e,i))}var o=e();function s(){let e=a({select:e=>e.state.ingestEndpointOverride});return(0,o.jsx)(i,{endpointOverride:e})}export{s as component};

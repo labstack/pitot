@@ -9,6 +9,7 @@ export const sqlTheme = EditorView.theme({
   "&:has(.cm-content[aria-invalid=true])": { borderColor: "var(--mantine-color-error)" },
   "&.cm-focused:has(.cm-content[aria-invalid=true])": { boxShadow: "inset 0 0 0 1px var(--mantine-color-error)" },
   "@media (forced-colors: active)": { "&.cm-focused": { outline: "2px solid CanvasText", outlineOffset: "1px" } },
+  // eslint-disable-next-line no-restricted-syntax -- The CodeMirror scroller renders SQL input, not form labels.
   ".cm-scroller": { fontFamily: fonts.mono, fontSize: "var(--mantine-font-size-sm)", lineHeight: "1.6", minHeight: "160px", maxHeight: "40vh", overflow: "auto" },
   ".cm-content": { padding: "10px 0", caretColor: "var(--labstack-focus)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--labstack-focus)" },

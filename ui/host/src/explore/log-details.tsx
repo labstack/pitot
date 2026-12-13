@@ -39,13 +39,13 @@ export function LogDetails({ row, onTrace }: { row: Record<string, Cell>; onTrac
   const traceId = typeof row.trace_id === "string" ? row.trace_id : "";
   const exact = extras.data?.exact ? `${extras.data.exact.replace(/\+00(?::00)?$/, "")} UTC` : typeof row.time === "number" ? exactTimestamp(row.time) : undefined;
   return <Stack gap="xs" py={4} data-log-details onClick={event => event.stopPropagation()} style={{ cursor: "auto" }}>
-    <Group gap="xs">{row.severity && <LogSeverity value={row.severity} />}{exact && <Text size="sm" c="dimmed" ff="monospace">{exact}</Text>}</Group>
+    <Group gap="xs">{row.severity && <LogSeverity value={row.severity} />}{exact && <Text size="sm" c="dimmed" data-mono>{exact}</Text>}</Group>
     {(extras.data?.body || row.body) && <Text size="sm" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{extras.data?.body ?? row.body}</Text>}
     <TelemetryFields label="Log metadata" items={[
       ...(traceId ? [{ label: "Trace", value: <TraceIdCopy value={traceId}>{onTrace
-        ? <Anchor component="button" type="button" size="sm" ff="monospace" onClick={onTrace} title={traceId}>{shortTraceId(traceId)}</Anchor>
-        : <Text span inherit ff="monospace" title={traceId}>{shortTraceId(traceId)}</Text>}</TraceIdCopy> }] : []),
-      ...(extras.data?.span_id ? [{ label: "Span", value: <Text span inherit ff="monospace">{extras.data.span_id}</Text> }] : []),
+        ? <Anchor component="button" type="button" size="sm" data-mono onClick={onTrace} title={traceId}>{shortTraceId(traceId)}</Anchor>
+        : <Text span inherit data-mono title={traceId}>{shortTraceId(traceId)}</Text>}</TraceIdCopy> }] : []),
+      ...(extras.data?.span_id ? [{ label: "Span", value: <Text span inherit data-mono>{extras.data.span_id}</Text> }] : []),
       ...(extras.data?.scope ? [{ label: "Instrumentation scope", value: extras.data.scope }] : []),
     ]} />
     {extras.isLoading && <DataState state="loading" loadingLabel="Loading log details" skeleton={<LoadingSkeleton shape="key_value" rows={3} />} />}

@@ -98,7 +98,7 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
       if (format) {
         if (format.format === "unit" && index === firstMeasure && typeof value === "number") {
           const status = statusFor(value, panel.thresholds, panel.better ?? result.better);
-          return <Text inherit ff="monospace" style={{color: status === "warn" || status === "bad" ? statusInk(status, dark) : undefined}}
+          return <Text inherit data-mono c={status === "warn" || status === "bad" ? statusInk(status, dark) : undefined}
             >{formatValue(format.unit, value)}</Text>;
         }
         if (format.format === "sparkline" && !panel.query && column.type !== "json") return <Text inherit c="dimmed" role="status">Sparkline requires an array column</Text>;
@@ -113,14 +113,14 @@ export function TableViz({ panel, result, onSelect, onPoint, onVariable, renderC
         const unit = cellUnit(column, panel);
         const status = !inspect && index === firstMeasure ? statusFor(value, panel.thresholds, panel.better ?? result.better) : null;
         return <Box className="dashboard-table-measure">
-          <Text inherit ff="monospace" style={{color:status === "warn" || status === "bad" ? statusInk(status,dark) : undefined}}>{formatValue(unit, value)}</Text>
-          {!inspect && index === firstMeasure && maxima[index] > 0 && <Box w={56} h={6} bg={barTrack(dark)} style={{ borderRadius: 3, overflow: "hidden", flex: "none" }}><Box h="100%" w={`${(value / maxima[index]) * 100}%`} bg={seriesSlot(0, dark)} /></Box>}
+          <Text inherit data-mono c={status === "warn" || status === "bad" ? statusInk(status,dark) : undefined}>{formatValue(unit, value)}</Text>
+          {!inspect && index === firstMeasure && maxima[index] > 0 && <Box w={56} h={6} bg={barTrack(dark)} className="dashboard-bar-track"><Box h="100%" w={`${(value / maxima[index]) * 100}%`} bg={seriesSlot(0, dark)} /></Box>}
         </Box>;
       }
       if (column.type === "time" && typeof value === "number") return <Timestamp value={value} cell inherit style={{ whiteSpace: "nowrap" }} />;
       const text = value === null ? "—" : String(value);
-      if (!inspect && column.name === "trace_id") return <TraceIdCopy value={text}><Text inherit ff="monospace" title={text} data-trace-id={text}>{shortTraceId(text)}</Text></TraceIdCopy>;
-      return <Text inherit className="dashboard-dimension-nowrap" style={panel.viz === "traces" ? { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } : undefined} title={text} ff={column.type === "json" || /(_id|^id)$/.test(column.name) ? "monospace" : undefined}>{text}</Text>;
+      if (!inspect && column.name === "trace_id") return <TraceIdCopy value={text}><Text inherit data-mono title={text} data-trace-id={text}>{shortTraceId(text)}</Text></TraceIdCopy>;
+      return <Text inherit className="dashboard-dimension-nowrap" style={panel.viz === "traces" ? { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } : undefined} title={text} data-mono={column.type === "json" || /(_id|^id)$/.test(column.name) || undefined}>{text}</Text>;
     },
     sortFn: format?.format === "status"
       ? (left, right) => statusSeverity(left.original[index], format, panel, result.better) - statusSeverity(right.original[index], format, panel, result.better)
@@ -233,10 +233,10 @@ function FormattedCell({ format, value, max, panel, better, trend, traceHref, tr
   const dark=useComputedColorScheme("light")==="dark";
   const display = columnDisplay(format, value, max, panel, better, trend);
   switch (display.kind) {
-    case "unit": return <Text inherit ff="monospace">{display.text}</Text>;
+    case "unit": return <Text inherit data-mono>{display.text}</Text>;
     case "bar": return <Box className="dashboard-table-measure">
-      <Text inherit ff="monospace" style={{whiteSpace:"nowrap"}}>{typeof value==="number" ? formatLabel(format.unit,value) : display.text}</Text>
-      <Box w={64} h={6} bg={barTrack(dark)} style={{borderRadius:3,overflow:"hidden",flex:"none"}}><Box h={6} w={`${(display.fraction ?? 0) * 100}%`} bg={seriesSlot(0, dark)} /></Box>
+      <Text inherit data-mono style={{whiteSpace:"nowrap"}}>{typeof value==="number" ? formatLabel(format.unit,value) : display.text}</Text>
+      <Box w={64} h={6} bg={barTrack(dark)} className="dashboard-bar-track"><Box h={6} w={`${(display.fraction ?? 0) * 100}%`} bg={seriesSlot(0, dark)} /></Box>
     </Box>;
     case "status": {
       const severity = statusSeverity(value, format, panel, better);
@@ -244,15 +244,15 @@ function FormattedCell({ format, value, max, panel, better, trend, traceHref, tr
     }
     case "sparkline": return display.unsupported
       ? <Text inherit c="dimmed" role="status">{display.unsupported}</Text>
-      : <Box style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        {(typeof value === "number" || value === null) && <Text inherit ff="monospace" style={{ flex: "none" }}>{display.text}</Text>}
+      : <Box className="dashboard-categorized-number">
+        {(typeof value === "number" || value === null) && <Text inherit data-mono style={{ flex: "none" }}>{display.text}</Text>}
         {display.points && display.points.filter(p => p !== null).length >= 2 ? <Sparkline points={display.points} height={21} /> : <Text c="dimmed">No trend</Text>}
       </Box>;
-    case "trace_link": return <TraceIdCopy value={display.text}>{traceButton ? <Anchor component="button" type="button" ff="monospace" fz="inherit" title={display.text} onClick={event => { event.stopPropagation(); onTrace(); }}>{shortTraceId(display.text)}</Anchor> : traceHref ? <Anchor ff="monospace" fz="inherit" title={display.text} href={traceHref} onClick={event => {
+    case "trace_link": return <TraceIdCopy value={display.text}>{traceButton ? <Anchor component="button" type="button" data-mono fz="inherit" title={display.text} onClick={event => { event.stopPropagation(); onTrace(); }}>{shortTraceId(display.text)}</Anchor> : traceHref ? <Anchor data-mono fz="inherit" title={display.text} href={traceHref} onClick={event => {
       if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
         event.preventDefault(); event.stopPropagation(); onTrace();
       }
-    }}>{shortTraceId(display.text)}</Anchor> : <Text inherit ff="monospace" title={display.text}>{shortTraceId(display.text)}</Text>}</TraceIdCopy>;
+    }}>{shortTraceId(display.text)}</Anchor> : <Text inherit data-mono title={display.text}>{shortTraceId(display.text)}</Text>}</TraceIdCopy>;
     case "service_link": return <Anchor fz="inherit" title={display.text} className="dashboard-dimension-nowrap" style={{display:"block",maxWidth:"100%"}} component="button" type="button" onClick={event => {
       event.stopPropagation();
       if (display.variable && value !== null) onService(display.variable, display.text);

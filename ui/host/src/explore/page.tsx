@@ -408,7 +408,7 @@ export function ExplorePage({ search, onSearch, onSaved, context }: {
         : <DataState state="empty" empty={{ title: "No query run", description: "Type a query above and press Enter." }} />}
       </Box>}
     </Box>
-    {context?.footer && <Group justify="flex-end" pt="md" style={{ borderTop: "1px solid var(--labstack-border-soft)" }}>{saveActions}</Group>}
+    {context?.footer && <Group justify="flex-end" pt="md" className="explore-save-actions">{saveActions}</Group>}
     {run && <DrillDrawer client={exploreDrillClient} spec={{ version: 1, name: context?.spec.name ?? "Explore", time, variables, panels: [run.panel] }} time={time} vars={vars} target={parseDrill(search.drill)}
       onChange={target => onSearch({ ...search, drill: target ? JSON.stringify(target) : undefined })} />}
     {saving && onSaved && <SaveDialog panel={saving} time={time} onClose={() => setSaving(undefined)} onSaved={onSaved} />}

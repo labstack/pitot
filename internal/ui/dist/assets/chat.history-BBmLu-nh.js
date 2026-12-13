@@ -1,1 +1,0 @@
-import{M as e}from"./index-rkMfgM0M.js";var t=e;export{t as component};

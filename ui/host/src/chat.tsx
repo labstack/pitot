@@ -109,7 +109,7 @@ function ToolFailures({failures}:{failures:ToolFailure[]}) {
   return <Box data-chat-anchor>
     {failures.some(f => f.readOnly) && <Text size="sm" c="dimmed">Not saved: Explain is read-only</Text>}
     {groups.map(({key,items,label}) => items.length > 0 && <Box key={key}>
-      <UnstyledButton className="chat-app-toggle" aria-expanded={expanded[key]} onClick={()=>setExpanded(v=>({...v,[key]:!v[key]}))} style={{color:"var(--mantine-color-dimmed)"}}>
+      <UnstyledButton className="chat-app-toggle" aria-expanded={expanded[key]} onClick={()=>setExpanded(v=>({...v,[key]:!v[key]}))}>
         <span className="chat-app-chevron" aria-hidden="true">{expanded[key]?<CaretDown/>:<CaretRight/>}</span><span className="chat-app-summary">{label}</span>
       </UnstyledButton>
       {expanded[key] && <Stack gap="xs" pl="md">{items.flatMap((failure,i)=>(failure.details.length ? failure.details : [`${failure.name}: ${failure.message}`]).map((text,j)=><Text key={`${i}-${j}`} size="sm" c="dimmed" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{text}</Text>))}</Stack>}
@@ -231,7 +231,7 @@ function Composer() {
   const { input, setInput, inputRef, submit, send, stop, ready, running } = usePitotApp();
   return <Box className="chat-composer">
     <Container size={880} px={{ base: "md", sm: "xl" }}>
-      <Paper component="form" onSubmit={submit} className="chat-composer-field" style={{ borderColor: "var(--composer-border, var(--labstack-control-border))" }} withBorder radius="sm" py={6} pl="lg" pr={6}>
+      <Paper component="form" onSubmit={submit} className="chat-composer-field" bd="1px solid var(--composer-border)" withBorder radius="sm" py={6} pl="lg" pr={6}>
         <Group align="flex-end" gap="xs" wrap="nowrap">
           <Textarea ref={inputRef} aria-label="Message Pitot" value={input} onChange={(event) => setInput(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(input); } }} placeholder={running ? "Pitot is working…" : "Ask about health, errors, or latency…"} disabled={!ready} autosize minRows={1} maxRows={8} variant="unstyled" flex={1} />
           {running
