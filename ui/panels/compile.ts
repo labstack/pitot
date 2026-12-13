@@ -7,7 +7,7 @@ import { hiddenSeriesNote, isOtherSeries, visibleSeries, wrappingLegend } from "
 import { statusFor } from "./thresholds";
 import type { Frame, Panel, PanelResult } from "./types";
 import { formatTimeAxis } from "../format";
-import { formatAxis, formatValue, spanMs, valueAxis, valueAxisTicks } from "./units";
+import { formatAxis, formatGaugeBounds, formatValue, spanMs, valueAxis, valueAxisTicks } from "./units";
 import { lineStyle, markStyle, statusInk } from "./style";
 
 export type ChartTheme = { dark: boolean; text: string; muted: string; grid: string; surface: string; border: string; status: { ok: string; warn: string; bad: string }; font: string; axisFont: string };
@@ -336,7 +336,7 @@ export type ChartSize = { width: number; height: number; measureText?: (text: st
 export function gaugeOption(panel: Panel, value: number | null, theme: ChartTheme, unit = panel.unit as string | undefined, size: ChartSize = { width: 270, height: 40 }): Option {
   const min = panel.min ?? 0;
   const max = panel.max ?? 100;
-  const formatEnd = formatAxis(unit, {min, max, interval: Math.abs(max - min)});
+  const [lowerLabel, upperLabel] = formatGaugeBounds(unit, min, max);
   const trackWidth = Math.max(1, size.width - 8);
   const ratio = (number: number) => Math.max(0, Math.min(1, (number - min) / (max - min || 1)));
   const edges = [...new Set([0, ...(panel.thresholds ?? []).map(threshold => ratio(threshold.value)), 1])].sort((a, b) => a - b);
@@ -356,8 +356,8 @@ export function gaugeOption(panel: Panel, value: number | null, theme: ChartThem
       { id: "gauge-track", type: "rect", shape: { x: 4, y: 8, width: trackWidth, height: 10, r: 5 }, style: { fill: theme.grid } },
       ...bands,
       ...(value === null ? [] : [{ id: "gauge-fill", type: "rect", shape: { x: 4, y: 8, width: ratio(value) * trackWidth, height: 10, r: 5 }, style: { fill: status ? theme.status[status] : seriesSlot(0, theme.dark) } }, { id: "gauge-marker", type: "rect", shape: { x: 3 + ratio(value) * trackWidth, y: 5, width: 2, height: 16, r: 1 }, style: { fill: status ? statusInk(status, theme.dark) : theme.text } }]),
-      { type: "text", left: 4, top: 22, style: { text: formatEnd(min), fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
-      { type: "text", right: 4, top: 22, style: { text: formatEnd(max), fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
+      { type: "text", left: 4, top: 22, style: { text: lowerLabel, fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
+      { type: "text", right: 4, top: 22, style: { text: upperLabel, fill: theme.muted, fontSize: 11, fontFamily: theme.axisFont } },
     ],
   };
 }

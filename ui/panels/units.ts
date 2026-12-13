@@ -102,6 +102,27 @@ export function formatAxis(unit?: string, axis?: { min: number; max: number; int
   };
 }
 
+const gaugeBoundSuffix: Record<string, string> = {
+  ms: " ms", s: " s", ns: " ns", bytes: " B", percent: "%", ratio: "×", per_second: "/s", per_minute: "/min",
+};
+
+export function formatGaugeBounds(unit: string | undefined, min: number, max: number): [string, string] {
+  const format = formatAxis(unit, {min, max, interval: Math.abs(max - min)});
+  const lower = format(min);
+  const upper = format(max);
+  if (lower !== upper || min === max || !Number.isFinite(min) || !Number.isFinite(max)) return [lower, upper];
+
+  // Rounded chart ticks can coincide. Seventeen significant digits preserve
+  // distinct doubles, and displaying the original unit avoids conversion loss.
+  const extent = Math.max(Math.abs(min), Math.abs(max));
+  const exact = new Intl.NumberFormat("en", {
+    maximumSignificantDigits: 17,
+    notation: extent >= 1e15 || extent < 1e-4 ? "scientific" : "standard",
+  });
+  const suffix = unit && Object.hasOwn(gaugeBoundSuffix, unit) ? gaugeBoundSuffix[unit] : "";
+  return [exact.format(min) + suffix, exact.format(max) + suffix];
+}
+
 /** Whether axis ticks print the unit themselves, so an axis name need not repeat it. */
 export function ticksShowUnit(unit?: string): boolean {
   return unit !== undefined && unit !== "count" && /[^\d\s]$/.test(formatAxis(unit)(1).trim());

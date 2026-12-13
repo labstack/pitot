@@ -45,6 +45,15 @@ describe("panel rendering", () => {
     const texts = (option.graphic as {type:string;style:{text:string}}[]).filter(g => g.type === "text");
     expect(texts.map(g => g.style.text)).toEqual(["0.25%", "10.25%"]);
   });
+  it.each([
+    ["count", 1000, 1010, ["1,000", "1,010"]],
+    ["count", 1000, 1000.0000000000001, ["1,000", "1,000.0000000000001"]],
+    ["bytes", 1000, 1000.001, ["1,000 B", "1,000.001 B"]],
+  ] as const)("keeps nearby %s gauge bounds %s and %s distinguishable", (unit, min, max, labels) => {
+    const option = gaugeOption({...panel, viz: "gauge", unit, min, max}, min, chartThemeFor(false));
+    const texts = (option.graphic as {type: string; style: {text: string}}[]).filter(g => g.type === "text");
+    expect(texts.map(g => g.style.text)).toEqual(labels);
+  });
   it("keeps toolbox out of time chart options", () => {
     const option = timeseriesOption(panel, result, chartThemeFor(false));
     expect(option.toolbox).toBeUndefined();

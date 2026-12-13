@@ -1,5 +1,5 @@
 import { PanelGrid } from "./grid";
-import { gridPixels, gridUnit, unitsPerRow } from "./layout";
+import { gridPixels, gridUnit, phonePanelQuery, unitsPerRow } from "./layout";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DashboardSpec, PanelResult, VarValue } from "../../../panels/types";
 import { EditorView } from "@codemirror/view";
 
-type GridOptions = { children: ReactNode; className: string; width?: number; layouts: { lg: Layout; sm: Layout }; dragConfig: {enabled:boolean;handle:string;cancel:string}; resizeConfig:{enabled:boolean}; rowHeight: number; onBreakpointChange?(breakpoint: string): void; onDragStop(next: Layout): void; onResizeStop(next: Layout): void; onLayoutChange?: (next: Layout) => void };
+type GridOptions = { children: ReactNode; className: string; width?: number; layouts: { lg: Layout; md: Layout; sm: Layout }; dragConfig: {enabled:boolean;handle:string;cancel:string}; resizeConfig:{enabled:boolean}; rowHeight: number; onBreakpointChange?(breakpoint: string): void; onDragStop(next: Layout): void; onResizeStop(next: Layout, oldItem?: Layout[number], newItem?: Layout[number]): void; onLayoutChange?: (next: Layout) => void };
 const grid = vi.hoisted(() => ({ current: undefined as GridOptions | undefined }));
 vi.mock("react-grid-layout", async importOriginal => ({
   ...await importOriginal<typeof import("react-grid-layout")>(),
@@ -238,6 +238,44 @@ it("ignores narrow breakpoint stop events and never dirties or saves the compact
   expect(save().disabled).toBe(true);
   expect(grid.current!.layouts.lg[0]).toMatchObject({ x: 3, w: 6 });
   expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("does not reuse a resized table's uncapped phone measurement on the medium grid", async () => {
+  const phone = Object.assign(new EventTarget(), {matches: false, media: phonePanelQuery});
+  const matchMedia = window.matchMedia.bind(window);
+  vi.stubGlobal("matchMedia", (query: string) => query === phonePanelQuery ? phone : matchMedia(query));
+  const rect = HTMLElement.prototype.getBoundingClientRect;
+  const boxes = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function(this: HTMLElement) {
+    return this.classList.contains("dashboard-panel-intrinsic") ? new DOMRect(0, 0, 320, phone.matches ? 2400 : 210) : rect.call(this);
+  });
+  const table: DashboardSpec = {...spec, panels: [{
+    id: "table", title: "Table", viz: "table", grid: {x: 0, y: 0, w: 6, h: 3, auto_height: true},
+  }]};
+  const atWidth = (width: number) => act(async () => {
+    phone.matches = width < 480;
+    phone.dispatchEvent(Object.assign(new Event("change"), {matches: phone.matches}));
+    reportWidth!(width);
+  });
+  try {
+    await render(true, table, false, {results: [{id: "table", status: "ok", elapsed_ms: 0, frame: {
+      columns: [{name: "count", role: "measure", type: "number"}], values: [[10]], rows: 1,
+    }}]});
+    const old = grid.current!.layouts.lg[0];
+    const resized = {...old, h: old.h + unitsPerRow};
+    await act(async () => grid.current!.onResizeStop([resized], old, resized));
+    expect(grid.current!.layouts.lg[0].h).toBe(resized.h);
+    await atWidth(390);
+    expect(gridPixels(grid.current!.layouts.sm[0].h)).toBeGreaterThan(2400);
+    // ResizeObserver can report the wider grid before the media query updates.
+    await act(async () => reportWidth!(900));
+    expect(grid.current!.layouts.md[0].h).toBe(3 * unitsPerRow);
+    await atWidth(900);
+    expect(grid.current!.layouts.md[0].h).toBe(3 * unitsPerRow);
+    await atWidth(1200);
+    expect(grid.current!.layouts.lg[0].h).toBe(resized.h);
+  } finally {
+    boxes.mockRestore();
+  }
 });
 
 it("loads the latest dashboard on conflict and clears errors when leaving edit mode", async () => {
