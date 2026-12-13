@@ -553,3 +553,17 @@ code { font-family: var(--mantine-font-family-monospace); }
     gap: 2px;
   }
 }
+
+.dashboard-page-failure > .mantine-Center-root {
+  justify-content: flex-start;
+  align-items: flex-start;
+  /* The page container supplies the gutters. */
+  padding: 0 !important;
+}
+
+.dashboard-page-failure > .mantine-Center-root > .mantine-Stack-root {
+  align-items: flex-start;
+  /* Page DataState centers its empty content with inline Mantine props. */
+  margin-inline: 0 !important;
+  text-align: start !important;
+}

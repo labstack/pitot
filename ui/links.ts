@@ -13,6 +13,7 @@ export const docs = {
   /** Sending telemetry: endpoint, authentication, collector and SDK setup. */
   ingest: "https://pitot.dev/docs/get-started/send-telemetry",
   connect: "https://pitot.dev/docs/guides/mcp",
+  chat: "https://pitot.dev/docs/guides/chat",
   /** Who owns accounts and roles when an identity provider is configured. */
   authentication: "https://pitot.dev/docs/concepts/authentication",
 } as const;

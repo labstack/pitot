@@ -66,7 +66,7 @@ it.each(["light", "dark"] as const)("queries only while open and shows authors, 
   expect(document.body.textContent).toContain("Person edit"); expect(document.body.textContent).toContain("Agent edit"); expect(document.body.textContent).not.toContain("opaque-user");
   expect(document.querySelector("time")?.title).toBeTruthy();
   await act(async () => button("Version 2").click()); await settle();
-  expect(document.body.textContent).toContain("Old 2"); expect(document.body.textContent).toContain("~ Note: title");
+  expect(document.body.textContent).toContain("Old 2"); expect(document.body.textContent).toContain("Changed Note: title");
   expect(document.body.textContent?.match(/Layout adjusted/g)).toHaveLength(1);
   expect(document.body.textContent).toContain("Dashboard: name");
   await act(async () => button("View JSON").click());
@@ -79,7 +79,7 @@ it("uses readable panel and dashboard chip labels in history", async () => {
   api.getVersion.mockResolvedValue({...historic(2),changes:[{panel_id:'raw_panel_id',title:'P95 by operation',kind:'changed',fields:['viz','x_unit'],position_changed:true}],dashboard_fields:['time','annotations']});
   await render();
   const chips=document.querySelector('[data-history-version] [data-edit-chips]')!;
-  expect(chips.textContent).toContain('~ P95 by operation: chart type, x-axis unit · moved');
+  expect(chips.textContent).toContain('Changed P95 by operation: chart type, x-axis unit · moved');
   expect(chips.textContent).toContain('Dashboard: time range');expect(chips.textContent).toContain('Dashboard: markers');
   expect(chips.textContent).not.toMatch(/raw_panel_id|\bviz\b|x_unit/);
 });

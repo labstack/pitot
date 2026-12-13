@@ -5,7 +5,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import Settings from "./settings";
+import Settings, { IngestSettings } from "./settings";
+
+vi.mock("@tanstack/react-router", () => ({ Link: ({ to, ...props }: { to: string }) => <a {...props} href={to} /> }));
 
 const app = vi.hoisted(() => ({ agentAvailable: true }));
 vi.mock("./app-context", () => ({ usePitotApp: () => app }));
@@ -55,8 +57,8 @@ function postCalls() {
 }
 
 async function typeTokenName(value: string) {
-  await vi.waitFor(() => expect(document.querySelector<HTMLInputElement>('input[placeholder="production-collector"]')).not.toBeNull());
-  const input = document.querySelector<HTMLInputElement>('input[placeholder="production-collector"]');
+  await vi.waitFor(() => expect(document.querySelector<HTMLInputElement>('input[placeholder="e.g. production-collector"]')).not.toBeNull());
+  const input = document.querySelector<HTMLInputElement>('input[placeholder="e.g. production-collector"]');
   if (!input) throw new Error("token name input not found");
   await act(async () => setValue(input, value));
 }
@@ -68,13 +70,13 @@ async function submitTokenForm() {
 
 let client: QueryClient;
 
-async function mount() {
+async function mount(Page = Settings) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => root.render(
-    <QueryClientProvider client={client}><MantineProvider><Settings /></MantineProvider></QueryClientProvider>,
+    <QueryClientProvider client={client}><MantineProvider><Page /></MantineProvider></QueryClientProvider>,
   ));
   return root;
 }
@@ -99,15 +101,14 @@ describe("connect telemetry", () => {
   });
 
   it.each([
-    ["identity_provider_roles", "Managed by your identity provider", "creates accounts at first sign-in and assigns roles", "suspend or reactivate"],
-    ["identity_provider_roles_no_provisioning", "New people cannot be added", "does not create accounts at sign-in", "automatic provisioning with an allow-list or SCIM"],
-    ["identity_provider_directory", "Managed by your identity provider", "owns accounts through SCIM", "status, or email"],
-  ])("explains what the server reports when ownership is %s", async (ownership, title, statement, detail) => {
+    ["identity_provider_roles", "Your identity provider assigns roles", "Change roles in your identity provider."],
+    ["identity_provider_roles_no_provisioning", "New users need an account before signing in", "Set up account provisioning"],
+    ["identity_provider_directory", "Your identity provider manages accounts", "Change accounts and roles in your identity provider."],
+  ])("explains what the server reports when ownership is %s", async (ownership, title, action) => {
     accountOwnership = ownership;
     const root = await mount();
     await vi.waitFor(() => expect(document.body.textContent).toContain(title));
-    expect(document.body.textContent).toContain(statement);
-    expect(document.body.textContent).toContain(detail);
+    expect(document.body.textContent).toContain(action);
     await act(async () => root.unmount());
   });
 
@@ -115,16 +116,11 @@ describe("connect telemetry", () => {
     app.agentAvailable = available;
     const root = await mount();
     try {
-      await vi.waitFor(() => expect(document.body.textContent).toContain("Connected agents"));
-      expect(document.body.textContent?.includes("Chat is disabled")).toBe(!available);
-      expect(document.body.textContent?.includes("PITOT_AI_PROVIDER")).toBe(!available);
-      if (!available) {
-        expect(document.body.textContent).toContain("anthropic");
-        expect(document.body.textContent).toContain("ANTHROPIC_API_KEY");
-        expect(document.body.textContent).toContain("openai");
-        expect(document.body.textContent).toContain("OPENAI_API_KEY");
-        expect(document.body.textContent).toContain("Claude, Codex, or ChatGPT");
-        expect(document.querySelector<HTMLAnchorElement>('a[href="https://pitot.dev/docs/guides/mcp"]')).not.toBeNull();
+      const chat = document.getElementById("chat");
+      expect(!!chat).toBe(!available);
+      if (chat) {
+        expect(chat.querySelector('a[href="https://pitot.dev/docs/guides/chat"]')).not.toBeNull();
+        expect(chat.querySelector('a[href="https://pitot.dev/docs/guides/mcp"]')).not.toBeNull();
       }
     } finally { await act(async () => root.unmount()); }
   });
@@ -168,7 +164,7 @@ describe("connect telemetry", () => {
 
   it("lists tokens with name, hint, created time, and last used", async () => {
     fetchMock.mockImplementation(telemetryResponder([collectorToken, unusedToken], () => json(created, 201)));
-    const root = await mount();
+    const root = await mount(IngestSettings);
     await vi.waitFor(() => expect(document.body.textContent).toContain("prod-collector"));
     expect(document.body.textContent).toContain("foi_…x7Qa");
     expect(document.body.textContent).toContain(formatTimestamp(Date.parse(collectorToken.created_at)));
@@ -180,7 +176,7 @@ describe("connect telemetry", () => {
   });
 
   it("creates a token only on an explicit submit, never on page load", async () => {
-    const root = await mount();
+    const root = await mount(IngestSettings);
     await vi.waitFor(() => expect(document.body.textContent).toContain("prod-collector"));
     expect(postCalls()).toHaveLength(0);
     await typeTokenName("edge");
@@ -194,7 +190,7 @@ describe("connect telemetry", () => {
   });
 
   it("shows the value once with a warning and the Collector configuration", async () => {
-    const root = await mount();
+    const root = await mount(IngestSettings);
     await typeTokenName("edge");
     await submitTokenForm();
     const value = `foi_${"A".repeat(43)}`;
@@ -212,7 +208,7 @@ describe("connect telemetry", () => {
   it("copies Collector configuration without the token value", async () => {
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-    const root = await mount();
+    const root = await mount(IngestSettings);
     await typeTokenName("edge");
     await submitTokenForm();
     const value = `foi_${"A".repeat(43)}`;
@@ -234,7 +230,7 @@ describe("connect telemetry", () => {
 
   it("reports a refused create with the server's reason", async () => {
     fetchMock.mockImplementation(telemetryResponder([collectorToken], () => json({ code: "ingest_token_name_taken", message: "An active token already uses that name. Choose another name." }, 409)));
-    const root = await mount();
+    const root = await mount(IngestSettings);
     await typeTokenName("prod-collector");
     await submitTokenForm();
     await vi.waitFor(() => expect(document.body.textContent).toContain("already uses that name"));
@@ -244,7 +240,7 @@ describe("connect telemetry", () => {
   it("stops offering create at the active token limit", async () => {
     const full = Array.from({ length: 50 }, (_, index) => ({ ...collectorToken, id: `token-${index}`, name: `collector-${index}` }));
     fetchMock.mockImplementation(telemetryResponder(full, () => json(created, 201)));
-    const root = await mount();
+    const root = await mount(IngestSettings);
     await vi.waitFor(() => expect(document.body.textContent).toContain("collector-0"));
     await typeTokenName("one-more");
     expect(button("Create token")?.disabled).toBe(true);
@@ -253,7 +249,7 @@ describe("connect telemetry", () => {
   });
 
   it("warns that revoking the last active token stops ingest", async () => {
-    const root = await mount();
+    const root = await mount(IngestSettings);
     await vi.waitFor(() => expect(document.body.textContent).toContain("prod-collector"));
     await act(async () => button("Revoke")?.click());
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
@@ -267,7 +263,7 @@ describe("connect telemetry", () => {
 
   it("omits the last-token warning while other tokens remain", async () => {
     fetchMock.mockImplementation(telemetryResponder([collectorToken, unusedToken], () => json(created, 201)));
-    const root = await mount();
+    const root = await mount(IngestSettings);
     await vi.waitFor(() => expect(document.body.textContent).toContain("prod-collector"));
     await act(async () => button("Revoke")?.click());
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
@@ -281,7 +277,7 @@ describe("connect telemetry", () => {
       if (init?.method === "POST") { tokens = [unusedToken]; return new Response(null, { status: 204 }); }
       return json(String(url) === tokensURL ? tokenList(...tokens) : connection);
     });
-    const root = await mount();
+    const root = await mount(IngestSettings);
     await vi.waitFor(() => expect(document.body.textContent).toContain("prod-collector"));
     await act(async () => button("Revoke")?.click());
     await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
@@ -343,7 +339,7 @@ describe("connect telemetry", () => {
     role = "viewer";
     const root = await mount();
     await vi.waitFor(() => expect(document.body.textContent).toContain("Collector configuration"));
-    expect(document.body.textContent).toContain("An administrator creates and revokes ingest tokens");
+    expect(document.body.textContent).toContain("Ask an administrator to create or revoke an ingest token.");
     expect(button("Create token")).toBeUndefined();
     expect(button("Revoke")).toBeUndefined();
     expect(fetchMock.mock.calls.some(([url]) => String(url) === tokensURL)).toBe(false);
@@ -351,10 +347,10 @@ describe("connect telemetry", () => {
     await act(async () => root.unmount());
   });
 
-  it("says the workspace is rejecting telemetry when no token is active", async () => {
+  it("explains how to start sending telemetry when no token is active", async () => {
     fetchMock.mockImplementation(async (url) => json(String(url) === tokensURL ? tokenList() : { ...connection, token_required: false }));
-    const root = await mount();
-    await vi.waitFor(() => expect(document.body.textContent).toContain("rejecting telemetry"));
+    const root = await mount(IngestSettings);
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Create a token to start sending telemetry."));
     expect(button("Create token")).not.toBeUndefined();
     await act(async () => root.unmount());
   });

@@ -21,8 +21,9 @@ import { Viz } from "./viz";
 import type { RowControls } from "./viz/table";
 import { PanelTooltipContext } from "./panel-fullscreen";
 
-export function PanelCard({ panel, title, result, loading, compare, range, height, group, editing, agentAvailable, annotations, vars, onSelect, onPoint, onVariable, onZoom, onRangePending, onZoomReset, onWiden, zoomed, onView, onCopyLink, onExplain, onFix, onRetry, onRemove, onDuplicate, onEdit, staleAt, traceLinks, controls, suspended = false, menuRef, onClearFilter, clearableVariables, onHeightChange, selectedForEdit, initialView = "Chart", resultMode = false, resultActions, resultHeading, resultControls, beforeResult }: {
+export function PanelCard({ panel, title, result, loading, compare, range, height, group, editing, agentAvailable, annotations, vars, onSelect, onPoint, onVariable, onZoom, onRangePending, onZoomReset, onWiden, zoomed, onView, onCopyLink, onExplain, onFix, onRetry, onRemove, onDuplicate, onEdit, staleAt, traceLinks, controls, suspended = false, menuRef, onClearFilter, clearableVariables, onHeightChange, selectedForEdit, initialView = "Chart", resultMode = false, resultActions, resultHeading, resultControls, beforeResult, hideSpec }: {
   resultMode?: boolean; resultActions?: ReactNode; resultHeading?: string; resultControls?: ReactNode; beforeResult?: ReactNode;
+  hideSpec?: boolean;
   initialView?: "Chart" | "Data" | "Spec";
   compare?: boolean; range?: string; panel: Panel; title: string; result?: PanelDisplayResult; loading: boolean; height?: number; group: string; editing: boolean; agentAvailable: boolean;
   annotations?: AnnotationsResponse; vars?: Record<string, VarValue>; traceLinks?: "button"; controls?: RowControls;
@@ -210,7 +211,7 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
         <Menu.Dropdown>
           {view !== "Chart" && <Menu.Item leftSection={<ChartLine />} data-panel-view="Chart" onClick={() => setView("Chart")}>{rows ? "View panel" : "View chart"}</Menu.Item>}
           {hasViewMenu && view !== "Data" && panel.viz !== "text" && <Menu.Item leftSection={<Table />} data-panel-view="Data" onClick={() => setView("Data")}>View data</Menu.Item>}
-          {!resultMode && view !== "Spec" && <Menu.Item leftSection={<Code />} data-panel-view="Spec" onClick={() => setView("Spec")}>View spec</Menu.Item>}
+          {!resultMode && !hideSpec && view !== "Spec" && <Menu.Item leftSection={<Code />} data-panel-view="Spec" onClick={() => setView("Spec")}>View spec</Menu.Item>}
           {resultActions}
           {onView && <Menu.Item leftSection={<ArrowsOut />} onClick={onView}>View full screen</Menu.Item>}
           {refreshError && retryable && onRetry && <Menu.Item leftSection={<ArrowCounterClockwise />} disabled={loading} onClick={() => {closeTooltip(); onRetry();}}>Retry</Menu.Item>}

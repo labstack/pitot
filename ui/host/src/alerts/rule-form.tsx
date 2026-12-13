@@ -1,10 +1,12 @@
 import { Notice } from "@labstack/ui";
-import { Box,  Autocomplete, Button, Group, Menu, Modal, NumberInput, Stack, Switch, Text, TextInput, Textarea } from "@mantine/core";
+import { Autocomplete, Box, Button, Divider, Group, Menu, Modal, NumberInput, SimpleGrid, Stack, Switch, Text, TextInput, Textarea, Title } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMediaQuery } from "@mantine/hooks";
+import { useId, useState } from "react";
 import { useDiscard } from "../dashboards/discard";
 import { emailOptionsKey, getEmailOptions, schemaQuery, type Rule, type RuleDraft } from "./api";
 import { percentMistake } from "./values";
+import "./rule-form.css";
 
 /** Starters for the documented variables (site docs: reference/alert-expressions). */
 const templates = [
@@ -61,12 +63,27 @@ export function RuleForm({ rule, onClose, onSave }: { rule?: Rule; onClose(): vo
   // Like the server, check headers only when they change, so other edits still save.
   const headers = draft.webhook_headers === rule?.webhook_headers ? undefined : headersProblem(draft.webhook_headers);
   const email = useQuery({ queryKey: emailOptionsKey, queryFn: ({ signal }) => getEmailOptions(signal), staleTime: 60_000, retry: false });
+  const emailHelp = email.data?.available
+    ? `Separate up to ${email.data.max_recipients} addresses with commas.${email.data.default_destination ? " Leave this and the webhook empty to use the default destination." : ""}`
+    : email.data?.reason === "alerts_disabled" ? "Alerts are disabled on this server."
+    : email.data?.reason === "email_not_configured" ? "Email isn't set up. Ask your server administrator to set it up."
+    : email.isError ? "Couldn't check whether email is available."
+    : email.data ? "Email delivery is unavailable." : undefined;
   const [emailText, setEmailText] = useState(() => (rule?.email_recipients ?? []).join(", "));
   const savedRecipients = (rule?.email_recipients?.length ?? 0) > 0;
   const recipientsChanged = JSON.stringify(draft.email_recipients ?? []) !== JSON.stringify(rule?.email_recipients ?? []);
   // Like the server, check recipients only when they change, so a rule stays editable after SMTP is removed.
   const recipients = recipientsChanged ? recipientsProblem(draft.email_recipients ?? [], email.data?.max_recipients ?? 10) : undefined;
-  const ready = draft.name.trim() !== "" && draft.expression.trim() !== "" && !headers && !recipients;
+  const phone = useMediaQuery("(width < 48em)", false, { getInitialValueInEffect: false });
+  const reasonId = useId();
+  const missingName = !draft.name.trim();
+  const missingExpression = !draft.expression.trim();
+  const blocked = missingName && missingExpression ? "Enter a name and expression."
+    : missingName ? "Enter a name."
+    : missingExpression ? "Enter an expression."
+    : headers ? "Fix the webhook headers."
+    : recipients ? "Check the email addresses."
+    : undefined;
   const namespace = draft.namespace?.trim() || "";
   const catalog = useQuery({ ...schemaQuery(), staleTime: 60_000, retry: false });
   const services = useQuery({ ...schemaQuery(namespace === "*" ? "" : namespace), staleTime: 60_000, retry: false });
@@ -74,7 +91,7 @@ export function RuleForm({ rule, onClose, onSave }: { rule?: Rule; onClose(): vo
   const unseen = service !== "" && service !== "*" && services.data !== undefined && !services.data.services.includes(service);
   const mistake = percentMistake(draft.expression);
   const seconds = (label: string, key: "for_seconds" | "cooldown_s" | "repeat_interval_s", description: string) =>
-    <NumberInput label={label} description={description} min={0} step={30} value={draft[key]} onChange={value => set({ [key]: typeof value === "number" ? value : 0 })} />;
+    <NumberInput label={label} description={description} suffix=" s" min={0} step={30} value={draft[key]} onChange={value => set({ [key]: typeof value === "number" ? value : 0 })} />;
 
   const save = async () => {
     setSaving(true);
@@ -83,49 +100,66 @@ export function RuleForm({ rule, onClose, onSave }: { rule?: Rule; onClose(): vo
     finally { setSaving(false); }
   };
 
-  return <Modal opened onClose={() => { if (!saving) discard.request(); }} closeOnEscape={false} onKeyDown={saving ? undefined : discard.onKeyDown} title={rule ? `Edit rule · ${rule.name}` : "New alert rule"} size="lg">
+  return <Modal opened onClose={() => { if (!saving) discard.request(); }} closeOnEscape={false} onKeyDown={saving ? undefined : discard.onKeyDown} closeButtonProps={{ "aria-label": "Close" }} title={rule ? `Edit rule · ${rule.name}` : "New alert rule"} size="xl" padding="lg" fullScreen={phone} classNames={{ content: "rule-modal", body: "rule-modal-body" }}>
     {discard.prompt}
-    <Stack gap="sm">
-      <TextInput label="Name" required value={draft.name} onChange={event => set({ name: event.currentTarget.value })} data-autofocus />
-      <TextInput label="Description" value={draft.description ?? ""} onChange={event => set({ description: event.currentTarget.value })} />
-      <Autocomplete label="Namespace" placeholder="All namespaces (*)" data={catalog.data?.namespaces ?? []} value={draft.namespace ?? ""} onChange={namespace => set({ namespace })} />
-      <Autocomplete label="Service" description="Leave empty to evaluate every service." data={services.data?.services ?? []} value={draft.service ?? ""} onChange={value => set({ service: value })} />
-      {unseen && <Text size="xs" c="warn" mt={-8} role="status">No telemetry from {service} in the last hour. Check the name; the rule still saves.</Text>}
-      <Stack gap={4}>
-        <Group justify="space-between" align="flex-end">
-          <Text size="sm" fw={500}>Expression</Text>
-          <Menu position="bottom-end">
-            <Menu.Target><Button size="compact-xs" variant="subtle">Start from a template</Button></Menu.Target>
+    <Stack gap="xl" className="rule-form-fields">
+      <Stack component="section" gap="md">
+        <Title order={3}>Rule</Title>
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <TextInput label="Name" required value={draft.name} onChange={event => set({ name: event.currentTarget.value })} data-autofocus />
+          <TextInput label="Description" value={draft.description ?? ""} onChange={event => set({ description: event.currentTarget.value })} />
+        </SimpleGrid>
+      </Stack>
+      <Stack component="section" gap="md">
+        <Title order={3}>Condition</Title>
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <Autocomplete label="Namespace" placeholder="All namespaces (*)" data={catalog.data?.namespaces ?? []} value={draft.namespace ?? ""} onChange={namespace => set({ namespace })} />
+          <Autocomplete label="Service" description={unseen
+            ? <Text span inherit c="warn">No telemetry from {service} in the last hour. Check the service name.</Text>
+            : "Leave empty to evaluate every service."} data={services.data?.services ?? []} value={draft.service ?? ""} onChange={value => set({ service: value })} />
+        </SimpleGrid>
+        <Stack gap="xs" align="flex-start">
+          <Box w="100%">
+            <Textarea label="Expression" required autosize minRows={2} classNames={{ input: "code-entry-input" }} value={draft.expression} onChange={event => set({ expression: event.currentTarget.value })}
+              description={<>Use <code>error_rate</code> for served requests and <code>call_error_rate</code> for outbound calls. Both range from 0 to 1. Latency is in milliseconds.
+                {mistake && <Text span inherit display="block" c="warn"><code>{mistake.variable}</code> runs from 0 to 1, so {mistake.threshold} can never be reached. For {mistake.threshold}%, write {mistake.fraction}.</Text>}
+              </>} />
+          </Box>
+          <Menu position="bottom-start">
+            <Menu.Target><Button size="compact-sm" variant="subtle" px={0}>Start from a template</Button></Menu.Target>
             <Menu.Dropdown>{templates.map(t => <Menu.Item key={t.label} onClick={() => set({ expression: t.expression })}>{t.label}<Text size="xs" c="dimmed"><code>{t.expression}</code></Text></Menu.Item>)}</Menu.Dropdown>
           </Menu>
-        </Group>
-        <Textarea aria-label="Expression" required autosize minRows={2} classNames={{ input: "code-entry-input" }} value={draft.expression} onChange={event => set({ expression: event.currentTarget.value })}
-          description={<>Use <code>error_rate</code> for served requests or <code>call_error_rate</code> for outbound calls. Both range from 0 to 1. For example, <code>call_error_rate &gt; 0.1</code> alerts on more than 10% failed calls, including on outbound-only services. Rules skip targets when a referenced value is missing. Latency is in milliseconds.</>} />
-        {mistake && <Text size="xs" c="warn" role="status">{mistake}</Text>}
+        </Stack>
       </Stack>
-      <Group grow align="flex-start">
-        {seconds("Hold for (s)", "for_seconds", "Condition must hold this long, from the first check that sees it")}
-        {seconds("Cooldown (s)", "cooldown_s", "Quiet period after resolving")}
-        {seconds("Repeat every (s)", "repeat_interval_s", "0 delivers once")}
-      </Group>
-      <Stack gap={4}>
+      <Stack component="section" gap="md">
+        <Title order={3}>Timing</Title>
+        <SimpleGrid cols={{ base: 1, sm: 3 }}>
+          {seconds("Hold for", "for_seconds", "Time the condition must stay true.")}
+          {seconds("Cooldown", "cooldown_s", "Quiet period after the alert resolves.")}
+          {seconds("Repeat every", "repeat_interval_s", "Set to 0 to notify once.")}
+        </SimpleGrid>
+      </Stack>
+      <Stack component="section" gap="md">
+        <Title order={3}>Notifications</Title>
         <TextInput label="Email recipients" placeholder="oncall@example.com, team@example.com" disabled={!email.data?.available && !savedRecipients} value={emailText} error={recipients}
-          description={email.data?.available ? `Separate addresses with commas, up to ${email.data.max_recipients}.${email.data.default_destination ? " Leave this and the webhook empty to use the default destination." : ""}` : undefined}
+          description={emailHelp}
           onChange={event => { const text = event.currentTarget.value, parsed = parseRecipients(text); setEmailText(text); set({ email_recipients: parsed.length > 0 ? parsed : undefined }); }} />
-        {email.data && !email.data.available && <Text size="xs" c="warn" role="status">{email.data.message}</Text>}
-        {email.isError && <Text size="xs" c="warn" role="status">Email availability could not be checked.</Text>}
+        <TextInput label="Webhook URL" value={draft.webhook_url ?? ""} onChange={event => set({ webhook_url: event.currentTarget.value })} />
+        <Textarea label="Webhook headers" description="A JSON object with header names and values." autosize minRows={1} classNames={{ input: "code-entry-input" }} value={draft.webhook_headers ?? ""} error={headers} onChange={event => set({ webhook_headers: event.currentTarget.value })} />
+        <Textarea label="Webhook body template" description="Leave empty to send the default payload." autosize minRows={1} classNames={{ input: "code-entry-input" }} value={draft.webhook_template ?? ""} onChange={event => set({ webhook_template: event.currentTarget.value })} />
+        <Divider />
+        <Switch label="Notify when resolved" description="Send another notification when the alert clears." checked={draft.notify_on_resolve} onChange={event => set({ notify_on_resolve: event.currentTarget.checked })} />
+        <Switch label="Enabled" description="Start evaluating this rule after you save it." checked={draft.enabled} onChange={event => set({ enabled: event.currentTarget.checked })} />
       </Stack>
-      <TextInput label="Webhook URL" value={draft.webhook_url ?? ""} onChange={event => set({ webhook_url: event.currentTarget.value })} />
-      <Textarea label="Webhook headers" description="A JSON object, for example {&quot;Authorization&quot;: &quot;Bearer …&quot;}" autosize minRows={1} classNames={{ input: "code-entry-input" }} value={draft.webhook_headers ?? ""} error={headers} onChange={event => set({ webhook_headers: event.currentTarget.value })} />
-      <Textarea label="Webhook body template" description="Go text/template; leave empty for the default payload." autosize minRows={1} classNames={{ input: "code-entry-input" }} value={draft.webhook_template ?? ""} onChange={event => set({ webhook_template: event.currentTarget.value })} />
-      <Group>
-        <Switch label="Notify when resolved" checked={draft.notify_on_resolve} onChange={event => set({ notify_on_resolve: event.currentTarget.checked })} />
-        <Switch label="Enabled" checked={draft.enabled} onChange={event => set({ enabled: event.currentTarget.checked })} />
-      </Group>
-      {error && <Box><Notice tone="danger" title="Not saved">{error}</Notice></Box>}
-      <Group justify="flex-end" gap="xs">
-        <Button variant="default" disabled={saving} onClick={discard.request}>Cancel</Button>
-        <Button loading={saving} disabled={!ready} onClick={() => void save()}>{rule ? "Save rule" : "Create rule"}</Button>
+    </Stack>
+    <Stack className="rule-form-footer" gap="xs">
+      {error && <Notice tone="danger" title="Couldn't save the rule">{error}</Notice>}
+      <Group justify="space-between" gap="xs">
+        <Text size="sm" c="dimmed" id={reasonId} role="status">{blocked}</Text>
+        <Group gap="xs" ml="auto">
+          <Button variant="default" disabled={saving} onClick={discard.request}>Cancel</Button>
+          <Button loading={saving} disabled={!!blocked} aria-describedby={blocked ? reasonId : undefined} onClick={() => void save()}>{rule ? "Save rule" : "Create rule"}</Button>
+        </Group>
       </Group>
     </Stack>
   </Modal>;

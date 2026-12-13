@@ -106,11 +106,29 @@ func TestEmailOptionIsUnavailableWithoutSMTP(t *testing.T) {
 	if err := json.Unmarshal(options.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if options.Code != http.StatusOK || got.Available || !strings.Contains(got.Message, "SMTP") || got.DefaultDestination {
+	if options.Code != http.StatusOK || got.Available || got.Reason != "email_not_configured" || !strings.Contains(got.Message, "SMTP") || got.DefaultDestination {
 		t.Fatalf("options = %d %s", options.Code, options.Body)
 	}
 	if rec := s.do(http.MethodPost, "/api/alerting/rules", `{"name":"Hook","enabled":true,"expression":"true","webhook_url":"https://example.com/hook"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("webhook rule = %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestEmailOptionsDistinguishDisabledAlerts(t *testing.T) {
+	s := newTestAuthServer(t)
+	RegisterAlertRoutes(s.e, alert.NewStore(s.db.DB), nil)
+	admin, err := s.users.CreateWithAudit("alert-admin@example.com", "", "admin", auth.AuditEvent{EventType: "user.created", Outcome: "success"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.e.ServeHTTP(rec, sessionRequest(http.MethodGet, "/api/alerting/email", nil, s.login(t, admin)))
+	var got alert.EmailOptions
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || got.Available || got.Reason != "alerts_disabled" {
+		t.Fatalf("options = %d %s", rec.Code, rec.Body)
 	}
 }
 

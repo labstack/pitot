@@ -2,15 +2,15 @@ import { expect, it } from 'vitest';
 import { changeChips, receiptForTurn } from './dashboard-receipt';
 import { user, call, result, saved, build } from '../tests/dashboard-receipts';
 it('uses signed panel change chips',()=>{
- expect(changeChips({changes:[{panel_id:'pool',title:'Pool',kind:'added'}],layout_changed:false})).toEqual(['+ Pool']);
- expect(changeChips({changes:[{panel_id:'latency',title:'Latency',kind:'changed',fields:['thresholds']}],layout_changed:false})).toEqual(['~ Latency: thresholds']);
+ expect(changeChips({changes:[{panel_id:'pool',title:'Pool',kind:'added'}],layout_changed:false})).toEqual(['Added Pool']);
+ expect(changeChips({changes:[{panel_id:'latency',title:'Latency',kind:'changed',fields:['thresholds']}],layout_changed:false})).toEqual(['Changed Latency: thresholds']);
 });
 it('labels authored fields and moved panels with readable words',()=>{
  expect(changeChips({changes:[{panel_id:'raw_panel_id',title:'P95 by operation',kind:'changed',fields:['viz','sql','content','x_unit','options','drill','click','time','annotations','better','reduce','title','query','unit','thresholds','width','height','min','max','future_field'],position_changed:true}],layout_changed:false,dashboard_fields:['time','annotations','description','name','variables','future_field']})).toEqual([
-  '~ P95 by operation: chart type, SQL, text, x-axis unit, display options, drill-down, click action, time range, markers, better direction, summary, title, query, unit, thresholds, width, height, minimum, maximum, future field · moved',
+  'Changed P95 by operation: chart type, SQL, text, x-axis unit, display options, drill-down, click action, time range, markers, better direction, summary, title, query, unit, thresholds, width, height, minimum, maximum, future field · moved',
   'Dashboard: time range','Dashboard: markers','Dashboard: description','Dashboard: name','Dashboard: variables','Dashboard: future field',
  ]);
- expect(changeChips({changes:[{panel_id:'raw_panel_id',title:'Latency',kind:'changed',position_changed:true},{panel_id:'raw_panel_id',title:'Latency',kind:'changed'},{panel_id:'raw_panel_id',title:'Latency',kind:'removed'}],layout_changed:false})).toEqual(['~ Latency · moved','~ Latency','− Latency']);
+ expect(changeChips({changes:[{panel_id:'raw_panel_id',title:'Latency',kind:'changed',position_changed:true},{panel_id:'raw_panel_id',title:'Latency',kind:'changed'},{panel_id:'raw_panel_id',title:'Latency',kind:'removed'}],layout_changed:false})).toEqual(['Changed Latency · moved','Changed Latency','Removed Latency']);
 });
 it('reconstructs observed stages, corrections, timings and exact saved receipt on reload',()=>{
  const messages=build(); const receipt=receiptForTurn(messages,'u')!;
@@ -49,19 +49,19 @@ it('keeps failed and interrupted saves incomplete without inventing success',()=
  expect(receiptForTurn(messages,'u')?.stages.save.state).toBe('failed');
  expect(receiptForTurn([user(),call('save','create_dashboard')],'u')?.stages.save.state).toBe('incomplete');
 });
-it.each(['P95 by operation',undefined])('uses panel titles and readable stage names in explanations (title=%s)',title=>{
+it.each(['P95 by operation',undefined])('retains panel titles and diagnostics for a failed build (title=%s)',title=>{
  const panels=[{id:'latency',...(title?{title}:{})}];
  const messages=[user(),call('preview','preview_panels',{panels}),result('preview',{panels:[{id:'latency',status:'invalid',problems:[{path:'panels[0].query.sort',message:'Unknown sort'}]}]}),call('save','edit_dashboard'),result('save',{error:{code:'invalid_spec',message:'Rejected draft'}})];
  const receipt=receiptForTurn(messages,'u')!,label=title ?? 'latency';
- expect(receipt.explanations).toContain(`${label}: invalid`);expect(receipt.explanations).toContain(`${label}: Unknown sort`);
- expect(receipt.explanations).toContain('Validation: failed · Preview: incomplete · Save: failed');
- expect(receipt.explanations.join(' ')).not.toMatch(/panels\[|query\.sort|latency\.|validation:|preview:|save:/);
+ expect(receipt.panel_titles.latency ?? "latency").toBe(label);
+ expect(receipt.problems).toEqual(expect.arrayContaining([expect.objectContaining({panel_id:"latency", message:"Unknown sort"})]));
+ expect(receipt.stages.save.state).toBe("failed");
 });
 it('uses the latest title for a panel status and its diagnosis',()=>{
  const messages=build();
  messages.push(call('later','preview_panels',{panels:[{id:'latency',title:'Latest latency'}]}),result('later',{panels:[{id:'latency',status:'empty',diagnosis:'No matching events'}]}));
  messages[8]=result('save',{...saved,receipt:{...saved.receipt,save_check:{...saved.receipt.save_check,panels:[{id:'latency',status:'empty',rows:0,diagnosis:'No matching events'}]}}});
- expect(receiptForTurn(messages,'u')?.explanations).toContain('Latest latency: empty — No matching events');
+ expect(receiptForTurn(messages,'u')?.saved?.receipt.save_check.panels[0]).toMatchObject({status:'empty', diagnosis:'No matching events'});
 });
 it('labels removals, requires later successful previews and keeps parallel panels separate',()=>{
  const messages=build().slice(0,5);
@@ -88,11 +88,11 @@ it('does not label a parallel pending or invalid panel checked when another prev
 it('keeps separate receipts across build turns and uses create chips only from the server',()=>{
  const messages=build();messages.push(user('second'),call('create','create_dashboard',{dashboard:{panels:[{id:'pool'}]}}),result('create',{dashboard:{id:'new',name:'New',version:1},receipt:{base_version:0,version:1,changes:[{panel_id:'pool',title:'<script>Pool</script>',kind:'added'}],layout_changed:false,save_check:{checked:true,elapsed_ms:20,panels:[{id:'pool',status:'ok',rows:1}]}}}));
  expect(receiptForTurn(messages,'u')?.saved?.id).toBe('board');expect(receiptForTurn(messages,'second')?.saved?.version).toBe(1);
- expect(changeChips(receiptForTurn(messages,'second')!.saved!.receipt)[0]).toBe('+ <script>Pool</script>');
+ expect(changeChips(receiptForTurn(messages,'second')!.saved!.receipt)[0]).toBe('Added <script>Pool</script>');
 });
 it.each(['empty','error'])('records a correction when validation resolves into %s',status=>{
  const messages=build().slice(0,5);messages.push(call('fixed','preview_panels',{panels:[{id:'latency'}]}),result('fixed',{elapsed_ms:20,panels:[{id:'latency',status,diagnosis:'No matching events'}]}));
- const receipt=receiptForTurn(messages,'u')!;expect(receipt.problems).toEqual([]);expect(receipt.corrections).toHaveLength(1);expect(receipt.stages.validation.state).toBe('complete');expect(receipt.stages.preview.state).toBe('complete');expect(receipt.explanations.join(' ')).toContain(status);
+ const receipt=receiptForTurn(messages,'u')!;expect(receipt.problems).toEqual([]);expect(receipt.corrections).toHaveLength(1);expect(receipt.stages.validation.state).toBe('complete');expect(receipt.stages.preview.state).toBe('complete');expect(receipt.panels[0].status).toBe(status);
 });
 it('records a correction from the committed save check of the same panel',()=>{
  const messages=build().slice(0,5);messages.push(call('save','edit_dashboard'),result('save',saved));
@@ -100,9 +100,9 @@ it('records a correction from the committed save check of the same panel',()=>{
 });
 it('keeps the committed version when a later change fails, and clears failure on a successful retry',()=>{
  const messages=build();messages.push(call('failed','edit_dashboard'),result('failed',{error:'stale'}));
- let receipt=receiptForTurn(messages,'u')!;expect(receipt.saved?.version).toBe(2);expect(receipt.explanations.join(' ')).toContain('A later change failed; v2 remains saved');expect(receipt.explanations.join(' ')).not.toContain('dashboard was not saved');
+ let receipt=receiptForTurn(messages,'u')!;expect(receipt.saved?.version).toBe(2);expect(receipt.stages.save.state).toBe('failed');
  messages.push(call('retry','edit_dashboard'),result('retry',{...saved,dashboard:{...saved.dashboard,version:3},receipt:{...saved.receipt,base_version:2,version:3,changes:[]}}));
- receipt=receiptForTurn(messages,'u')!;expect(receipt.saved?.version).toBe(3);expect(receipt.explanations.join(' ')).not.toContain('failed');
+ receipt=receiptForTurn(messages,'u')!;expect(receipt.saved?.version).toBe(3);expect(receipt.stages.save.state).not.toBe('failed');
 });
 it('renders no receipt for an undecodable committed save without inventing failure',()=>{
  expect(receiptForTurn([user(),call('old','create_dashboard'),result('old',{dashboard:{id:'old',name:'Old',version:1}})],'u')).toBeNull();
@@ -127,8 +127,8 @@ it.each(['create_dashboard','edit_dashboard'])('keeps an interrupted %s outcome 
  const messages=[user(),call('save',name),result('save',{error:{code:'interrupted',message:'Tool execution was interrupted. The save may have completed.'}},'interrupted')];
  const receipt=receiptForTurn(messages,'u')!;
  expect(receipt.stages.save.state).toBe('interrupted');expect(receipt.saved).toBeUndefined();
- expect(receipt.explanations).toContain('Save interrupted · outcome unknown');
- expect(receipt.explanations.join(' ')).not.toMatch(/failed|not saved/);
+
+
  expect(receiptForTurn(JSON.parse(JSON.stringify(messages)),'u')).toEqual(receipt);
 });
 it.each(['same call','later call'])('uses proven success after an interrupted save (%s)',mode=>{
@@ -136,7 +136,7 @@ it.each(['same call','later call'])('uses proven success after an interrupted sa
  if(mode==='later call') messages.push(call('retry','edit_dashboard'));
  messages.push({...result(mode==='same call'?'save':'retry',saved),id:'proven-result'});
  const receipt=receiptForTurn(messages,'u')!;expect(receipt.stages.save.state).toBe('complete');expect(receipt.saved?.version).toBe(2);
- expect(receipt.explanations.join(' ')).not.toMatch(/interrupted|failed|outcome unknown/);
+
 });
 it('marks an observed failed attempt retried after a successful save',()=>{
  const messages=[user(),call('failed','edit_dashboard'),result('failed',{error:'stale'}),call('retry','edit_dashboard'),result('retry',saved)];
@@ -145,7 +145,7 @@ it('marks an observed failed attempt retried after a successful save',()=>{
 });
 it('keeps the last proven version when a later save is interrupted',()=>{
  const messages=build();messages.push(call('next','edit_dashboard'),result('next',{error:{code:'interrupted',message:'Tool execution was interrupted. The save may have completed.'}},'interrupted'));
- const receipt=receiptForTurn(messages,'u')!;expect(receipt.saved?.version).toBe(2);expect(receipt.stages.save.state).toBe('interrupted');expect(receipt.explanations).toContain('Save interrupted · outcome unknown');expect(receipt.explanations.join(' ')).not.toContain('failed');
+ const receipt=receiptForTurn(messages,'u')!;expect(receipt.saved?.version).toBe(2);expect(receipt.stages.save.state).toBe('interrupted');expect(receipt.stages.save.state).not.toBe('failed');
 });
 
 it('uses the same committed restore receipt for live and reloaded turns',()=>{
@@ -180,6 +180,5 @@ it('retains diagnostics from an invalid committed save check',()=>{
  expect(receipt.saved?.version).toBe(2);
  expect(receipt.problems).toEqual([{panel_id:'latency',...issue}]);
  expect(receipt.corrections).toEqual([]);
- expect(receipt.explanations).toContain('Latency: invalid — unknown field http_route');
- expect(receipt.explanations.join(' ')).not.toContain('Save check incomplete');
+ expect(receipt.saved?.receipt.save_check).toMatchObject({checked:true,panels:[expect.objectContaining({status:'invalid',error:'unknown field http_route'})]});
 });

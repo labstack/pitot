@@ -1,0 +1,1 @@
+import{t as e}from"./chat-BlIy4aPJ.js";var t=e;export{t as component};

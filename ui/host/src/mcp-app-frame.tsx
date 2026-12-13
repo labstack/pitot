@@ -5,6 +5,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { Box, Button, FocusTrap, useComputedColorScheme } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
 import { mcpAppContent, type MCPAppContent } from "./mcp-app-content";
+import { PITOT_CHAT_HOST } from "../../panels/fragment";
 import { authorizedFetch } from "./auth";
 
 const mcpAppMIME = "text/html;profile=mcp-app";
@@ -267,7 +268,7 @@ function ValidatedMCPAppFrame({ content }: { content: MCPAppContent }) {
         null,
         { name: "Pitot", version: "0.2.0" },
         { serverTools: {}, logging: {} },
-        { hostContext: { theme: colorSchemeRef.current, displayMode: "inline", availableDisplayModes } },
+        { hostContext: { userAgent: PITOT_CHAT_HOST, theme: colorSchemeRef.current, displayMode: "inline", availableDisplayModes } },
       );
       const connection = connectionRef.current;
       if (!connection) throw new Error("MCP connection unavailable");

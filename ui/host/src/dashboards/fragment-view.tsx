@@ -19,11 +19,11 @@ import { fragmentPanelHeight, fullscreenPanelHeight, useWindowHeight } from "./l
 import { usePanelViewFocus } from "./use-panel-view-focus";
 const unavailableOptions: VariableResolver = async () => { throw new Error("Variable options unavailable"); };
 
-export function FragmentView({ fragment, dark, onQuery, drillClient, resolveVariables, height, hostDisplayMode, onDisplayMode }: {
+export function FragmentView({ fragment, dark, onQuery, drillClient, resolveVariables, height, hostDisplayMode, onDisplayMode, inChat }: {
   fragment: PanelFragment; dark: boolean; drillClient: DrillClient; height?: number;
   onQuery(body: Omit<QueryBody, "panels">): Promise<PanelFragment>;
   resolveVariables?: VariableResolver;
-  hostDisplayMode?: string; onDisplayMode?(mode: "inline" | "fullscreen"): Promise<boolean>;
+  hostDisplayMode?: string; inChat?: boolean; onDisplayMode?(mode: "inline" | "fullscreen"): Promise<boolean>;
 }) {
   const group = useId();
   const [shown, setShown] = useState(fragment);
@@ -112,18 +112,22 @@ export function FragmentView({ fragment, dark, onQuery, drillClient, resolveVari
   const card = (panel: Panel, cardHeight: number | undefined, fullscreen = false) => <PanelCard panel={panel} title={interpolate(panel.title, resolvedVars)} result={shown.results.find(r => r.id === panel.id)}
     suspended={!fullscreen && panel.id === view}
     menuRef={!fullscreen ? node => { if (node) menus.current.set(panel.id, node); else menus.current.delete(panel.id); } : undefined}
-    group={group} height={cardHeight} loading={pending} staleAt={staleAt} editing={false} agentAvailable={false} vars={resolvedVars}
+    hideSpec={inChat} group={group} height={cardHeight} loading={pending} staleAt={staleAt} editing={false} agentAvailable={false} vars={resolvedVars}
     range={panel.time?.range ?? time.range} compare={time.compare === "previous_period"} onVariable={setVariable} clearableVariables={spec.variables?.filter(canClearVariable).map(v => v.name)}
     {...panelHandlers(panel, shown.results.find(r => r.id === panel.id), setVariable, selection => point(panel, selection))}
     onZoom={zoom} zoomed={zoomed} onZoomReset={resetZoom} onView={hostDisplayMode === undefined || onDisplayMode ? () => void openView(panel.id) : undefined} traceLinks="button" />;
   const viewed = spec.panels.find(p => p.id === view);
-  return <Stack ref={region} data-dashboard-fragment gap="md" p="md">
+  return <Stack ref={region} data-dashboard-fragment gap="md" py="md" px={inChat ? 0 : "md"}>
     <Box hidden={hostFocused} style={hostFocused ? { display: "none" } : undefined}><Stack gap="md">
     {spec.panels.length > 1 && <Text data-fragment-header fw={600}>{fragmentTitle(shown)}</Text>}
     <VariableBar variables={spec.variables ?? []} vars={vars} options={options.data ?? {}} onChange={setVariable} />
     {options.error && <Box><Notice tone="danger">Variable options could not be loaded.</Notice></Box>}
     {error && <Box><Notice tone="danger">{error}</Notice></Box>}
-    {spec.panels.map(panel => <Box key={panel.id} h={height ?? fragmentPanelHeight(panel)}>{card(panel, height ?? fragmentPanelHeight(panel))}</Box>)}
+    {spec.panels.map(panel => {
+      // The inline chat card needs room for the health summary and legend.
+      const cardHeight = height ?? (inChat && panel.viz === "health" ? undefined : fragmentPanelHeight(panel));
+      return <Box key={panel.id} h={cardHeight}>{card(panel, cardHeight)}</Box>;
+    })}
     {shown.trace && <TraceDetailView result={shown.trace} dark={dark} />}
     </Stack></Box>
     {hostFocused && viewed && <Box data-fragment-fullscreen role="region" aria-label={interpolate(viewed.title, resolvedVars)} tabIndex={-1} ref={focusedRegion} h="calc(100vh - 32px)">

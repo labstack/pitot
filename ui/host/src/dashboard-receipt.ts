@@ -4,7 +4,7 @@ import { dashboardToolResult, jsonObject, mutationNames, object, panelCheck, typ
 export type Change={panel_id:string;title:string;kind:'added'|'changed'|'removed';fields?:string[];position_changed?:boolean};
 const fieldWords:Record<string,string>={viz:'chart type',sql:'SQL',content:'text',x_unit:'x-axis unit',options:'display options',drill:'drill-down',click:'click action',time:'time range',annotations:'markers',better:'better direction',reduce:'summary',min:'minimum',max:'maximum'};
 const readableField=(field:string)=>Object.hasOwn(fieldWords,field) ? fieldWords[field] : field.replaceAll('_',' ');
-const changeLabel=(c:Change):string=>c.kind==='added'?`+ ${c.title}`:c.kind==='removed'?`− ${c.title}`:`~ ${c.title}${c.fields?.length?': '+c.fields.map(readableField).join(', '):''}${c.position_changed?' · moved':''}`;
+const changeLabel=(c:Change):string=>c.kind==='added'?`Added ${c.title}`:c.kind==='removed'?`Removed ${c.title}`:`Changed ${c.title}${c.fields?.length?': '+c.fields.map(readableField).join(', '):''}${c.position_changed?' · moved':''}`;
 export function changeChips(receipt: { changes: Change[]; layout_changed: boolean; dashboard_fields?: string[] }): string[] {
   return [...receipt.changes.map(changeLabel), ...(receipt.layout_changed ? ["Layout adjusted"] : []), ...(receipt.dashboard_fields?.map(field => `Dashboard: ${readableField(field)}`) ?? [])];
 }
@@ -15,12 +15,12 @@ function resolvedProblems(before:Problem[],after:Problem[],retainedIDs:Set<strin
 }
 export type StageState = "unobserved" | "incomplete" | "failed" | "complete" | "interrupted";
 export type Stage = { state: StageState; elapsed_ms?: number };
-export const stageNames = { schema: "Telemetry", context: "Context", draft: "Draft", validation: "Validation", preview: "Preview", save: "Save" };
+type BuildStep = "schema" | "context" | "draft" | "validation" | "preview" | "save";
 export type BuildReceipt = {
-  turn_id: string; stages: Record<keyof typeof stageNames, Stage>;
+  turn_id: string; stages: Record<BuildStep, Stage>;
   panel_count?: number; panel_titles: Record<string,string>; panels: PanelCheck[]; problems: Problem[]; corrections: Correction[];
   save_attempts: Array<{call_id:string;state:StageState | "retried"}>;
-  explanations: string[]; context_counts: { deploys: number; anomalies: number }; saved?: DashboardToolResult;
+  context_counts: { deploys: number; anomalies: number }; saved?: DashboardToolResult;
 };
 const contextTools = new Set(["get_insights", "query_telemetry", "get_overview", "get_service_topology", "get_service_dependencies", "get_service_performance", "inspect_trace", "search_logs"]);
 const namedProblems = (value: unknown, id: string): Problem[] => Array.isArray(value) ? value.flatMap(p => object(p) && typeof p.path === "string" && typeof p.message === "string" ? [{panel_id:id,path:p.path,message:p.message}] : []) : [];
@@ -39,14 +39,14 @@ export function receiptForTurn(messages: readonly Message[], turnID: string): Bu
   const calls = turn.flatMap((m, i) => m.role === "assistant" ? (m.toolCalls ?? []).map(call => ({call,index:i})) : []).filter(({call}) => !refused.has(call.id));
   if (!calls.some(({call}) => mutationNames.has(call.function.name) || call.function.name === "preview_panels")) return null;
   const stages: BuildReceipt["stages"] = {schema:{state:"unobserved"},context:{state:"unobserved"},draft:{state:"unobserved"},validation:{state:"unobserved"},preview:{state:"unobserved"},save:{state:"unobserved"}};
-  const receipt: BuildReceipt = {turn_id:turnID,stages,panel_titles:{},panels:[],problems:[],corrections:[],save_attempts:[],explanations:[],context_counts:{deploys:0,anomalies:0}};
+  const receipt: BuildReceipt = {turn_id:turnID,stages,panel_titles:{},panels:[],problems:[],corrections:[],save_attempts:[],context_counts:{deploys:0,anomalies:0}};
   const callCounts = new Map<string, number>(), toolResults = new Map<string, Array<{index:number;message:Message}>>();
   for (const {call} of calls) callCounts.set(call.id,(callCounts.get(call.id) ?? 0)+1);
   turn.forEach((message,index) => {if(message.role === "tool") {const results=toolResults.get(message.toolCallId) ?? [];results.push({index,message});toolResults.set(message.toolCallId,results);}});
   const netChanges = new Map<string,Change>();
   const titles = new Map<string,string>();
   let corrections:Problem[] = [];
-  let firstSave: DashboardToolResult | undefined, unreadableSave = false, lastMutationError = false;
+  let firstSave: DashboardToolResult | undefined, unreadableSave = false;
   const clearProblems = (id:string,issues:Problem[]) => {
     for(const problem of resolvedProblems(outstanding.get(id) ?? [],issues,new Set([id]))) {
       if(!corrections.some(c=>c.panel_id===problem.panel_id && c.path===problem.path)) corrections.push(problem);
@@ -112,7 +112,6 @@ export function receiptForTurn(messages: readonly Message[], turnID: string): Bu
       const saved = result && dashboardToolResult(call.id,result.content,messages);
       const interrupted = !!result && interruptedResult(result);
       const error = !interrupted && result?.role === "tool" && (!!result.error || !!payload?.error || !!payload?.isError);
-      lastMutationError = !!error;
       unreadableSave = !!result && !saved && !error && !interrupted;
       stages.save = {state:saved ? "complete" : interrupted ? "interrupted" : error ? "failed" : "incomplete"};
       if(saved) for(const attempt of receipt.save_attempts) if(attempt.state === "failed") attempt.state = "retried";
@@ -160,13 +159,5 @@ export function receiptForTurn(messages: readonly Message[], turnID: string): Bu
     stages.validation.state = failed || invalid ? "failed" : incomplete ? "incomplete" : "complete";
     stages.preview.state = failed ? "failed" : incomplete || invalid || receipt.panels.some(p => p.status === "invalid") ? "incomplete" : "complete";
   }
-  const check = receipt.saved?.receipt.save_check;
-  if (check && !check.checked) receipt.explanations.push(`Save check incomplete: ${check.reason || "Panels were not checked"}`);
-  for (const p of check?.panels ?? receipt.panels) if (p.status !== "ok") receipt.explanations.push(`${titles.get(p.id) ?? p.id}: ${p.status}${p.error || p.diagnosis ? ` — ${p.error || p.diagnosis}` : ""}`);
-  for (const p of receipt.problems) receipt.explanations.push(`${titles.get(p.panel_id) ?? p.panel_id}: ${p.message}`);
-  const unfinished = Object.entries(stages).filter(([,s]) => s.state === "incomplete" || s.state === "failed").map(([name,s]) => `${stageNames[name as keyof typeof stageNames]}: ${s.state}`);
-  if (unfinished.length) receipt.explanations.push(unfinished.join(" · "));
-  if (stages.save.state === "interrupted") receipt.explanations.push("Save interrupted · outcome unknown");
-  if (lastMutationError) receipt.explanations.push(receipt.saved ? `A later change failed; v${receipt.saved.version} remains saved` : "Save failed · dashboard was not saved");
   return receipt;
 }
