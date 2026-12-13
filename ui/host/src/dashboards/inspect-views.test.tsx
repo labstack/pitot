@@ -46,7 +46,7 @@ it("shows folded log constants in an Explore result without result controls", as
     loading={false} group="g" editing={false} agentAvailable={false}
   /></MantineProvider>));
   await draw();
-  expect([...host.querySelectorAll(".result-card-title p")].map(label => label.textContent)).toEqual(["service: checkout", "Namespace: shop"]);
+  expect([...host.querySelectorAll(".result-card-title p")].map(label => label.textContent)).toEqual(["Service: checkout", "Namespace: shop"]);
   expect([...host.querySelectorAll("th")].map(header => header.textContent)).toEqual(["Body"]);
   expect(host.querySelector("tbody")?.textContent).toContain("complete");
   await draw("Log volume");

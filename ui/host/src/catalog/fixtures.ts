@@ -24,9 +24,10 @@ export const traceDetail: Result<TraceDetail> = {
       { span_id: "22222222bbbbbbbb", parent_span_id: "11111111aaaaaaaa", service: "cart", operation: "GET /cart", kind: "server", start: new Date(storyNow - 60330).toISOString(), duration_ms: 28, status: "STATUS_CODE_OK" },
       { span_id: "33333333cccccccc", parent_span_id: "11111111aaaaaaaa", service: "payment", operation: "POST /authorize", kind: "server", start: new Date(storyNow - 60300).toISOString(), duration_ms: 300, status: "STATUS_CODE_OK" },
       { span_id: "44444444dddddddd", parent_span_id: "33333333cccccccc", service: "accounting", operation: "POST /entries", kind: "server", start: new Date(storyNow - 60050).toISOString(), duration_ms: 42, status: "STATUS_CODE_OK" },
+      { span_id: "55555555eeeeeeee", parent_span_id: "11111111aaaaaaaa", service: "cart", operation: "GET /receipt", kind: "server", start: new Date(storyNow - 60250).toISOString(), duration_ms: 15, status: "STATUS_CODE_OK" },
     ],
     logs: [{ time: new Date(storyNow - 60000).toISOString(), severity: "WARN", service: "checkout", body: "Payment authorization retried after 300 ms", trace_id: traceIDs[0], span_id: "11111111aaaaaaaa" }],
-    span_count: 4, service_count: 4, truncated: false,
+    span_count: 5, service_count: 4, truncated: false,
   },
 };
 const column = (name: string, type: Column["type"] = "number", role: Column["role"] = "measure", unit?: string): Column => ({ name, type, role, unit });

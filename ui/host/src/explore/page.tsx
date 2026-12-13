@@ -331,6 +331,23 @@ export function ExplorePage({ search, onSearch, onSaved, context }: {
       {!canSave && <span id={saveHelp} hidden>{saveReason}</span>}
       </Group>;
 
+  const hasRunHint = Boolean(text.trim() && !problems.length);
+  const runActions = <Group justify="space-between" align="flex-start">
+      <Group gap="xs" align="flex-start">
+        <Button ref={runButton} loading={running} disabled={search.tab === "builder" ? !built || formatProblems.length > 0 || builderInvalid : !source.trim()}
+          onClick={() => void (search.tab === "builder" ? runBuilder(search.viz) : execute(kind, source, search.viz, readOnlyText ? built : undefined))}>Run</Button>
+        {kind === "query" && compatible.length > 0 && <SegmentedControl className="explore-viz-picker" size="xs" aria-label="Visualization" value={run?.panel.viz ?? search.viz ?? ""}
+          onChange={value => void (search.tab === "builder" ? runBuilder(value as Viz) : execute("query", text, value as Viz, readOnlyText ? built : undefined))}
+          data={compatible.map(c => ({ value: c.viz, disabled: !satisfied(c), label: !satisfied(c)
+            ? <Tooltip label={`Needs ${c.requires.map(r => requirementLabel[r]).join(" and ")}; set them after saving`}><span>{vizLabel[c.viz]}</span></Tooltip>
+            : vizLabel[c.viz] }))} />}
+        {kind === "query" && !stale && !readOnlyText && parsed?.viz.edits.map(edit => <Tooltip key={edit.viz} label={<>Rewrites the query as <code>{edit.text}</code></>} multiline maw={420}>
+          <Button size="compact-sm" variant="subtle" onClick={() => { setText(edit.text); void execute("query", edit.text, edit.viz); }}>{vizLabel[edit.viz]}…</Button>
+        </Tooltip>)}
+      </Group>
+      {!context?.footer && saveActions}
+    </Group>;
+
   return <Stack gap="md" px={context?.footer ? 0 : {base:"md",sm:"xl"}} pt={context?.footer ? 0 : "lg"} pb={context?.footer ? 0 : "xl"} w="100%" maw={1600} mx="auto" data-explore>
     {!context && <PageHeader title="Explore" description="Ask a question of your telemetry."  />}
     <RangeMenu inHeader={!context} time={time} onRange={range => pickWindow({ ...search, range, from: undefined, to: undefined })} onAbsolute={(from, to) => pickWindow({ ...search, from, to })} />
@@ -343,13 +360,14 @@ export function ExplorePage({ search, onSearch, onSaved, context }: {
       <Tabs.Panel value="query" pt="sm">
         <Stack gap="xs">
           {readOnlyText && <Text size="xs" c="dimmed" data-pitotql-readonly>This query is edited in the Builder: {formatted?.reason ?? "it is too large for the text editor"}.</Text>}
-          <div>
-            <PitotqlEditor value={text} readOnly={readOnlyText} placeholder="spans | count() by service" onChange={(value, kept) => { cancelFormat(); setText(value); setProblems(kept?.problems ?? []); setNotices(kept?.notices ?? []); setFormatted(undefined); }} onRun={() => { if (!text.trim()) setEmptyRun(count => count + 1); void execute("query", text, search.viz, readOnlyText ? built : undefined); }} problems={problems} notices={notices} describedBy={text.trim() && !problems.length ? help : undefined}
-              complete={(value, cursor, signal) => completePitotql({ text: value, cursor, ...(time.from && time.to ? { from: time.from, to: time.to } : { window: time.range }) }, signal)} />
-            {text.trim() && !problems.length && <Text id={help} size="xs" c="dimmed" mt={4}>Press Enter to run.</Text>}
-            {/* The live region stays mounted so additions to it are announced; each Enter adds a new node. It sits with the editor so it takes no gap while empty. */}
-            <Text size="xs" c="dimmed" mt={emptyShown ? 4 : 0} aria-live="polite" data-pitotql-empty>{emptyShown && <span key={emptyRun}>Type a query to run, for example <code>spans | count() by service</code>.</span>}</Text>
-          </div>
+          <PitotqlEditor value={text} readOnly={readOnlyText} placeholder="spans | count() by service" onChange={(value, kept) => { cancelFormat(); setText(value); setProblems(kept?.problems ?? []); setNotices(kept?.notices ?? []); setFormatted(undefined); }} onRun={() => { if (!text.trim()) setEmptyRun(count => count + 1); void execute("query", text, search.viz, readOnlyText ? built : undefined); }} problems={problems} notices={notices} describedBy={hasRunHint ? help : undefined}
+            complete={(value, cursor, signal) => completePitotql({ text: value, cursor, ...(time.from && time.to ? { from: time.from, to: time.to } : { window: time.range }) }, signal)}
+            afterInput={<>
+              <Text id={help} size="xs" c="dimmed" mt={4} style={{ visibility: hasRunHint ? "visible" : "hidden" }}>Press Enter to run.</Text>
+              <Box mt="md">{runActions}</Box>
+              {/* The live region stays mounted so repeated Enter presses are announced. */}
+              <Text size="xs" c="dimmed" mt={emptyShown ? 4 : 0} aria-live="polite" data-pitotql-empty>{emptyShown && <span key={emptyRun}>Type a query to run, for example <code>spans | count() by service</code>.</span>}</Text>
+            </>} />
         </Stack>
       </Tabs.Panel>
       <Tabs.Panel value="builder" pt="sm">
@@ -375,28 +393,14 @@ export function ExplorePage({ search, onSearch, onSaved, context }: {
         {search.tab === "sql" && problems.length > 0 && <Notice tone="danger" title="The SQL has problems"><ul>{problems.map((problem, index) => <li className="sql-problem" key={index}>{problem.message}{problem.hint ? ` (${problem.hint})` : ""}</li>)}</ul></Notice>}
       </Tabs.Panel>
     </Tabs>
-    <Group justify="space-between">
-      <Group gap="xs">
-        <Button ref={runButton} loading={running} disabled={search.tab === "builder" ? !built || formatProblems.length > 0 || builderInvalid : !source.trim()}
-          onClick={() => void (search.tab === "builder" ? runBuilder(search.viz) : execute(kind, source, search.viz, readOnlyText ? built : undefined))}>Run</Button>
-        {kind === "query" && compatible.length > 0 && <SegmentedControl className="explore-viz-picker" size="xs" aria-label="Visualization" value={run?.panel.viz ?? search.viz ?? ""}
-          onChange={value => void (search.tab === "builder" ? runBuilder(value as Viz) : execute("query", text, value as Viz, readOnlyText ? built : undefined))}
-          data={compatible.map(c => ({ value: c.viz, disabled: !satisfied(c), label: !satisfied(c)
-            ? <Tooltip label={`Needs ${c.requires.map(r => requirementLabel[r]).join(" and ")}; set them after saving`}><span>{vizLabel[c.viz]}</span></Tooltip>
-            : vizLabel[c.viz] }))} />}
-        {kind === "query" && !stale && !readOnlyText && parsed?.viz.edits.map(edit => <Tooltip key={edit.viz} label={<>Rewrites the query as <code>{edit.text}</code></>} multiline maw={420}>
-          <Button size="compact-sm" variant="subtle" onClick={() => { setText(edit.text); void execute("query", edit.text, edit.viz); }}>{vizLabel[edit.viz]}…</Button>
-        </Tooltip>)}
-      </Group>
-      {!context?.footer && saveActions}
-    </Group>
+    {search.tab !== "query" && runActions}
     {error && <Notice tone="danger" title="The query could not run">{error}</Notice>}
     {savingError && <Notice tone="danger" title="Not saved">{savingError}</Notice>}
     <Box ref={resultBox}>
       {run ? <Stack gap="xs">
         {runAt && !context && <LiveDataMeta freshnessOnly updatedAt={runAt} />}
         {resultMessage ? <Text size="sm" role="status">{resultMessage}</Text> : <VisuallyHidden role="status">Result</VisuallyHidden>}
-        <PanelCard resultMode panel={run.panel} title="Query results" result={run.result} loading={running} group="explore" editing={false} agentAvailable={false}
+        <PanelCard resultMode panel={run.panel} title="Query results" resultHeading="Query results" result={run.result} loading={running} group="explore" editing={false} agentAvailable={false}
             range={time.range} onRetry={() => void execute(run.kind, run.source, run.panel.viz, readOnlyText ? built : undefined)} traceLinks="button"
             onPoint={drills ? selection => { const selected = drillSelection(run.panel, run.result, selection, vars); if (selected) onSearch({ ...search, drill: JSON.stringify(selected.target) }); } : undefined} />
       </Stack> : running ? <Text c="dimmed" size="sm" role="status" data-explore-running>Running the query…</Text> : search.tab === "query" && !text.trim() && !emptyShown && <Box data-explore-empty>{context

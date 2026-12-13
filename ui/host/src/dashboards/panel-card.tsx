@@ -1,4 +1,5 @@
 import { logConstants } from "../../../panels/rows";
+import { displayLabel } from "../../../panels/labels";
 import { pixels } from "./layout";
 import { LoadingSkeleton } from "../loading-skeleton";
 import { DataState, Notice } from "@labstack/ui";
@@ -259,7 +260,7 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
     {resultMode && (resultHeading || menu || fitMap || constants.length > 0) && <Group className="result-card-heading" justify="space-between" gap="xs" wrap="nowrap" px="md" pt="sm" pb="xs">
       <Group className="result-card-title" gap="xs" miw={0}>
         <Text component="h2" fw={600} size="sm">{view === "Data" ? "Result data" : resultHeading ?? title}</Text>
-        {constants.map(({ name, value }) => <Text key={name} size="xs" c="dimmed">{name === "namespace" ? "Namespace" : name}: {value}</Text>)}
+        {constants.map(({ name, value }) => <Text key={name} size="xs" c="dimmed">{displayLabel(name, panel, { withUnit: false, peers: result?.frame?.columns })}: {value}</Text>)}
       </Group>
       <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
         {resultHeading && <Loader size="xs" aria-label={loading ? "Refreshing" : undefined} style={{ visibility: loading ? "visible" : "hidden" }} />}

@@ -423,7 +423,7 @@ code { font-family: var(--mantine-font-family-monospace); }
   }
 }
 
-.waterfall-operation > svg { flex-shrink: 0; }
+.waterfall-status { display: flex; flex: 0 0 16px; }
 .waterfall-operation > :last-child { max-width: 42%; flex-shrink: 1; }
 
 .flame-frame-inner,
@@ -461,7 +461,8 @@ code { font-family: var(--mantine-font-family-monospace); }
     align-items: center;
   }
   [data-waterfall] thead th:not(:nth-child(2)) { display: none; }
-  [data-waterfall] thead tr { background: var(--labstack-inset); }
+  [data-waterfall] thead th { background: transparent; border: 0; }
+  [data-waterfall] thead tr { background: var(--labstack-inset); border-bottom: 1px solid var(--labstack-border-soft); }
   [data-waterfall] tbody td { border: 0; }
   [data-waterfall] tbody tr { border-bottom: 1px solid var(--labstack-border-soft); }
   [data-waterfall] tbody td:first-child { grid-column: 1 / -1; padding-bottom: 0; }

@@ -19,10 +19,12 @@ export const Checkout: Story = { play: async ({ canvas, canvasElement, userEvent
   const rows = [...canvasElement.querySelectorAll<HTMLElement>("[data-waterfall] tbody tr")];
   const heights = rows.map(row => row.getBoundingClientRect().height);
   const lefts = rows.map(row => row.querySelector(".waterfall-toggle")!.getBoundingClientRect().left);
+  const operationLefts = rows.map(row => row.querySelector(".waterfall-operation > p")!.getBoundingClientRect().left);
   for (const [i, row] of rows.entries()) {
     await expect(heights[i]).toBe(heights[0]);
     await expect(heights[i]).toBeLessThanOrEqual(32);
     await expect(lefts[i] - lefts[0]).toBe(Number(row.dataset.depth) * 16);
+    await expect(operationLefts[i] - operationLefts[0]).toBe(Number(row.dataset.depth) * 16);
     await expect(row.querySelector(".waterfall-toggle")!.getBoundingClientRect().width).toBe(20);
   }
   for (const marked of segments()) {
@@ -31,9 +33,14 @@ export const Checkout: Story = { play: async ({ canvas, canvasElement, userEvent
     await expect(Number(getComputedStyle(base).opacity)).toBeLessThan(1);
     await expect(marked.getBoundingClientRect().height).toBe(base.getBoundingClientRect().height);
   }
+  const offPath = canvas.getByRole("img", { name: /^GET \/receipt on cart took 15 ms$/ });
+  await expect(offPath.querySelector("[data-critical-path-segment]")).toBeNull();
+  const offPathBase = offPath.firstElementChild!;
+  await expect(Number(getComputedStyle(offPathBase).opacity)).toBeLessThan(1);
   await userEvent.click(toggle);
   await expect(toggle).not.toBeChecked();
   await expect(segments()).toHaveLength(0);
+  await expect(getComputedStyle(offPathBase).opacity).toBe("1");
   await expect(canvas.queryAllByRole("img", { name: /on critical path/ })).toHaveLength(0);
   await userEvent.click(toggle);
   await expect(segments()).toHaveLength(6);
@@ -48,5 +55,5 @@ export const Checkout: Story = { play: async ({ canvas, canvasElement, userEvent
 
 export const CheckoutWithError: Story = {
   ...Checkout,
-  args: { result: { ...traceDetail, data: { ...traceDetail.data, has_error: true, spans: traceDetail.data.spans.map((span, i) => i === 0 ? { ...span, status: "STATUS_CODE_ERROR" } : span) } } },
+  args: { result: { ...traceDetail, data: { ...traceDetail.data, has_error: true, spans: traceDetail.data.spans.map((span, i) => i === 0 || span.operation === "GET /receipt" ? { ...span, status: "STATUS_CODE_ERROR" } : span) } } },
 };

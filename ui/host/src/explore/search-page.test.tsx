@@ -77,10 +77,27 @@ describe("SearchPage", () => {
     const { wait } = await render(logsPreset, { q: "service:checkout" });
     await wait(() => expect(drawChart.mock.lastCall?.[0]).toMatchObject({
       label: "Log volume by severity",
-      option: { series: expect.arrayContaining([expect.objectContaining({ name: "Unspecified", data: [1, 1] })]) },
+      option: { series: expect.arrayContaining([expect.objectContaining({ name: "Unspecified", data: [1, 1], itemStyle: expect.objectContaining({ opacity: 1 }) })]) },
     }));
     const [, volume, unspecified] = bodies("/api/queries/run")[0].dashboard.panels;
     expect(unspecified.query).toEqual({ ...volume.query, measures: ["count_if(severity IS NULL OR severity NOT IN ('TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL')) as unspecified"] });
+  });
+
+  it("prints compact trace bucket labels and keeps the exact bounds for inspection", async () => {
+    const base = fetchMock.getMockImplementation()!;
+    const histogram = {
+      columns: ["bucket_lower", "bucket_upper", "count"].map(name => ({ name, type: "number", role: "measure" })),
+      values: [[32, 512, 1024, 2048], [64, 1024, 2048, null], [5, 2, 1, 1]], rows: 4,
+    };
+    fetchMock.mockImplementation(async (input, init) => String(input) === "/api/queries/run"
+      ? json({ results: [{ id: "search", status: "ok", elapsed_ms: 1, frame }, { id: "trace_duration", status: "ok", elapsed_ms: 1, frame: histogram }] }) : base(input, init));
+    const { wait } = await render(tracesPreset);
+    await wait(() => {
+      const option = drawChart.mock.lastCall?.[0]?.option as { xAxis: { data: string[]; axisLabel: { formatter: (label: string, index: number) => string } } } | undefined;
+      expect(option?.xAxis.data).toEqual(["32–64 ms", "64–128 ms", "128–256 ms", "256–512 ms", "512–1024 ms", "1024–2048 ms", "2048 ms and above"]);
+      expect(option!.xAxis.data.map(option!.xAxis.axisLabel.formatter).filter((_, index) => [0, 4, 5, 6].includes(index)))
+        .toEqual(["32–64 ms", "512 ms–1 s", "1–2 s", "2 s and above"]);
+    });
   });
 
   it("shows invalid panel problems at the search editor without a failed result", async () => {

@@ -1,0 +1,1 @@
+import{Ar as e,_n as t,l as n,o as r,u as i}from"./index-B84KI49-.js";import{t as a}from"./page-CrA8gadj.js";var o=e();function s(){let e=n(r.useSearch()),s=t();return(0,o.jsx)(a,{search:e,onSearch:(e,t)=>void s({to:`/explore`,search:i(e),replace:t}),onSaved:e=>void s({to:`/dashboards/$dashboardId`,params:{dashboardId:e}})})}export{s as component};

@@ -1,4 +1,5 @@
 import { CopyCode, DataState, Notice, StatusBadge } from "@labstack/ui";
+import { CaretDown, CaretRight } from "@phosphor-icons/react";
 import { Box, Button, Collapse, Drawer, Group, Paper, ScrollArea, Stack, Text, Title, VisuallyHidden } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
@@ -6,6 +7,7 @@ import { plural, relativeTime } from "../../../format";
 import { Timestamp } from "../timestamp";
 import { changeChips } from "../dashboard-receipt";
 import { DashboardChangeChips } from "../dashboard-change-chips";
+import { iconSize } from "../icons";
 import { dashboardDataPredicate } from "./cache";
 import { ApiError, dashboardKey, dashboardsKey, dashboardVersionsKey, getVersion, listVersions, restoreVersion, type DashboardRecord, type VersionInfo, type VersionRecord } from "./api";
 
@@ -152,13 +154,13 @@ function VersionDetails({ record, currentVersion, current, pending, onRestore }:
     {record.changes_available ? <>
       <DashboardChangeChips labels={labels} />
       {added.length > 0 && <Box>
-        <Button variant="subtle" size="compact-sm" aria-expanded={showAdded} aria-controls={`${id}-added`} onClick={() => setShowAdded(open => !open)}>{plural(added.length, "panel")} added</Button>
+        <Button variant="subtle" size="compact-sm" px={0} leftSection={showAdded ? <CaretDown size={iconSize.inline} aria-hidden /> : <CaretRight size={iconSize.inline} aria-hidden />} aria-expanded={showAdded} aria-controls={`${id}-added`} onClick={() => setShowAdded(open => !open)}>{plural(added.length, "panel")} added</Button>
         <Collapse id={`${id}-added`} expanded={showAdded}><ul>{added.map(change => <li key={change.panel_id}>{change.title}</li>)}</ul></Collapse>
       </Box>}
       {!labels.length && !added.length && !record.layout_changed && <DataState state="empty" empty={{ title: "No authored changes." }} />}
     </> : <Box><Notice tone="warning" title="Changes unavailable">The preceding version is no longer retained. This saved spec is still available.</Notice></Box>}
     <Box>
-      <Button variant="subtle" size="compact-sm" aria-expanded={showJSON} aria-controls={`${id}-json`} onClick={() => setShowJSON(open => !open)}>{showJSON ? "Hide JSON" : "View JSON"}</Button>
+      <Button variant="subtle" size="compact-sm" px={0} leftSection={showJSON ? <CaretDown size={iconSize.inline} aria-hidden /> : <CaretRight size={iconSize.inline} aria-hidden />} aria-expanded={showJSON} aria-controls={`${id}-json`} onClick={() => setShowJSON(open => !open)}>{showJSON ? "Hide JSON" : "View JSON"}</Button>
       <Collapse id={`${id}-json`} expanded={showJSON} transitionDuration={0}>
         {showJSON && <CopyCode value={JSON.stringify(dashboard.spec, null, 2)} label="Copy JSON" codeLabel="Saved dashboard JSON" />}
       </Collapse>

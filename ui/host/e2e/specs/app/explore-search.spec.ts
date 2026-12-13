@@ -1,19 +1,25 @@
 import { test, expect } from "../../fixtures/test";
 
-test("keeps the Explore editor in place while typing, running and showing a problem", async ({ page }) => {
+test("keeps the Explore editor and Run button in place while typing, running and showing a problem", async ({ page }) => {
   await page.goto("/explore");
   const editor = page.getByRole("textbox", { name: "PitotQL query" });
+  const run = page.getByRole("button", { name: "Run", exact: true });
   await expect(editor).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  const top = (await editor.boundingBox())!.y;
-  const sameTop = async () => expect(Math.abs((await editor.boundingBox())!.y - top)).toBeLessThanOrEqual(1);
+  const editorTop = (await editor.boundingBox())!.y;
+  const runTop = (await run.boundingBox())!.y;
+  const sameTop = async () => {
+    expect(Math.abs((await editor.boundingBox())!.y - editorTop)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await run.boundingBox())!.y - runTop)).toBeLessThanOrEqual(1);
+  };
   await editor.fill("spans | count() by service");
   await sameTop();
-  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await run.click();
   await expect(page.locator("[data-panel-body]").getByRole("application", { name: /bar chart/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Query results" })).toBeVisible();
   await sameTop();
   await editor.fill("spans | countt() by service");
-  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await run.click();
   await expect(page.getByRole("alert").filter({ hasText: "Unknown function countt." })).toBeVisible();
   await sameTop();
 });
@@ -50,6 +56,7 @@ test("contains wide Explore results in a horizontal scroll region", async ({ pag
   await page.getByRole("button", { name: "Run", exact: true }).click();
   const region = page.getByRole("region", { name: "Query result table" });
   await expect(region.getByRole("row")).toHaveCount(2);
+  await expect(page.getByRole("heading", { name: "Query results" })).toBeVisible();
   expect(await region.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
   await region.focus();
   await region.press("ArrowRight");

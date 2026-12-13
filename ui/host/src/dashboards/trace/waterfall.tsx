@@ -7,6 +7,7 @@ import { criticalPathSegments } from "./critical-path";
 import { spanStarts } from "./span-timing";
 import { duration } from "../../../../format";
 import { TimeRuler } from "./time-ruler";
+import { iconSize } from "../../icons";
 
 /** Parents before their children, siblings by start time. A span whose parent
  *  is not in the trace is a root; spans caught in a parent cycle follow, flat. */
@@ -67,6 +68,7 @@ export function Waterfall({ spans, dark, onSpan, selected, showCriticalPath = tr
     return true;
   });
   const total = rows[0]?.total ?? 0;
+  const highlightPath = showCriticalPath && critical.size > 0;
   return <Box data-waterfall>
     <Table className="dashboard-table" highlightOnHover={Boolean(onSpan)} layout="fixed" stickyHeader>
       <colgroup><col style={{ width: "42%" }} /><col /><col style={{ width: 76 }} /></colgroup>
@@ -77,7 +79,7 @@ export function Waterfall({ spans, dark, onSpan, selected, showCriticalPath = tr
         {visible.map(({ span, depth, parent, offset, width, color, failed }) => {
           const expanded = !collapsed.has(span.span_id);
           const fill = failed ? statusHex(dark).bad : color;
-          const segments = showCriticalPath ? critical.get(span.span_id) ?? [] : [];
+          const segments = highlightPath ? critical.get(span.span_id) ?? [] : [];
           const share = segments.reduce((sum, segment) => sum + segment.end - segment.start, 0);
           const criticalLabel = segments.length ? ` · on critical path · ${duration(share)} (${(share / span.duration_ms * 100).toFixed(1)}% of span)` : "";
           const label = `${span.service} · ${span.operation} · ${duration(span.duration_ms)}${criticalLabel}`;
@@ -95,7 +97,7 @@ export function Waterfall({ spans, dark, onSpan, selected, showCriticalPath = tr
                     return next;
                   });
                 }}>{expanded ? <CaretDown /> : <CaretRight />}</ActionIcon> : <span className="waterfall-toggle" aria-hidden="true" />}
-                {failed && <WarningCircle aria-label="Error" color="var(--mantine-color-bad-text)" />}
+                <span className="waterfall-status">{failed && <WarningCircle size={iconSize.inline} aria-label="Error" color="var(--mantine-color-bad-text)" />}</span>
                 <Text inherit truncate>{span.operation}</Text>
                 <Text inherit c="dimmed" truncate>{span.service}</Text>
               </Box>
@@ -103,7 +105,7 @@ export function Waterfall({ spans, dark, onSpan, selected, showCriticalPath = tr
             <Table.Td>
               <Box pos="relative" h={14} bg="var(--mantine-color-default-hover)" role="img" title={label}
                 aria-label={`${span.operation} on ${span.service} took ${duration(span.duration_ms)}${criticalLabel}`} style={{ borderRadius: "var(--mantine-radius-sm)" }}>
-                <Box pos="absolute" left={`${offset}%`} w={`${width}%`} h="100%" bg={fill} style={{ opacity: segments.length ? 0.55 : undefined, borderRadius: "var(--mantine-radius-sm)", minWidth: 3 }} />
+                <Box pos="absolute" left={`${offset}%`} w={`${width}%`} h="100%" bg={fill} style={{ opacity: highlightPath ? 0.55 : undefined, borderRadius: "var(--mantine-radius-sm)", minWidth: 3 }} />
                 {segments.map((segment, i) => <Box key={i} data-critical-path-segment={span.span_id} aria-hidden="true"
                   pos="absolute" left={`${segment.start / total * 100}%`} w={`${(segment.end - segment.start) / total * 100}%`} top={0} className="waterfall-critical-segment"
                   style={{ height: "100%", "--span-fill": fill } as React.CSSProperties} />)}
