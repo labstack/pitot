@@ -14,6 +14,17 @@ test("opens a Settings section from its hash and updates navigation as you scrol
   await expect(page.getByRole("heading", { name: "User accounts" })).toBeInViewport();
   await expect(accounts).toHaveAttribute("aria-current", "location");
 
+  await page.locator("#telemetry").evaluate(async section => {
+    const lateContent = document.createElement("div");
+    lateContent.style.height = "80px";
+    section.prepend(lateContent);
+    // Deliver the layout-induced scroll before ResizeObserver sees the taller section.
+    void document.documentElement.scrollHeight;
+    window.dispatchEvent(new Event("scroll"));
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await expect(accounts).toHaveAttribute("aria-current", "location");
+
   await page.mouse.wheel(0, -2000);
   await expect(telemetry).toHaveAttribute("aria-current", "location");
   await expect(page).toHaveURL(/#user-accounts$/);

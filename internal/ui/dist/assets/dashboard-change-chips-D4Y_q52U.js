@@ -1,1 +1,0 @@
-import{Pr as e,or as t,pr as n}from"./index-Bo5HKHyt.js";var r=e();function i({labels:e}){return e.length?(0,r.jsx)(n,{gap:`xs`,"data-edit-chips":!0,children:e.map((e,n)=>(0,r.jsx)(t,{variant:`light`,color:`gray`,fw:400,tt:`none`,title:e,children:e},n))}):null}export{i as t};

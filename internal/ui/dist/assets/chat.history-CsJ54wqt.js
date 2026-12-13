@@ -1,1 +1,0 @@
-import{M as e}from"./index-Bo5HKHyt.js";var t=e;export{t as component};

@@ -98,40 +98,49 @@ export default function Settings() {
   const account = ownership === "local" ? undefined : accountOwnershipNotice[ownership];
 
   useEffect(() => {
-    if (!content.current) return;
-    const sections = Array.from(content.current.querySelectorAll<HTMLElement>(".settings-section"));
+    const container = content.current;
+    if (!container) return;
+    const sections = Array.from(container.querySelectorAll<HTMLElement>(".settings-section"));
     let target = sections.find(section => `#${section.id}` === hash);
-    let anchorScroll = window.scrollY;
+    let anchorLayout: { top: number; maxScroll: number } | undefined;
 
     const update = () => {
-      if (target && Math.abs(window.scrollY - anchorScroll) <= 1) {
-        setCurrentSection(target.id);
-        return;
-      }
-      target = undefined;
       const margin = parseFloat(getComputedStyle(sections[0]).scrollMarginTop) || 0;
-      const atBottom = window.scrollY > 0 && window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1;
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const scrollY = window.scrollY;
+      if (target) {
+        const top = Math.round(scrollY + target.getBoundingClientRect().top - margin);
+        const offset = Math.min(maxScroll, Math.max(0, top));
+        const atAnchor = Math.abs(scrollY - offset) <= 1;
+        // The browser can adjust scroll for a layout change before ResizeObserver runs.
+        // Compare the layout before treating a changed scroll position as manual scrolling.
+        if (anchorLayout?.top !== top || anchorLayout.maxScroll !== maxScroll) {
+          anchorLayout = { top, maxScroll };
+          if (!atAnchor) window.scrollTo({ top: offset, behavior: "instant" });
+        } else if (!atAnchor) {
+          target = undefined;
+        }
+        if (target) {
+          setCurrentSection(target.id);
+          return;
+        }
+      }
+
+      const atBottom = scrollY > 0 && scrollY >= maxScroll - 1;
       const section = atBottom ? sections.at(-1) : sections.filter(item => item.getBoundingClientRect().top <= margin + 1).at(-1);
       setCurrentSection(section?.id ?? "telemetry");
     };
 
-    // Connection details can expand after mount and move the hash target.
-    const layoutChanged = () => {
-      if (target) {
-        target.scrollIntoView({ block: "start", behavior: "instant" });
-        anchorScroll = window.scrollY;
-      }
-      update();
-    };
-    layoutChanged();
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(layoutChanged) : undefined;
+    update();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : undefined;
+    observer?.observe(container);
     sections.forEach(section => observer?.observe(section));
     window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", layoutChanged);
+    window.addEventListener("resize", update);
     return () => {
       observer?.disconnect();
       window.removeEventListener("scroll", update);
-      window.removeEventListener("resize", layoutChanged);
+      window.removeEventListener("resize", update);
     };
   }, [hash, hashSelection, agentAvailable, account]);
 
