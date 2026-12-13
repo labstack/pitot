@@ -106,7 +106,7 @@ it.each([false,true])("negotiates host fullscreen only when advertised (availabl
   await act(async()=>bridge.app.ontoolresult!({structuredContent:fixture(),content:[]}));
   const menu=view.node.querySelector<HTMLButtonElement>('[aria-label="Checkout logs menu"]')!;
   await act(async()=>menu.click());
-  const open=[...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(el=>el.textContent==="View");
+  const open=[...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(el=>el.textContent==="View full screen");
   if(!available){expect(open).toBeUndefined();expect(bridge.app.requestDisplayMode).not.toHaveBeenCalled();return;}
   await act(async()=>open!.click());
   expect(bridge.app.requestDisplayMode).toHaveBeenCalledWith({mode:"fullscreen"});
@@ -121,7 +121,7 @@ it.each([false,true])("negotiates host fullscreen only when advertised (availabl
   await act(async()=>bridge.app.onhostcontextchanged!({displayMode:"inline"}));
   await act(async()=>{await new Promise(r=>setTimeout(r,250));});
   expect(document.querySelector('[role="dialog"]')).toBeNull();expect(document.activeElement).toBe(menu);
-  await act(async()=>menu.click());await act(async()=>[...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(el=>el.textContent==="View")!.click());
+  await act(async()=>menu.click());await act(async()=>[...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(el=>el.textContent==="View full screen")!.click());
   await act(async()=>bridge.app.onhostcontextchanged!({displayMode:"fullscreen"}));
   await act(async()=>view.node.querySelector<HTMLElement>('[data-fragment-fullscreen]')!.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true})));
   expect(bridge.app.requestDisplayMode).toHaveBeenLastCalledWith({mode:"inline"});

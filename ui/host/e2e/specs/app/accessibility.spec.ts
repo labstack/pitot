@@ -21,10 +21,18 @@ async function scan(surface: Page | Frame, info: TestInfo, label: string, select
     // Playwright's test execution injects directly into the opaque-origin frame.
     // DOM script insertion would be blocked by product CSP. No CSP/sandbox changes.
     await surface.evaluate(axe.source);
-    report = await surface.evaluate(async ({ tags, selector }) => {
+    const backdrop = await surface.page().locator("body").evaluate(body => getComputedStyle(body).backgroundColor);
+    report = await surface.evaluate(async ({ tags, selector, backdrop }) => {
       const api = (window as typeof window & { axe: typeof axe }).axe;
-      return api.run(selector ? document.querySelector(selector)! : document, { runOnly: { type: "tag", values: tags } });
-    }, { tags, selector });
+      const root = document.documentElement;
+      const previous = root.style.backgroundColor;
+      root.style.backgroundColor = backdrop;
+      try {
+        return await api.run(selector ? document.querySelector(selector)! : document, { runOnly: { type: "tag", values: tags } });
+      } finally {
+        root.style.backgroundColor = previous;
+      }
+    }, { tags, selector, backdrop });
   }
   await info.attach(`${label}-axe.json`, { body: JSON.stringify(report, null, 2), contentType: "application/json" });
   expect.soft(report.violations, `${label}: WCAG AA violations`).toEqual([]);
@@ -132,7 +140,7 @@ for (const surface of ["dashboard", "chat"] as Surface[]) {
       await card.getByRole("button", { name: / menu/ }).click();
       await expect(document.getByRole("menu")).toBeVisible();
       await scan(document, info, `${surface}-${panel.viz}-menu`, '[role="menu"]');
-      await document.getByRole("menuitem", { name: "View", exact: true }).click();
+      await document.getByRole("menuitem", { name: "View full screen", exact: true }).click();
       const fullscreen = document.locator(surface === "chat" ? "[data-fragment-fullscreen]" : "[data-panel-fullscreen]");
       await expect(fullscreen).toBeVisible();
       await scan(document, info, `${surface}-${panel.viz}-fullscreen`, surface === "chat" ? "[data-fragment-fullscreen]" : "[data-panel-fullscreen]");

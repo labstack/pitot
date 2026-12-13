@@ -126,10 +126,11 @@ type TimeOverride struct {
 }
 
 type Grid struct {
-	X int `json:"x"`
-	Y int `json:"y"`
-	W int `json:"w"`
-	H int `json:"h"`
+	X          int  `json:"x"`
+	Y          int  `json:"y"`
+	W          int  `json:"w"`
+	H          int  `json:"h"`
+	AutoHeight bool `json:"auto_height,omitempty" jsonschema:"Let the panel height follow its content"`
 }
 
 // categoricalSeries reports whether top controls categorical colour slots.

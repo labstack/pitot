@@ -1,18 +1,18 @@
 import { PanelGrid } from "./grid";
-import { rowHeight } from "./layout";
+import { gridPixels, gridUnit, unitsPerRow } from "./layout";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Layout } from "react-grid-layout";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DashboardSpec } from "../../../panels/types";
+import type { DashboardSpec, PanelResult, VarValue } from "../../../panels/types";
 import { EditorView } from "@codemirror/view";
 
 type GridOptions = { children: ReactNode; className: string; width?: number; layouts: { lg: Layout; sm: Layout }; dragConfig: {enabled:boolean;handle:string;cancel:string}; resizeConfig:{enabled:boolean}; rowHeight: number; onBreakpointChange?(breakpoint: string): void; onDragStop(next: Layout): void; onResizeStop(next: Layout): void; onLayoutChange?: (next: Layout) => void };
 const grid = vi.hoisted(() => ({ current: undefined as GridOptions | undefined }));
-vi.mock("react-grid-layout", () => ({
-  verticalCompactor: {},
+vi.mock("react-grid-layout", async importOriginal => ({
+  ...await importOriginal<typeof import("react-grid-layout")>(),
   Responsive: (props: GridOptions) => { grid.current = props; return <div>{props.children}</div>; },
 }));
 
@@ -24,6 +24,7 @@ const cleanups: (() => void)[] = [];
 const fetchMock = vi.fn<typeof fetch>();
 let measuredWidth = 1200;
 let reportWidth: ((width: number) => void) | undefined;
+const rendered = (items: Layout): Layout => items.map(item => ({ ...item, y: item.y * unitsPerRow, h: item.h * unitsPerRow }));
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -49,7 +50,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
-async function render(editing = true, dashboardSpec = spec, canManage = false) {
+async function render(editing = true, dashboardSpec = spec, canManage = false, options: { results?: PanelResult[]; vars?: Record<string, VarValue>; onWiden?: () => void; onZoomReset?: () => void; zoomed?: boolean } = {}) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -57,7 +58,8 @@ async function render(editing = true, dashboardSpec = spec, canManage = false) {
   cleanups.push(() => { root.unmount(); client.clear(); });
   const onEditExit = vi.fn();
   const rerender = async (editing: boolean, version = 2) => { await act(async () => { root.render(<MantineProvider><QueryClientProvider client={client}>
-    <PanelGrid dashboardId="d1" version={version} spec={dashboardSpec} vars={{}} results={new Map()} fetching={false} editing={editing}
+    <PanelGrid dashboardId="d1" version={version} spec={dashboardSpec} vars={options.vars ?? {}} results={new Map(options.results?.map(result => [result.id, result]))} fetching={false} editing={editing}
+      onWiden={options.onWiden} onZoomReset={options.onZoomReset} zoomed={options.zoomed}
       canManage={canManage} agentAvailable={false} onOpenChat={vi.fn()} onVariable={vi.fn()} onView={vi.fn()} onVisible={vi.fn()} onEditExit={onEditExit} />
   </QueryClientProvider></MantineProvider>); }); };
   await rerender(editing);
@@ -108,7 +110,7 @@ describe("dashboard layout editing", () => {
     const add = [...host.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Add panel")!;
     add.focus();
     await act(async () => add.click());
-    const cancel = await vi.waitFor(() => { const el = [...document.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Cancel"); expect(el).toBeTruthy(); return el!; });
+    const cancel = await vi.waitFor(() => { const el = [...document.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "Cancel" && button.closest('[role="dialog"]')); expect(el).toBeTruthy(); return el!; });
     await act(async () => cancel.click());
     await vi.waitFor(() => expect(document.activeElement).toBe(add));
   });
@@ -118,16 +120,23 @@ describe("dashboard layout editing", () => {
   });
   it("defaults service maps without a saved grid to large rows, preserving explicit sizes",async()=>{
     await render(false,{...spec,panels:[{id:"map",title:"Map",viz:"service_map"}]});
-    expect(grid.current!.layouts.lg[0].h).toBe(10);
+    expect(gridPixels(grid.current!.layouts.lg[0].h)).toBe(508);
     await render(false,{...spec,panels:[{id:"map",title:"Map",viz:"service_map",height:"s"}]});
-    expect(grid.current!.layouts.lg[0].h).toBe(3);
+    expect(gridPixels(grid.current!.layouts.lg[0].h)).toBe(144);
   });
-  it("preserves authored stat heights without browser inflation or a resize minimum", async () => {
+  it("preserves authored stat heights without browser inflation", async () => {
     const dashboard: DashboardSpec = { ...spec, panels: [{ ...spec.panels[0], viz: "stat", grid: { x: 0, y: 0, w: 3, h: 3 } }] };
     await render(false, dashboard);
-    expect(grid.current!.layouts.lg[0]).toMatchObject({ h: 3 });
-    expect(grid.current!.layouts.lg[0].minH).toBeUndefined();
+    expect(gridPixels(grid.current!.layouts.lg[0].h)).toBe(144);
     expect(dashboard.panels[0].grid?.h).toBe(3); expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("does not measure a saved fixed stat at the default grid height", async () => {
+    const { host } = await render(false, { ...spec, panels: [
+      { id: "fixed", title: "Fixed", viz: "stat", grid: { x: 0, y: 0, w: 6, h: 4 } },
+      { id: "auto", title: "Automatic", viz: "stat", grid: { x: 6, y: 0, w: 6, h: 4, auto_height: true } },
+    ] });
+    expect(host.querySelector('[data-panel-mode][data-panel="fixed"] .dashboard-panel-intrinsic')).toBeNull();
+    expect(host.querySelector('[data-panel-mode][data-panel="auto"] .dashboard-panel-intrinsic')).not.toBeNull();
   });
   it("waits for a visible container width and follows its resizing after a route transition", async () => {
     measuredWidth = 0;
@@ -144,10 +153,9 @@ describe("dashboard layout editing", () => {
     expect(grid.current!.width).toBe(809);
   });
 
-  it("uses 40px rows and keeps drag and resize disabled in view mode", async () => {
+  it("uses fine rendering rows and keeps drag and resize disabled in view mode", async () => {
     await render(false);
-    expect(rowHeight).toBe(40);
-    expect(grid.current!.rowHeight).toBe(40);
+    expect(grid.current!.rowHeight).toBe(gridUnit);
     expect(grid.current!.dragConfig.enabled).toBe(false);
     expect(grid.current!.resizeConfig.enabled).toBe(false);
   });
@@ -158,8 +166,8 @@ describe("dashboard layout editing", () => {
     // Initial small-screen compaction must not turn the 12-column preview into an edit.
     await act(async () => { grid.current!.onLayoutChange?.(grid.current!.layouts.sm); });
     expect(save().disabled).toBe(true);
-    await act(async () => { grid.current!.onDragStop([{ i: "note", x: 0, y: 3, w: 6, h: 3 }]); });
-    await act(async () => { grid.current!.onResizeStop([{ i: "note", x: 0, y: 3, w: 9, h: 6 }]); });
+    await act(async () => { grid.current!.onDragStop(rendered([{ i: "note", x: 0, y: 3, w: 6, h: 3 }])); });
+    await act(async () => { grid.current!.onResizeStop(rendered([{ i: "note", x: 0, y: 3, w: 9, h: 6 }])); });
     expect(save().disabled).toBe(false);
     await act(async () => { save().click(); });
     await settle();
@@ -167,14 +175,14 @@ describe("dashboard layout editing", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/dashboards/d1");
     expect(init!.method).toBe("PUT");
-    expect(JSON.parse(String(init!.body))).toMatchObject({ base_version: 2, message: "Edited layout", spec: { panels: [{ grid: { x: 0, y: 3, w: 9, h: 6 } }] } });
+    expect(JSON.parse(String(init!.body))).toMatchObject({ base_version: 2, message: "Edited layout", spec: { panels: [{ grid: { x: 0, y: 0, w: 9, h: 6 } }] } });
     expect(client.getQueryData(["dashboard", "d1"])).toEqual(record);
   });
 
   it("shows a version conflict without overwriting newer data", async () => {
     fetchMock.mockImplementation(async () => new Response(JSON.stringify({ code: "dashboard_version_conflict", message: "Conflict" }), { status: 409, headers: { "content-type": "application/json" } }));
     const { host, client, save } = await render();
-    await act(async () => { grid.current!.onDragStop([{ i: "note", x: 0, y: 3, w: 6, h: 3 }]); });
+    await act(async () => { grid.current!.onDragStop(rendered([{ i: "note", x: 0, y: 3, w: 6, h: 3 }])); });
     await act(async () => { save().click(); });
     await settle();
     expect(host.textContent).toContain("Someone saved this dashboard since you opened it.");
@@ -192,6 +200,28 @@ describe("dashboard layout editing", () => {
     expect(init!.method).toBe("PATCH");
     expect(JSON.parse(String(init!.body))).toEqual({ operations: [{ op: "remove_panel", id: "note" }], base_version: 2, message: "Removed a panel" });
     expect(client.getQueryData(["dashboard", "d1"])).toEqual(record);
+  });
+  it("exits layout editing when the last panel is removed", async () => {
+    fetchMock.mockResolvedValue(Response.json({ ...record, spec: { ...spec, panels: [] } }));
+    const { host, onEditExit } = await render();
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Note menu"]')!.click());
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent === "Remove panel")!.click());
+    await vi.waitFor(() => expect(onEditExit).toHaveBeenCalledOnce());
+  });
+  it.each([false, true])("offers another recovery action when the variable cannot be cleared (zoomed: %s)", async zoomed => {
+    const widen = vi.fn(), reset = vi.fn();
+    const dashboard: DashboardSpec = { ...spec,
+      variables: [{ name: "svc", kind: "custom", options: ["checkout"], default: "checkout", include_all: false }],
+      panels: [{ id: "p", title: "Requests", viz: "table", query: { from: "spans", where: ["service = $svc"] } }],
+    };
+    const result: PanelResult = { id: "p", status: "empty", elapsed_ms: 0, diagnosis: "No spans for service checkout in this time range. Without that filter, 120 match." };
+    const { host } = await render(false, dashboard, false, { vars: { svc: "checkout" }, results: [result], zoomed, onWiden: widen, onZoomReset: reset });
+    const buttons = Array.from(host.querySelectorAll("button"));
+    expect(buttons.some(button => button.textContent === "Clear filter")).toBe(false);
+    const action = buttons.find(button => button.textContent === (zoomed ? "Reset zoom" : "Widen time range"));
+    expect(action).toBeDefined();
+    await act(async () => action!.click());
+    expect(zoomed ? reset : widen).toHaveBeenCalledOnce();
   });
 });
 
@@ -215,7 +245,7 @@ it("loads the latest dashboard on conflict and clears errors when leaving edit m
   const { host, client, save, rerender, onEditExit } = await render();
   const invalidate = vi.spyOn(client, "invalidateQueries");
   const conflict = async () => {
-    await act(async () => { grid.current!.onDragStop([{ i: "note", x: 0, y: 3, w: 6, h: 3 }]); });
+    await act(async () => { grid.current!.onDragStop(rendered([{ i: "note", x: 0, y: 3, w: 6, h: 3 }])); });
     await act(async () => { save().click(); });
     await settle();
     expect(host.textContent).toContain("Someone saved");
@@ -238,7 +268,7 @@ it("loads the latest dashboard on conflict and clears errors when leaving edit m
 it("keeps unsaved survivor grids when removing a panel", async () => {
  const two = { ...spec, panels: [...spec.panels, { ...spec.panels[0], id: "other", title: "Other", grid: { x: 0, y: 3, w: 6, h: 3 } }] };
  const { host } = await render(true, two);
- await act(async () => { grid.current!.onResizeStop([{ i: "note", x: 0, y: 0, w: 8, h: 3 }, { i: "other", x: 0, y: 3, w: 6, h: 3 }]); });
+ await act(async () => { grid.current!.onResizeStop(rendered([{ i: "note", x: 0, y: 0, w: 8, h: 3 }, { i: "other", x: 0, y: 3, w: 6, h: 3 }])); });
  await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Other menu"]')!.click(); });
  await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(el => el.textContent === "Remove panel")!.click(); });
  await settle();
@@ -269,7 +299,7 @@ it("duplicates with unsaved layout in one PUT on plain HTTP", async () => {
  vi.stubGlobal("crypto", { randomUUID: undefined });
  const two = { ...spec, panels: [...spec.panels, { ...spec.panels[0], id: "other", title: "Other", grid: { x: 0, y: 3, w: 6, h: 3 } }] };
  const { host } = await render(true, two);
- await act(async () => { grid.current!.onResizeStop([{ i: "note", x: 0, y: 0, w: 8, h: 3 }, { i: "other", x: 0, y: 3, w: 6, h: 3 }]); });
+ await act(async () => { grid.current!.onResizeStop(rendered([{ i: "note", x: 0, y: 0, w: 8, h: 3 }, { i: "other", x: 0, y: 3, w: 6, h: 3 }])); });
  await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Other menu"]')!.click(); });
  await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(el => el.textContent === "Duplicate")!.click(); });
  await settle();

@@ -1,7 +1,7 @@
 {
   "view": {
     "kind": "preset",
-    "key": "7f66050ac1efaba5f5ba7efc615333f0209eafdd03886b4c80182b8089dccc83"
+    "key": "2bd90c2f0bba1eda0b21d96bded3a7f73a6e7e5f592f45d3593038a75da6fe68"
   },
   "dashboard": {
     "version": 1,
@@ -88,7 +88,6 @@
         "title": "Slow operations",
         "viz": "table",
         "width": 12,
-        "height": "m",
         "query": {
           "from": "spans",
           "where": [

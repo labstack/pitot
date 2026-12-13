@@ -7,8 +7,7 @@ import (
 	"github.com/labstack/pitot/internal/query"
 )
 
-// RowHeight is the grid row height in pixels; ui/host/src/dashboards/grid.tsx
-// uses the same value.
+// RowHeight is the height of a saved grid row in pixels, before the row gap.
 const RowHeight = 40
 
 const columns = 12
@@ -93,7 +92,14 @@ func packMissing(panels []query.Panel) []int {
 		}
 		h = max(h, minimumRows[panels[i].Viz])
 		x, y := firstFit(placed, w, h)
-		g := query.Grid{X: x, Y: y, W: w, H: h}
+		autoHeight := false
+		if panels[i].Height == "" {
+			switch panels[i].Viz {
+			case "stat", "gauge", "health", "table", "logs", "traces", "log_patterns", "text":
+				autoHeight = true
+			}
+		}
+		g := query.Grid{X: x, Y: y, W: w, H: h, AutoHeight: autoHeight}
 		panels[i].Grid = &g
 		packed = append(packed, i)
 		placed = append(placed, g)

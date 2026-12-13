@@ -1,7 +1,7 @@
 {
   "view": {
     "kind": "preset",
-    "key": "ea44323e9fa35b08e4784e8c24182d9264dc7f57275e9d16e6771a4704b1ae3c"
+    "key": "debe72daab6ab4ac926c20a2bcf0e7e45ba816fddcb349d2fd51e8f19eb12027"
   },
   "dashboard": {
     "version": 1,
@@ -17,7 +17,6 @@
         "title": "System health",
         "viz": "health",
         "width": 12,
-        "height": "m",
         "query": {
           "from": "spans",
           "where": [

@@ -1,3 +1,5 @@
+import { displayLabel } from "../../../panels/labels";
+import { choosePanelView } from "../../tests/panel-view";
 import { formatTimestamp } from "../../../format";
 import {visualizations} from "../../tests/visualizations";
 import { init, use } from "echarts/core";
@@ -74,7 +76,7 @@ describe("visualizations",()=>{
       await act(async()=>root.render(<MantineProvider><PanelCard {...props} loading={false} result={{...result,status:"empty",diagnosis:"No matching events"}}/></MantineProvider>));
       expect(container.textContent).toContain("No matching events");
       await act(async()=>root.render(<MantineProvider><PanelCard {...props} loading={false} result={{...result,status:"error",error:"Query failed"}}/></MantineProvider>));
-      expect(container.textContent).toContain("Query failed");
+      expect(container.textContent).toContain("This query could not run.");
       await act(async()=>root.render(<MantineProvider><PanelCard {...props} loading={false} result={{...result,frame:{...result.frame!,truncated:true}}}/></MantineProvider>));
       expect(container.textContent).toContain("Truncated");
       const zero={...result,frame:{...result.frame!,values:result.frame!.columns.map(()=>[]),rows:0,health:undefined}} as PanelResult;
@@ -181,10 +183,10 @@ it("keeps an aria summary and Data table reachable for every chart", async () =>
       await act(async () => root.render(<MantineProvider><PanelCard key={viz} panel={panel} title="Window summary" result={result} loading={false} height={300} group="g" editing={false} agentAvailable={false} onView={() => undefined} onCopyLink={() => undefined} onExplain={() => undefined} /></MantineProvider>));
       const summary = container.querySelector(viz === "health" || viz === "service_map" || rowTypes.has(viz) ? '[data-panel-body] [role="region"]' : '[role="img"]');
       expect(summary?.getAttribute("aria-label")).toContain(viz === "health" ? "Service health" : "Window summary");
-      expect(summary?.getAttribute("aria-label")).toContain(viz === "health" ? "services" : `${result.frame!.rows} rows`);
-      await act(async () => container.querySelector<HTMLButtonElement>('[data-panel-view="Data"]')!.click());
+      expect(summary?.getAttribute("aria-label")).toContain(viz === "health" ? "1 service" : `${result.frame!.rows} rows`);
+      await choosePanelView(container, "Data");
       const table = container.querySelector('table')!; expect(table).not.toBeNull();
-      expect([...table.querySelectorAll("th")].map(header => header.textContent)).toEqual(result.frame!.columns.map(column => column.name));
+      expect([...table.querySelectorAll("th")].map(header => header.textContent)).toEqual(result.frame!.columns.map(column => displayLabel(column, panel, { withUnit: false })));
       expect(table.querySelectorAll("tbody tr")).toHaveLength(result.frame!.rows);
     }
   } finally { await act(async () => root.unmount()); container.remove(); }

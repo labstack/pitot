@@ -1,3 +1,4 @@
+import { choosePanelView } from "../../tests/panel-view";
 import { afterEach, expect, it, vi } from "vitest";
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
@@ -10,13 +11,18 @@ vi.mock("./echart-canvas",()=>({EChartCanvas:()=> <div/>}));
 const cleanups:(()=>void)[]=[];
 afterEach(async()=>{await act(async()=>cleanups.splice(0).forEach(fn=>fn()));vi.restoreAllMocks();document.body.innerHTML="";});
 const result:PanelResult={id:"p",status:"ok",elapsed_ms:1,frame:{columns:[{name:"calls",type:"number",role:"measure"}],values:[[1]],rows:1}};
+it("uses the panel description as the subtitle and offers inspection in the menu", async () => {
+  const host = await render({ id: "p", title: "Requests", description: "Requests grouped by service.", viz: "table", drill: "traces" });
+  expect(host.querySelector("[data-panel-subtitle]")?.textContent).toBe("Requests grouped by service.");
+  expect(host.querySelector('[data-panel-view="Data"]')).toBeNull();
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Requests menu"]')!.click());
+  await vi.waitFor(() => expect(document.querySelector('[data-panel-view="Data"]')?.textContent).toBe("View data"));
+});
 it.each([false,true])('Data exposes the full refresh error as safe text (stale=%s)',async stale=>{
   const message='Out of Memory: '+'details '.repeat(120)+'<b id="injected">final diagnostic</b>';
   const h=await render({id:'p',title:'Requests',viz:'table'},
     {...result,status:'error',frame:stale?result.frame:undefined,error:message});
-  const button=h.querySelector<HTMLButtonElement>('[data-panel-view="Data"]');
-  expect(button).not.toBeNull();
-  await act(async()=>button!.click());
+  await choosePanelView(h, "Data");
   const detail=h.querySelector<HTMLElement>('[data-panel-error-detail]');
   expect(detail?.textContent).toBe(message);
   expect(detail?.style.userSelect).toBe('text');
@@ -43,15 +49,14 @@ it.each([false,true])('short narrow error cards expose Data through keyboard men
     const message='Out of Memory: '+'details '.repeat(120)+'final diagnostic';
     const h=await render({id:'p',title:'Requests',viz:'table'},
       {...result,status:'error',frame:stale?result.frame:undefined,error:message},undefined,180);
-    expect(h.querySelector('[data-compact-views="true"]')).not.toBeNull();
     expect(h.querySelector('[data-panel-view="Data"]')).toBeNull();
     const menu=h.querySelector<HTMLButtonElement>('[aria-label^="Requests menu"]')!;
-    // DOM key dispatch does not synthesize native button activation.
     await act(async()=>{menu.focus();menu.click();});
-    await vi.waitFor(()=>expect(document.querySelector('[role="menuitemradio"][data-panel-view="Chart"]')?.textContent).toBe("Table"));
-    await act(async()=>document.querySelector<HTMLElement>('[role="menuitemradio"][data-panel-view="Chart"]')!.focus());
+    const data = document.querySelector<HTMLElement>('[role="menuitem"][data-panel-view="Data"]')!;
+    await act(async()=>data.focus());
     await act(async()=>document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true})));
-    expect(document.activeElement?.getAttribute('data-panel-view')).toBe('Data');
+    expect(document.activeElement?.getAttribute('data-panel-view')).toBe('Spec');
+    await act(async()=>document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true})));
     await act(async()=>(document.activeElement as HTMLElement).click());
     expect(h.querySelector('[data-panel-error-detail]')?.textContent).toBe(message);
     expect(h.querySelector('[data-panel-data] tbody tr')!==null).toBe(stale);
@@ -66,32 +71,37 @@ it.each([{width:219,height:180},{width:300,height:139},{width:238,height:56}])("
   expect(option.graphic.find((g:any)=>g.id==="gauge-track").shape.height).toBe(10);
   expect(option.graphic.filter((g:any)=>g.type==="text").map((g:any)=>g.style.text)).toEqual(expect.arrayContaining(["0.00%","10.0%","■ Degraded"]));
 });
-it.each([
- {viz:"timeseries",drill:"logs",hint:"click for matching logs"},
- {viz:"timeseries",drill:"traces",hint:"click for exemplar traces"},
- {viz:"heatmap",drill:"traces",hint:"click for exemplar traces"},
- {viz:"bar",drill:"traces",hint:"click for exemplar traces"},
- {viz:"scatter",drill:"traces",hint:"click for exemplar traces"},
- {viz:"bar",click:{set_variable:"service"},hint:"click to filter by service"},
- {viz:"scatter",click:{set_variable:"operation"},hint:"click to filter by operation"},
- {viz:"table",drill:"traces",hint:"click for exemplar traces"},
- {viz:"traces",hint:"click to open trace"},
-] as const)("subtitle maps the actual interaction (%j)",async sample=>{
- const {hint,...settings}=sample;
- const h=await render({id:"p",title:"Panel",...settings});
- expect(h.querySelector('[data-panel-subtitle]')?.textContent).toContain(hint);
+it("omits the subtitle when the panel has no description", async () => {
+  const host = await render({ id: "p", title: "Panel", viz: "table", drill: "traces" });
+  expect(host.querySelector("[data-panel-subtitle]")).toBeNull();
 });
-it("gives a traces-drill table no hint until its columns are known",async()=>{
- vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
- const host=document.createElement("div");document.body.append(host);const root=createRoot(host);cleanups.push(()=>root.unmount());
- const panel:Panel={id:"p",title:"Panel",viz:"table",drill:"traces"};
- await act(async()=>root.render(<MantineProvider><PanelCard panel={panel} title={panel.title} result={undefined} loading height={300} group="g" editing={false} agentAvailable={false} onView={vi.fn()} onCopyLink={vi.fn()} onExplain={vi.fn()}/></MantineProvider>));
- expect(host.querySelector('[data-panel-subtitle]')?.textContent).toBe("table");
+
+it("distinguishes dotted attributes with the same final segment", async () => {
+  const panel: Panel = { id: "p", title: "Resources", viz: "table" };
+  const host = await render(panel, { ...result, frame: { rows: 1, columns: [
+    { name: "resource['k8s.pod.name']", type: "string", role: "dimension" },
+    { name: "host.name", type: "string", role: "dimension" },
+  ], values: [["api"], ["node-1"]] } });
+  expect([...host.querySelectorAll("th")].map(header => header.textContent)).toEqual(["Pod name", "Host name"]);
 });
-it("says a table row with a trace_id opens that trace",async()=>{
- const frame={columns:[{name:"trace_id",type:"string" as const,role:"dimension" as const},{name:"calls",type:"number" as const,role:"measure" as const}],values:[["abc"],[1]],rows:1};
- const h=await render({id:"p",title:"Panel",viz:"table",drill:"traces"},{...result,frame});
- expect(h.querySelector('[data-panel-subtitle]')?.textContent).toBe("table · click to open trace");
+
+it("uses readable column names, visible units and shared timestamps in both tables", async () => {
+  const panel: Panel = { id: "p", title: "Endpoints", viz: "table" };
+  const host = await render(panel, { ...result, frame: { rows: 1, columns: [
+    { name: "http.route", type: "string", role: "dimension" },
+    { name: "sdk_language", type: "string", role: "dimension" },
+    { name: "used_bytes", type: "number", role: "measure" },
+    { name: "sdk_version", type: "string", role: "dimension" },
+    { name: "time", type: "time", role: "time" },
+  ], values: [["/checkout"], ["go"], [1048576], [null], [1000]] } });
+  const headers = () => [...host.querySelectorAll("th")].map(header => header.textContent);
+  expect(headers()).toEqual(["Route", "SDK language", "Used", "Time"]);
+  expect(host.querySelector("tbody")?.textContent).toContain("1.0 MiB");
+  const timestamp = host.querySelector("time")?.textContent;
+  expect(timestamp).toBeTruthy();
+  await choosePanelView(host, "Data");
+  expect(headers()).toEqual(["Route", "SDK language", "Used", "SDK version", "Time"]);
+  expect(host.querySelector("time")?.textContent).toBe(timestamp);
 });
 it.each(["scatter","histogram"] as const)("%s reserves grid space for titles outside the data",viz=>{
  const frame={columns:[{name:"operation",type:"string" as const,role:"dimension" as const},{name:"calls",type:"number" as const,role:"measure" as const},{name:"p95",type:"number" as const,role:"measure" as const}],values:[["GET"],[100],[50]],rows:1};
@@ -118,7 +128,7 @@ it.each([false,true])("table body shows a 16px fade only for measured scrolling 
 
 it("uses singular row counts in the panel data footer", async () => {
  const host=await render({id:"p",title:"Requests",viz:"table"});
- await act(async()=>host.querySelector<HTMLButtonElement>('[data-panel-view="Data"]')!.click());
+ await choosePanelView(host, "Data");
  expect(host.querySelector('[data-panel-data]')?.textContent).toContain('Ran in 1 ms, 1 row.');
  expect(host.textContent).not.toContain('1 rows');
 });

@@ -90,7 +90,7 @@ export default function Shell({ children }: { children: ReactNode }) {
       classNames={{ content: "shell-rail-surface shell-drawer-content", body: "shell-drawer-body" }}>
       <Rail id="phone-navigation" {...railProps} />
     </Drawer>
-    <CommandPalette agentAvailable={agentAvailable} onNewChat={newThread} onCreateWithAI={() => composeChat(createDashboardPrompt)}
+    <CommandPalette agentAvailable={agentAvailable} onNewChat={() => { drawer.close(); newThread(); }} onCreateWithAI={() => composeChat(createDashboardPrompt)}
       onNewDashboard={openNew} />
     <AppShell.Main id="main" tabIndex={-1}>
       {signOutError && <Notice tone="danger" onDismiss={() => setSignOutError("")}>{signOutError}</Notice>}

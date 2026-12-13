@@ -1,15 +1,14 @@
 import { Stat } from "@labstack/ui";
-import { Box, Paper, Text } from "@mantine/core";
+import { Box, Text } from "@mantine/core";
 import { useMemo, type ReactNode } from "react";
 import { healthColor, healthSymbol, healthBorderType } from "../../../../chart";
 import { EChartCanvas } from "../echart-canvas";
 
-export function Metric({ label, value, color, hint, children }: { label: string; value: ReactNode; color?: string; hint?: string; children?: ReactNode }) {
-  return <Paper withBorder radius="md" p="xs" bg="var(--mantine-color-default)" miw={0} h="100%"
-    style={{ display: "flex", flexDirection: "column", minHeight: 0, "--mantine-h1-font-size": "var(--mantine-font-size-xl)" }}>
-    <Stat surface="plain" label={label} value={<Text span inherit c={color}>{value}</Text>} comparison={hint} />
-    {children && <Box mt={2} style={{ display: "flex", flexDirection: "column", flex: "1 1 auto", minHeight: 0 }}>{children}</Box>}
-  </Paper>;
+export function Metric({ label, value, hint, children }: { label: string; value: ReactNode; hint?: string; children?: ReactNode }) {
+  return <Box className="dashboard-health-metric" miw={0} style={{ display: "flex", flexDirection: "column", minHeight: 0 }}>
+    <Stat surface="plain" label={label} value={value} comparison={hint} />
+    {children && <Box mt={4} style={{ display: "flex", flexDirection: "column", flex: "0 1 auto", minHeight: 0 }}>{children}</Box>}
+  </Box>;
 }
 
 export function HealthShape({ health }: { health: string }) {
@@ -31,8 +30,8 @@ export function HealthTrend({ values, color }: { values: number[]; color: string
     tooltip: { show: false },
     series: [{ type: "line", data: finite, showSymbol: false, smooth: .3, lineStyle: { width: 1.5, color }, areaStyle: { opacity: .12, color } }],
   }), [finite, color]);
-  return <Box data-health-trend style={{ display: "flex", flexDirection: "column", flex: "1 1 auto", minHeight: 0 }}>
-    <EChartCanvas option={option} height="100%" label="Request errors trend" />
+  return <Box data-health-trend style={{ display: "flex", flexDirection: "column", flex: "0 1 auto", minHeight: 0 }}>
+    <EChartCanvas option={option} height={96} label="Request errors trend" />
     {peak > 0 && <Text c="dimmed" size="xs" ta="right" mt={2} style={{ flexShrink: 0 }}>Peak interval {peak.toFixed(2)}%</Text>}
   </Box>;
 }

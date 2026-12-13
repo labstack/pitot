@@ -24,7 +24,7 @@ export function Viz(props: { traceLinks?: "button"; controls?: RowControls; pane
   const next = { ...props, result };
   switch (panel.viz) {
     case "stat": return <StatViz panel={panel} result={result} dark={dark} compare={props.compare} range={props.range} />;
-    case "gauge": return <GaugeViz panel={panel} title={title} result={result} dark={dark} height={height} />;
+    case "gauge": return <GaugeViz panel={panel} title={title} result={result} dark={dark} />;
     case "timeseries": return <TimeseriesViz {...next} />;
     case "bar": return <BarViz panel={panel} title={title} result={result} dark={dark} height={height} onSelect={onSelect} onPoint={onPoint} />;
     case "table": return <TableViz traceLinks={props.traceLinks} panel={panel} result={result} height={height} onSelect={onSelect} onPoint={onPoint} onVariable={onVariable} />;

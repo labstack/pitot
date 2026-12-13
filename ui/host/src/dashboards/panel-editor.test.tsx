@@ -240,6 +240,8 @@ describe("PanelEditor", () => {
     const run = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) => String(input) === "/api/queries/run" ? json({ results: [{ id: "explore", status: "error", elapsed_ms: 10000, error: failure, retryable: true }] }) : run(input, init));
     const { ui, wait } = await render();
+    await wait(() => expect(ui.getByText("This query could not run.")).toBeTruthy());
+    await act(async () => ui.getByRole("button", { name: "View details" }).click());
     await wait(() => expect(ui.getByText(failure)).toBeTruthy());
     const save = () => ui.getByRole("button", { name: "Save panel" });
     expect(save().getAttribute("aria-disabled")).toBe("false");

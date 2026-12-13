@@ -2,10 +2,15 @@ import type { Page } from "@playwright/test";
 
 export async function mountApp(page: Page, html: string, fragment: unknown, theme: "light" | "dark") {
   // A same-origin harness document owns the host-side transport; the iframe has an opaque origin.
-  await page.route("http://pitot-harness.test/**", route => route.fulfill({ contentType: "text/html", body: "<!doctype html><html><body style='margin:0'><iframe title='Fragment smoke' sandbox='allow-scripts' style='display:block;width:100%;height:240px;border:0'></iframe></body></html>" }));
+  const surface = theme === "dark" ? "#151517" : "#ffffff";
+  await page.route("http://pitot-harness.test/**", route => route.fulfill({
+    contentType: "text/html",
+    body: `<!doctype html><html style="color-scheme:${theme}"><body style="margin:0;background:${surface}"><iframe title="Fragment smoke" sandbox="allow-scripts" style="display:block;width:100%;height:240px;border:0"></iframe></body></html>`,
+  }));
   await page.goto("http://pitot-harness.test/");
   await page.evaluate(({ html, fragment, theme }) => {
     const iframe = document.querySelector("iframe")!;
+    iframe.style.colorScheme = theme;
     const host = window as typeof window & { smokeSizes: number[]; smokeDelivered: boolean };
     host.smokeSizes = []; host.smokeDelivered = false;
     const send = (message: unknown) => iframe.contentWindow!.postMessage(message, "*");

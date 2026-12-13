@@ -233,7 +233,11 @@ export function SearchPage({ preset, search, onSearch, onSaved, onExplore }: {
         {stale && <Text size="sm" fw={600} role="status">Result of the last search · filters have changed</Text>}
         <Box h={resultHeight}>
           <PanelCard panel={ran.panel} title={ran.panel.title} result={ran.result} loading={running} height={resultHeight} group={`search-${preset.viz}`} editing={false} agentAvailable={false}
-            range={time.range} onRetry={() => void execute(ran.text, ran.sort)} traceLinks="button" controls={controls} onPoint={openRow} />
+            range={time.range} onRetry={() => void execute(ran.text, ran.sort)}
+            onClearFilter={stale || (!ran.text && !ran.terms) ? undefined : () => {
+              setText("");
+              onSearch({ ...search, q: "", picks: undefined });
+            }} traceLinks="button" controls={controls} onPoint={openRow} />
         </Box>
       </Stack>}
     </Box>

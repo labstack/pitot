@@ -1,3 +1,4 @@
+import { choosePanelView } from "../../tests/panel-view";
 import { formatTimestamp } from "../../../format";
 import { Toaster } from "@labstack/ui";
 import { within } from "@testing-library/dom";
@@ -76,6 +77,8 @@ describe("PanelGrid", () => {
     expect(host.textContent).not.toContain("+100%"); // Comparison is off.
     expect(host.textContent).toContain("/cart");
     expect(host.textContent).toContain("900 ms");
+    expect(host.textContent).not.toContain("Could not convert");
+    await act(async () => within(host).getByRole("button", { name: "View details" }).click());
     expect(host.textContent).toContain("Could not convert");
     expect(host.querySelector("strong")?.textContent).toBe("Checkout");
   });
@@ -145,16 +148,16 @@ describe("PanelGrid", () => {
 
   it("opens Data and Spec within the card with query and timing", async () => {
     const { host } = await render(); const card = host.querySelector('[data-panel="requests"]')!;
-    await act(async () => card.querySelector<HTMLButtonElement>('[data-panel-view="Data"]')!.click());
+    await choosePanelView(card, "Data");
     for (const value of [formatTimestamp(1), "SELECT 1", "Ran in 4 ms, 2 rows."]) expect(card.textContent).toContain(value);
-    await act(async () => card.querySelector<HTMLButtonElement>('[data-panel-view="Spec"]')!.click());
+    await choosePanelView(card, "Spec");
     expect(card.querySelector('pre')!.textContent).toContain('"id": "requests"');
   });
 
   it("opens and closes the full-screen panel through URL view callbacks", async () => {
     const { host, props, rerender } = await render();
     await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Requests menu"]')!.click(); });
-    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((el) => el.textContent === "View")!.click(); });
+    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((el) => el.textContent === "View full screen")!.click(); });
     expect(props.onView).toHaveBeenCalledWith("requests");
     await rerender({ view: "requests" });
     const dialog = document.querySelector('[role="dialog"]')!;
@@ -171,6 +174,8 @@ describe("PanelGrid", () => {
     expect(host.textContent).toContain("No requests here.");
     expect(host.querySelector('[role="status"]')).not.toBeNull();
     expect(host.textContent).not.toContain("Ask Pitot to fix it");
+    expect(host.textContent).not.toContain("Could not convert");
+    await act(async () => within(host).getByRole("button", { name: "View details" }).click());
     expect(host.textContent).toContain("Could not convert");
     expect(host.querySelector("strong")!.textContent).toBe("Checkout");
   });
@@ -258,7 +263,7 @@ it("resizes the full-screen chart, renders its title once and names close button
   await act(async () => { window.dispatchEvent(new Event("resize")); });
   expect(charts.calls.at(-1)!.height).toBe(height + 200);
   await rerender({ view: undefined });
-  await act(async () => host.querySelector<HTMLButtonElement>('[data-panel="requests"] [data-panel-view="Data"]')!.click());
+  await choosePanelView(host.querySelector('[data-panel="requests"]')!, "Data");
   expect(host.querySelector('[data-panel="requests"] table')).not.toBeNull();
 });
 

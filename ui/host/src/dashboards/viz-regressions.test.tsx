@@ -1,3 +1,4 @@
+import { choosePanelView } from "../../tests/panel-view";
 import {visualizations} from "../../tests/visualizations";
 import { statusInk } from "../../../panels/style";
 import { exactTimestamp, formatTimestamp } from "../../../format";
@@ -53,59 +54,15 @@ async function render(node: ReactNode) {
 }
 
 describe("visualization regressions", () => {
-  it.each(["stat", "gauge"] as const)("switches folded %s views through a checked menu radio group at 300 px", async viz => {
-    const measure = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, right: 300, top: 0, bottom: 200, width: 300, height: 200, toJSON() {} });
-    try {
-      const { host } = await render(<PanelCard panel={{ ...panel, viz }} title="Requests" result={result} loading={false} height={200} group="d" editing={false} agentAvailable onView={vi.fn()} onCopyLink={vi.fn()} onExplain={vi.fn()} />);
-      const open = async () => {
-        await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Requests menu"]')!.click());
-        await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
-      };
-      await open();
-      const choices = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
-      expect(choices().map(item => item.textContent)).toEqual(["Chart", "Data", "Spec"]);
-      expect(choices().map(item => item.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
-      expect(document.querySelector('[role="group"][aria-label="Requests view"]')?.contains(choices()[0])).toBe(true);
-      const items = [...document.querySelectorAll('[data-menu-item]')].map(item => item.textContent);
-      expect(items).toEqual(["Chart", "Data", "Spec", "View", "Explain in chat", "Copy link"]);
-      await act(async () => choices()[1].click());
-      expect(host.querySelector('[data-panel-data]')).not.toBeNull();
-      await open();
-      expect(choices().map(item => item.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
-      await act(async () => choices()[2].click());
-      expect(host.querySelector('[data-panel-spec]')).not.toBeNull();
-      await open();
-      await act(async () => choices()[0].click());
-      expect(host.querySelector('[data-panel-data]')).toBeNull();
-      expect(host.querySelector('[data-panel-spec]')).toBeNull();
-    } finally { measure.mockRestore(); }
-  });
-
   it.each(visualizations.flatMap(viz => [300, 600].map(width => ({ viz, width }))))("round trips $viz views through UI controls at $width px", async ({ viz, width }) => {
     const measure = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ width, height: 200 }));
     try {
       const { host } = await render(<PanelCard panel={{ ...panel, viz, content: "Text content" }} title="Panel" result={viz === "text" ? undefined : result} loading={false} height={200} group="d" editing={false} agentAvailable={false} onView={vi.fn()} onCopyLink={vi.fn()} onExplain={vi.fn()} />);
-      const content = viz === "text" ? "Content" : ["table", "logs", "traces", "log_patterns"].includes(viz) ? "Table" : "Chart";
-      const modes = viz === "text" ? [content, "Spec"] : [content, "Data", "Spec"];
-      const folded = width < 360 || viz === "text";
-      const controls = async () => {
-        if (folded) {
-          await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Panel menu"]')!.click());
-          await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull());
-        }
-        const choices = [...(folded ? document : host).querySelectorAll<HTMLButtonElement>('[data-panel-view]')];
-        expect(choices.map(item => item.textContent)).toEqual(modes);
-        return choices;
-      };
-      const choose = async (mode: string, selected: string) => {
-        const choices = await controls();
-        expect(choices.map(item => item.getAttribute(folded ? "aria-checked" : "aria-pressed"))).toEqual(modes.map(item => String(item === selected)));
-        await act(async () => choices[modes.indexOf(mode)].click());
-      };
-      for (const mode of modes.slice(1)) {
-        await choose(mode, content);
+      const modes = viz === "text" ? ["Spec"] as const : ["Data", "Spec"] as const;
+      for (const mode of modes) {
+        await choosePanelView(host, mode);
         expect(host.querySelector(mode === "Data" ? '[data-panel-data]' : '[data-panel-spec]')).not.toBeNull();
-        await choose(content, mode);
+        await choosePanelView(host, "Chart");
         expect(host.querySelector('[data-panel-data]')).toBeNull();
         expect(host.querySelector('[data-panel-spec]')).toBeNull();
         if (viz === "text") expect(host.textContent).toContain("Text content");
@@ -152,10 +109,25 @@ describe("visualization regressions", () => {
   });
   it("uses threshold-derived gauge bands and result direction", async () => {
     const p: Panel = { ...panel, viz: "gauge", min: 0, max: 200, thresholds: [{ value: 50, status: "warn" }, { value: 100, status: "bad" }] };
-    const { rerender } = await render(<GaugeViz panel={p} result={result} dark={false} height={200} />);
+    const { rerender } = await render(<GaugeViz panel={p} result={result} dark={false} />);
     expect(instance.setOption.mock.lastCall?.[0].graphic.filter((g: any) => g.type === "rect" && !g.id)).toHaveLength(3);
-    await rerender(<GaugeViz panel={p} result={{ ...result, better: "higher" }} dark={false} height={200} />);
+    await rerender(<GaugeViz panel={p} result={{ ...result, better: "higher" }} dark={false} />);
     expect(instance.setOption.mock.lastCall?.[0].graphic.filter((g: any) => g.type === "rect" && !g.id)).toHaveLength(2);
+  });
+  it("reserves at least 48px for the gauge meter in a short card", async () => {
+    const p: Panel = { ...panel, viz: "gauge" };
+    const { host } = await render(<div style={{ height: 80, display: "flex", flexDirection: "column" }}><GaugeViz panel={p} result={result} dark={false} /></div>);
+    const meter = host.querySelector<HTMLElement>('[role="img"]')!;
+    expect(meter.style.height).toBe("48px");
+    expect(getComputedStyle(meter.parentElement!).flexShrink).toBe("0");
+  });
+  it("keeps the source names when table columns otherwise have the same label", async () => {
+    const distinct: Frame = { columns: [
+      { name: "attributes['db.name']", type: "string", role: "dimension" },
+      { name: "resource['db.name']", type: "string", role: "dimension" },
+    ], values: [["app"], ["database"]], rows: 1 };
+    const { host } = await render(<TableViz panel={{ ...panel, viz: "table" }} result={{ ...result, frame: distinct }} />);
+    expect(Array.from(host.querySelectorAll("th"), header => header.textContent)).toEqual(["Attributes DB name", "Resource DB name"]);
   });
   it("keeps dimension cells nowrap with full titles and only the panel scrollbar", async () => {
     const service = "checkout-service-with-a-long-unbroken-name";
@@ -176,10 +148,10 @@ describe("visualization regressions", () => {
     const countFrame: Frame = { columns: [{ name: "count_distinct", type: "number", role: "measure", unit: "count" }], values: [[1]], rows: 1, totals: [1] };
     const r = { ...result, frame: countFrame };
     const p = { ...panel, unit: "ms" as const };
-    const { host } = await render(<><StatViz panel={p} result={r} /><TableViz panel={{ ...p, viz: "table" }} result={r} height={200} /><GaugeViz panel={{ ...p, viz: "gauge" }} result={r} dark={false} height={200} /><PanelData panel={p} result={r} /></>);
+    const { host } = await render(<><StatViz panel={p} result={r} /><TableViz panel={{ ...p, viz: "table" }} result={r} height={200} /><GaugeViz panel={{ ...p, viz: "gauge" }} result={r} dark={false} /><PanelData panel={p} result={r} /></>);
     expect(host.querySelector("tbody td p")!.textContent).toBe("1");
     expect(host.querySelector("[data-stat-value]")!.textContent).toBe("1");
-    expect(instance.setOption.mock.lastCall?.[0].graphic.find((g: any) => g.id === "gauge-value").style.text).toBe("1");
+    expect(host.querySelector("[data-gauge-value]")!.textContent).toBe("1");
     expect(document.querySelector('[data-panel-data] tbody td')!.textContent).toBe("1");
   });
   it.each([undefined, { ...frame, totals: undefined }])("hides window delta without previous totals (%s)", async (previous) => {
@@ -194,7 +166,7 @@ describe("visualization regressions", () => {
   });
   it.each(["bar", "timeseries", "gauge", "heatmap", "histogram", "scatter", "state_timeline", "service_map"] as const)("does not setOption again for an equal frame and new elapsed_ms (%s)", async (viz) => {
     const p = { ...panel, viz };
-    const node = (r: PanelResult) => viz === "bar" ? <BarViz panel={p} result={r} dark={false} height={200} /> : viz === "gauge" ? <GaugeViz panel={p} result={r} dark={false} height={200} /> : <Viz panel={p} result={r} dark={false} height={200} group="d" />;
+    const node = (r: PanelResult) => viz === "bar" ? <BarViz panel={p} result={r} dark={false} height={200} /> : viz === "gauge" ? <GaugeViz panel={p} result={r} dark={false} /> : <Viz panel={p} result={r} dark={false} height={200} group="d" />;
     const { rerender } = await render(node(result));
     expect(instance.setOption).toHaveBeenCalledTimes(viz === "service_map" ? 0 : 1);
     await rerender(node({ ...result, elapsed_ms: 99 }));
@@ -298,9 +270,10 @@ describe("visualization regressions", () => {
     expect(select.mock.calls).toEqual([["cart"], ["cart"]]);
   });
   it("uses interpolated chart labels, focusable descriptions, named loaders and non-scrolling chart bodies", async () => {
-    const { host } = await render(<PanelCard panel={{ ...panel, viz: "gauge", description: "Details" }} title="For cart" result={result} loading height={200} group="d" editing={false} agentAvailable={false} onView={vi.fn()} onCopyLink={vi.fn()} onExplain={vi.fn()} />);
+    const { host } = await render(<PanelCard panel={{ ...panel, viz: "gauge", description: "Summary. Extra details." }} title="For cart" result={result} loading height={200} group="d" editing={false} agentAvailable={false} onView={vi.fn()} onCopyLink={vi.fn()} onExplain={vi.fn()} />);
     expect(host.querySelector('[role="img"]')!.getAttribute("aria-label")).toBe("For cart: gauge");
-    expect(host.querySelector('[aria-label="For cart description"]')!.tagName).toBe("BUTTON");
+    expect(host.querySelector('[aria-label="For cart description"]')).toBeNull();
+    expect(host.querySelector("[data-panel-subtitle]")?.getAttribute("tabindex")).toBe("0");
     expect(host.querySelector('[aria-label="Refreshing"]')).not.toBeNull();
     expect(host.querySelector<HTMLElement>('[data-panel-body]')!.style.overflow).toBe("hidden");
   });

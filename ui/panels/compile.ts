@@ -72,7 +72,7 @@ function chartSeries(frame: Frame, panel: Panel) {
   const series = toSeries(frame);
   if (!frame.columns.some(column => column.role === "dimension")) {
     for (const item of series) {
-      item.name = displayLabel(frame.columns.find(c => c.name === item.name) ?? item.name, panel);
+      item.name = displayLabel(frame.columns.find(c => c.name === item.name) ?? item.name, panel, { peers: frame.columns });
     }
   }
   return visibleSeries(series, panel);
@@ -217,7 +217,7 @@ function middleEllipsis(text: string, width: number, measure: (text: string) => 
 export function barOption(panel: Panel, frame: Frame, theme: ChartTheme, size: ChartSize = { width: 500, height: 248 }): Option {
   const pivot = toCategories(frame);
   if (frame.columns.filter(c => c.role === "dimension").length < 2) {
-    for (const series of pivot.series) series.name = displayLabel(frame.columns.find(c => c.name === series.name) ?? series.name, panel);
+    for (const series of pivot.series) series.name = displayLabel(frame.columns.find(c => c.name === series.name) ?? series.name, panel, { peers: frame.columns });
   }
   const categories = pivot.categories;
   const { shown: series, hidden } = visibleSeries(pivot.series, panel);
@@ -270,7 +270,7 @@ export function barOption(panel: Panel, frame: Frame, theme: ChartTheme, size: C
 /** A gauge with its thresholds as coloured bands. */
 export type ChartSize = { width: number; height: number; measureText?: (text: string, font: string) => number };
 
-export function gaugeOption(panel: Panel, value: number | null, theme: ChartTheme, unit = panel.unit as string | undefined, size: ChartSize = { width: 270, height: 140 }): Option {
+export function gaugeOption(panel: Panel, value: number | null, theme: ChartTheme, unit = panel.unit as string | undefined, size: ChartSize = { width: 270, height: 140 }, { showValue = true }: { showValue?: boolean } = {}): Option {
   const min = panel.min ?? 0;
   const max = panel.max ?? 100;
   const bands = gaugeBands(panel, min, max, theme);
@@ -288,19 +288,20 @@ export function gaugeOption(panel: Panel, value: number | null, theme: ChartThem
     return width + (size.measureText?.(part, `${valueWeight} ${fontSize}px ${theme.font}`) ?? part.length * fontSize * .6);
   }, 0);
   const cueWidth = size.measureText?.(cue ?? "",`12px ${theme.font}`) ?? (cue?.length ?? 0) * 12 * .6;
-  const stacked = size.width < valueWidth + cueWidth + 16;
+  const stacked = showValue && size.width < valueWidth + cueWidth + 16;
   const compact = stacked && size.height < 78;
-  const top = Math.max(0, (size.height - (stacked ? 78 : 62)) / 2), trackY = compact ? 30 : top + (stacked ? 50 : size.height < 62 ? 32 : 34);
+  const top = Math.max(0, (size.height - (stacked ? 78 : 62)) / 2);
+  const trackY = showValue ? (compact ? 30 : top + (stacked ? 50 : size.height < 62 ? 32 : 34)) : cue ? 20 : 8;
   const trackWidth = Math.max(1, size.width - 8 - (compact ? cueWidth + 12 : 0)), fraction = Math.max(0, Math.min(1, ((value ?? min) - min) / (max - min || 1)));
   let start = 0;
   return {
     animation: false, textStyle: { fontFamily: theme.font, color: theme.text }, series: [],
     graphic: [
-      { id: "gauge-value", type: "text", left: 4, top, style: {
+      ...(showValue ? [{ id: "gauge-value", type: "text", left: 4, top, style: {
         text, fill: theme.text, fontSize: valueSize, fontWeight: valueWeight, fontFamily: theme.font,
         rich: { unit: { fontSize: unitSize, fontWeight: valueWeight, fontFamily: theme.font, verticalAlign: "middle", padding: [unitTopPadding, 0, 0, 0] } },
-      } },
-      ...(cue ? [{ type: "text", right: 4, top: compact ? 30 : top + (stacked ? 30 : 10), style: { text: cue, fill: status ? statusInk(status, theme.dark) : theme.muted, fontSize: 12, fontFamily: theme.font } }] : []),
+      } }] : []),
+      ...(cue ? [{ type: "text", right: 4, top: showValue ? (compact ? 30 : top + (stacked ? 30 : 10)) : 0, style: { text: cue, fill: status ? statusInk(status, theme.dark) : theme.muted, fontSize: 12, fontFamily: theme.font } }] : []),
       { id: "gauge-track", type: "rect", shape: { x: 4, y: trackY, width: trackWidth, height: 10, r: 5 }, style: { fill: theme.grid } },
       ...bands.map(([end, color],i) => { const x = start; start = end; return { type: "rect", shape: { x: 4 + x * trackWidth, y: trackY, width: (end - x) * trackWidth, height: 10, r: [i===0?5:0,i===bands.length-1?5:0,i===bands.length-1?5:0,i===0?5:0] }, style: { fill: mute(color) } }; }),
       { id: "gauge-fill", type: "rect", shape: { x: 4, y: trackY, width: fraction * trackWidth, height: 10, r: 5 }, style: { fill: status ? theme.status[status] : seriesSlot(0, theme.dark) } },

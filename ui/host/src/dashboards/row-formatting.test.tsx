@@ -13,7 +13,6 @@ import { RowPanel } from "./viz/row-panel";
 import { StateTimelineViz } from "./viz/state-timeline";
 import { ok, warn, bad, surfaces } from "../../../tokens";
 import { chart } from "../../../theme";
-import { PanelSpec } from "./inspect";
 import { RowText } from "./viz/cell-text";
 
 const contrastRatio=(a:string,b:string)=>{const x=relativeLuminance(a),y=relativeLuminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
@@ -58,7 +57,7 @@ it.each([false,true])("collector sync: state legend labels reach 4.5:1 in both t
 it.each([false,true])("highlight chip explains soft marks and constant namespace in subtitle, dark=%s", async dark=>{
  await mount(<PanelCard panel={panel} title={panel.title} result={result} loading={false} height={350} group="g" editing={false} agentAvailable={false} onView={()=>{}} onCopyLink={()=>{}} onExplain={()=>{}}/>,dark);
  expect(host.querySelector("[data-highlight-term]")?.textContent).toBe("highlight: error");
- expect(host.querySelector("[data-panel-subtitle]")?.textContent).toBe("logs · otel-demo");
+ expect(host.querySelector("[data-panel-subtitle]")).toBeNull();
  expect([...host.querySelectorAll("thead th")].map(e=>e.textContent)).not.toContain("Namespace");
  expect([...host.querySelectorAll("thead th")].map(e=>e.textContent)).toContain("Severity");
  const mark=host.querySelector<HTMLElement>("mark")!;
@@ -69,7 +68,7 @@ it.each([false,true])("log body owns remaining width, clamps then expands; trace
  await mount(<RowPanel panel={panel} result={result} height={350} dark={dark}/>,dark);
  const row=host.querySelector<HTMLTableRowElement>("tbody tr")!;
  const text=row.querySelector<HTMLElement>("[data-row-text]")!;
- expect(text.style.maxHeight).toBe("36px"); expect(text.style.whiteSpace).toBe("normal");
+ expect(text.style.maxHeight).toBe("1.5em"); expect(text.style.whiteSpace).toBe("normal");
  expect(host.querySelector<HTMLTableColElement>('col[data-field="body"]')?.style.width).toBe("");
  expect(host.querySelector<HTMLTableColElement>('col[data-field="time"]')?.style.width).toBe("146px");
  expect(host.querySelector<HTMLTableColElement>('col[data-field="severity"]')?.style.width).toBe("90px");
@@ -122,7 +121,7 @@ it.each([false,true])("formatted status badges use readable text and soft backgr
  }
 });
 
-it.each([false,true])("spec, highlighted rows and nested template chips reach text AA on composited surfaces, dark=%s",async dark=>{
+it.each([false,true])("highlighted rows and nested template chips reach text AA on composited surfaces, dark=%s",async dark=>{
  const surface=chart[dark?"dark":"light"].surface;
  await mount(<RowText text="ERROR failed <*> <str> <num>" template highlight="<*>"/>,dark);
  const row=host.querySelector<HTMLElement>("[title]")!;
@@ -136,9 +135,6 @@ it.each([false,true])("spec, highlighted rows and nested template chips reach te
   }
   expect(contrastRatio(toHex(ink),background)).toBeGreaterThanOrEqual(4.5);
  }
- await mount(<PanelSpec panel={{id:"p",title:"Spec",viz:"stat",min:1,query:{from:"spans",measures:["count()"]}}} dark={dark}/>,dark);
- const pre=host.querySelector<HTMLElement>("pre")!;
- for(const token of host.querySelectorAll<HTMLElement>("[data-json-token]")) expect(contrastRatio(toHex(token.style.color||pre.style.color),surface)).toBeGreaterThanOrEqual(4.5);
 });
 
 it.each([false,true])("semantic table ink reaches 4.5:1, severity badge uses text tokens, dark=%s",async dark=>{
@@ -168,7 +164,7 @@ it.each([false,true])("short OTLP labels, full titles and isolated service/count
  const value=service.querySelector<HTMLElement>("[title]")!;
  expect(value.title).toBe(services[0]);expect(value.style.textOverflow).toBe("ellipsis");expect(value.style.overflow).toBe("hidden");expect(value.style.whiteSpace).toBe("nowrap");
  const count=host.querySelector<HTMLElement>('tbody td[data-field="count"]')!;
- expect(count.style.textAlign).toBe("right");expect(parseFloat(count.style.paddingLeft)).toBeGreaterThanOrEqual(12);expect(count.style.overflow).toBe("hidden");
+ expect(count.style.textAlign).toBe("right");expect(count.style.paddingLeft).toBe("");
  expect(host.querySelector<HTMLTableColElement>('col[data-field="count"]')?.style.width).toBe("140px");
 });
 
@@ -180,7 +176,7 @@ it.each([false,true])("one padded muted footer stacks distinct data notes outsid
  const body=host.querySelector<HTMLElement>("[data-panel-body]")!,footer=host.querySelector<HTMLElement>("[data-panel-notes]")!;
  expect(footer).not.toBeNull();expect(body.classList.contains("dashboard-panel-padding")).toBe(true);expect(footer.classList.contains("dashboard-panel-padding")).toBe(true);
  const notes=[...footer.querySelectorAll<HTMLElement>("[data-panel-note]")];
- expect(host.querySelector("[data-panel-subtitle]")?.textContent).toContain("click to open trace");
+ expect(host.querySelector("[data-panel-subtitle]")).toBeNull();
  expect(notes.map(n=>n.textContent)).toEqual(["Truncated: showing limited data",note,"Annotation service scope is limited."]);
  for(const n of notes){expect(n.style.fontSize).toBe("var(--mantine-font-size-xs)");expect(n.style.color).toBe("var(--mantine-color-dimmed)");}
  expect(host.textContent).not.toContain("Showing 2 rows.");

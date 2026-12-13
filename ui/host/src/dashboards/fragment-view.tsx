@@ -2,7 +2,7 @@ import { Notice } from "@labstack/ui";
 import { Box, Stack, Text } from "@mantine/core";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { panelFragment, fragmentTitle, type PanelFragment } from "../../../panels/fragment";
-import { resolvedVariables, interpolate } from "../../../panels/variables";
+import { canClearVariable, resolvedVariables, interpolate } from "../../../panels/variables";
 import type { Panel, Selection, VarValue } from "../../../panels/types";
 import type { QueryBody } from "./api";
 import type { DrillClient } from "./drill-client";
@@ -15,7 +15,7 @@ import { TraceDetailView } from "./trace/detail";
 import { useVariableOptions, type VariableResolver } from "./use-variables";
 import { useBrushZoom } from "./use-brush-zoom";
 import { drillSelection, panelHandlers } from "./panel-handlers";
-import { fragmentPanelHeight, useWindowHeight } from "./layout";
+import { fragmentPanelHeight, fullscreenPanelHeight, useWindowHeight } from "./layout";
 import { usePanelViewFocus } from "./use-panel-view-focus";
 const unavailableOptions: VariableResolver = async () => { throw new Error("Variable options unavailable"); };
 
@@ -109,11 +109,11 @@ export function FragmentView({ fragment, dark, onQuery, drillClient, resolveVari
     if (selected.vars !== vars) void query(selected.vars);
     setTarget(selected.target);
   };
-  const card = (panel: Panel, cardHeight: number, fullscreen = false) => <PanelCard panel={panel} title={interpolate(panel.title, resolvedVars)} result={shown.results.find(r => r.id === panel.id)}
+  const card = (panel: Panel, cardHeight: number | undefined, fullscreen = false) => <PanelCard panel={panel} title={interpolate(panel.title, resolvedVars)} result={shown.results.find(r => r.id === panel.id)}
     suspended={!fullscreen && panel.id === view}
     menuRef={!fullscreen ? node => { if (node) menus.current.set(panel.id, node); else menus.current.delete(panel.id); } : undefined}
     group={group} height={cardHeight} loading={pending} staleAt={staleAt} editing={false} agentAvailable={false} vars={resolvedVars}
-    range={panel.time?.range ?? time.range} compare={time.compare === "previous_period"} onVariable={setVariable}
+    range={panel.time?.range ?? time.range} compare={time.compare === "previous_period"} onVariable={setVariable} clearableVariables={spec.variables?.filter(canClearVariable).map(v => v.name)}
     {...panelHandlers(panel, shown.results.find(r => r.id === panel.id), setVariable, selection => point(panel, selection))}
     onZoom={zoom} zoomed={zoomed} onZoomReset={resetZoom} onView={hostDisplayMode === undefined || onDisplayMode ? () => void openView(panel.id) : undefined} traceLinks="button" />;
   const viewed = spec.panels.find(p => p.id === view);
@@ -127,10 +127,10 @@ export function FragmentView({ fragment, dark, onQuery, drillClient, resolveVari
     {shown.trace && <TraceDetailView result={shown.trace} dark={dark} />}
     </Stack></Box>
     {hostFocused && viewed && <Box data-fragment-fullscreen role="region" aria-label={interpolate(viewed.title, resolvedVars)} tabIndex={-1} ref={focusedRegion} h="calc(100vh - 32px)">
-      {card(viewed, Math.max(40, windowHeight - 80), true)}
+      {card(viewed, fullscreenPanelHeight(viewed, windowHeight - 80), true)}
     </Box>}
     {hostDisplayMode !== "fullscreen" && <PanelFullscreen opened={Boolean(viewed)} onClose={closeView} title={viewed ? interpolate(viewed.title, resolvedVars) : "Panel"} escapeEnabled={!target} returnFocusTo={() => viewFocus.restore(focusedPanel.current) ?? menus.current.get(focusedPanel.current ?? "")}>
-      {viewed && <Box h="calc(100vh - 120px)">{card(viewed, Math.max(40, windowHeight - 140), true)}</Box>}
+      {viewed && <Box h="calc(100vh - 120px)">{card(viewed, fullscreenPanelHeight(viewed, windowHeight - 140), true)}</Box>}
     </PanelFullscreen>}
     <DrillDrawer client={drillClient} spec={spec} time={time} vars={resolvedVars} target={target} onChange={setTarget} />
 

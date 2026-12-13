@@ -339,6 +339,8 @@ describe("ExplorePage", () => {
     const { ui, type, click, wait } = await render();
     await type("spans | count()");
     await click("Run");
+    await wait(() => expect(ui.getByText("This query could not run.")).toBeTruthy());
+    await click("View details");
     await wait(() => expect(ui.getByText(/Query timed out/)).toBeTruthy());
   });
 

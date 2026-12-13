@@ -45,7 +45,7 @@ function compareBuckets(a: Record<string, Cell>, b: Record<string, Cell>): numbe
 }
 
 export function analysisSummary(panel: Panel, result: PanelResult): string {
-  const columns = (result.frame?.columns ?? []).map(column => displayLabel(column, panel)).join(", ");
+  const columns = (result.frame?.columns ?? []).map(column => displayLabel(column, panel, { peers: result.frame?.columns })).join(", ");
   return `${panel.title}: ${result.frame?.rows ?? 0} rows; ${columns}${result.frame?.truncated ? ", limited data" : ""}`;
 }
 

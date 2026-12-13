@@ -1,7 +1,7 @@
 {
   "view": {
     "kind": "preset",
-    "key": "47b805b3e8d6f11bc808c22e5bc643280996b5bf1bc4aa51f43bf7e924f45070"
+    "key": "862e2f8428fe2fcca7c07b2ef697590de4f7fecbc61296a99215c3efd1900be0"
   },
   "dashboard": {
     "version": 1,
@@ -39,7 +39,6 @@
         "title": "Log events",
         "viz": "logs",
         "width": 12,
-        "height": "l",
         "query": {
           "from": "logs",
           "where": [

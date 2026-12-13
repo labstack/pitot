@@ -1,6 +1,88 @@
 /* Shared panel and dashboard integration rules. */
-.dashboard-grid {
-  min-height: 420px;
+.dashboard-panel-editing {
+  outline: 1px dashed var(--labstack-focus);
+  outline-offset: -1px;
+}
+
+[data-panel-edit-selected] {
+  outline: 2px solid var(--labstack-focus);
+  outline-offset: -2px;
+}
+
+.panel-drag { cursor: grab; }
+
+.panel-drag-icon {
+  display: flex;
+  cursor: grab;
+  flex-shrink: 0;
+  color: var(--mantine-color-text);
+}
+
+.dashboard-panel-intrinsic { display: flow-root; }
+
+.dashboard-chart-hint {
+  position: absolute;
+  inset: auto 16px 2px;
+  pointer-events: none;
+  color: var(--mantine-color-dimmed);
+  background: var(--mantine-color-default);
+}
+
+.dashboard-table-scroll-fade {
+  position: absolute;
+  inset-inline-end: 16px;
+  width: 20px;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(to right, transparent, var(--mantine-color-default));
+}
+
+.dashboard-table-scroll-fade[data-column-edge] {
+  background: linear-gradient(to right, transparent, var(--mantine-color-default) 28px);
+}
+
+.dashboard-table-more-columns {
+  position: absolute;
+  inset-inline-end: 16px;
+  z-index: 2;
+}
+
+@media (max-width: 48em) {
+  .dashboard-table-scroll-fade {
+    display: none;
+  }
+}
+
+.dashboard-health-metric + .dashboard-health-metric {
+  border-inline-start: 1px solid var(--labstack-border-soft);
+  padding-inline-start: var(--mantine-spacing-sm);
+}
+
+@media (max-width: 36em) {
+  .dashboard-health-metric + .dashboard-health-metric {
+    border-inline-start: 0;
+    padding-inline-start: 0;
+  }
+}
+
+/* In a fixed-height panel, CopyCode's own scroll region fits under its button. */
+[data-panel-body] > [data-panel-spec] {
+  height: 100%;
+}
+
+[data-panel-body] > [data-panel-spec] > .mantine-Stack-root {
+  height: 100%;
+}
+
+[data-panel-spec] [data-labstack-copy-code="multiline"] {
+  /* CopyCode currently sets its 20rem cap inline. */
+  max-height: none !important;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.dashboard-table td[data-field] {
+  font-variant-numeric: tabular-nums;
 }
 
 .dashboard-table {
@@ -13,11 +95,18 @@
   white-space: nowrap;
 }
 
-/* Text shrinks into leftover space, but keeps enough to recognize a name;
-   past that the table scrolls. */
+/* Panel tables scroll before shrinking identifiers. Log and trace columns
+   keep their specific widths and allow their long text to truncate. */
 .dashboard-table td:has(> .dashboard-dimension-nowrap) {
-  max-width: 0;
   min-width: 14ch;
+}
+
+.dashboard-table-box[data-viz="table"] td:is([data-field="namespace"], [data-field="reporting"], [data-field="mountpoint"]):has(> .dashboard-dimension-nowrap) {
+  min-width: 0;
+}
+
+.dashboard-table-box:is([data-viz="logs"], [data-viz="traces"]) td:has(> .dashboard-dimension-nowrap) {
+  max-width: 0;
 }
 
 .dashboard-table .mantine-Badge-root {
@@ -36,14 +125,33 @@
   opacity: 0.14;
 }
 
-.react-grid-item > .react-resizable-handle {
-  opacity: 0;
-  transition: opacity 150ms ease;
+.dashboard-grid-editing .react-grid-item > .react-resizable-handle {
+  inline-size: 24px;
+  block-size: 24px;
+  padding: 0;
+  right: 2px;
+  bottom: calc(var(--dashboard-grid-gap) + 2px);
+  z-index: 2;
+  opacity: 1;
+  background: none;
 }
 
-.react-grid-item:hover > .react-resizable-handle,
-.react-grid-item:focus-within > .react-resizable-handle {
-  opacity: 0.55;
+.dashboard-grid-editing .react-grid-item > .react-resizable-handle::after {
+  content: "";
+  position: absolute;
+  inset: auto 5px 5px auto;
+  width: 12px;
+  height: 12px;
+  border: 0 solid var(--mantine-color-text);
+  border-right-width: 2px;
+  border-bottom-width: 2px;
+  opacity: 0.7;
+}
+
+.dashboard-save-layout:disabled {
+  background-color: color-mix(in srgb, var(--mantine-primary-color-filled) 78%, var(--mantine-color-body));
+  border-color: transparent;
+  color: color-mix(in srgb, var(--button-color) 65%, transparent);
 }
 
 /* Remove when Canon ships the shared code font rule. */
@@ -153,4 +261,16 @@ code { font-family: var(--mantine-font-family-monospace); }
    scrolls inside its box. */
 .dashboard-table th [data-labstack-sort-header] > span:first-child {
   white-space: nowrap;
+}
+
+.dashboard-table svg { vertical-align: middle; }
+.dashboard-table th { white-space: nowrap; }
+
+@media (pointer: fine) {
+  .dashboard-table :is(.trace-id-copy button, .dashboard-table-row-action) {
+    width: 21px;
+    min-width: 21px;
+    height: 21px;
+    min-height: 21px;
+  }
 }

@@ -1,7 +1,7 @@
 import { assertLoadingState } from "../catalog/loading";
 import { Box } from "@mantine/core";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
 import { panels, results, invalidResult } from "../catalog/fixtures";
 import { PanelCard } from "./panel-card";
 
@@ -77,21 +77,30 @@ export const LoadingSmallTable: Story = { ...loading("services", "table"), args:
 export const LoadingLogs: Story = loading("logs", "table");
 export const Empty: Story = { args: { result: { id: "requests", status: "empty", diagnosis: "No requests in this time range.", elapsed_ms: 18 } } };
 export const Error: Story = { args: { result: { id: "requests", status: "error", error: "The telemetry query timed out. Try a shorter time range.", elapsed_ms: 3000, request_error: ["requests"], retryable: true } } };
-export const Data: Story = { args: { initialView: "Data" }, play: async ({ canvas, userEvent }) => {
+export const Data: Story = { args: { initialView: "Data" }, play: async ({ canvas, canvasElement, userEvent }) => {
   await expect(await canvas.findByRole("table")).toBeVisible();
-  await userEvent.click(canvas.getByRole("button", { name: /^Spec$/ }));
-  await userEvent.click(canvas.getByRole("button", { name: /^Data$/ }));
+  const screen = within(canvasElement.ownerDocument.body);
+  await userEvent.click(canvas.getByRole("button", { name: / menu$/ }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "View spec" }));
+  await expect(await canvas.findByRole("button", { name: "Copy spec" })).toBeVisible();
+  await userEvent.click(canvas.getByRole("button", { name: / menu$/ }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "View data" }));
   await expect(await canvas.findByRole("table")).toBeVisible();
 } };
 
-export const Invalid: Story = { args: { result: invalidResult }, play: async ({ canvas }) => {
+export const Invalid: Story = { args: { result: invalidResult }, play: async ({ canvas, userEvent }) => {
+  await expect(canvas.queryByText("Unknown field: request_total", { exact: true })).not.toBeInTheDocument();
+  await userEvent.click(await canvas.findByRole("button", { name: "View details" }));
   await expect(canvas.getByText("Unknown field: request_total", { exact: true })).toBeVisible();
   await expect(canvas.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
 } };
-export const InvalidDataTab: Story = { args: { result: invalidResult, initialView: "Data" }, play: async ({ canvas, userEvent, args }) => {
+export const InvalidDataTab: Story = { args: { result: invalidResult, initialView: "Data" }, play: async ({ canvas, canvasElement, userEvent, args }) => {
   await expect(canvas.getByText("Unknown field: request_total", { exact: true })).toBeVisible();
   await expect(canvas.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
-  await userEvent.click(canvas.getByRole("button", { name: /^Data$/ }));
+  const screen = within(canvasElement.ownerDocument.body);
+  await userEvent.click(canvas.getByRole("button", { name: / menu$/ }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "View chart" }));
+  await expect(await canvas.findByText("This panel is invalid")).toBeVisible();
   await expect(args.onRetry).not.toHaveBeenCalled();
 } };
 

@@ -7,13 +7,14 @@ import { frameRows } from "../../../../panels/rows";
 import { statusFor } from "../../../../panels/thresholds";
 
 const panels: Panel[] = [
-  { id: "check_states", title: "Is it reachable?", viz: "state_timeline" },
+  { id: "check_states", title: "Reachability", viz: "state_timeline" },
   { id: "service_map", title: "Services and external dependencies", viz: "service_map" },
-  { id: "hosts", title: "Is anything running out? Hosts", viz: "table" },
-  { id: "versions", title: "What changed?", viz: "table" },
+  { id: "hosts", title: "Hosts", viz: "table" },
+  { id: "versions", title: "Service versions", viz: "table" },
+  { id: "service_health", title: "Service health", viz: "health" },
 ];
 
-test("default system overview shows all six self-observation scenarios within two refreshes", async ({ page }) => {
+test("default system overview shows all six self-observation scenarios within two refreshes", async ({ page }, info) => {
   test.setTimeout(60_000); // Two of the default dashboard's 30-second intervals.
   // Reuse the seed's exact end, so time spent in global setup or other specs
   // cannot turn the live fixtures into stopped sources. Timers still run.
@@ -57,6 +58,14 @@ test("default system overview shows all six self-observation scenarios within tw
     for (const result of body) results.set(result.id, result);
   }
 
+  const health = page.locator(cardSelector("service_health"));
+  const legend = health.getByText(/^\d+ unhealthy$/);
+  await expect.poll(() => legend.evaluate(el => {
+    const card = el.closest("[data-panel-mode]")!;
+    const body = el.closest("[data-panel-body]")!;
+    return Math.round(Math.min(card.getBoundingClientRect().bottom, body.getBoundingClientRect().bottom) - el.getBoundingClientRect().bottom);
+  })).toBeGreaterThanOrEqual(0);
+
   const hosts = page.locator(cardSelector("hosts"));
   await hosts.scrollIntoViewIfNeeded();
   const full = hosts.locator("tbody tr").filter({ has: page.locator('td[data-field="host"]').getByText("disk-full-host", { exact: true }) });
@@ -69,6 +78,34 @@ test("default system overview shows all six self-observation scenarios within tw
   await expect(stopped.locator('[data-field="reporting"]')).toHaveText("not reporting");
   await expect(stopped.locator('[data-field="status"]')).toHaveText("100");
   await expect(stopped.locator('[data-field="status"] svg')).toHaveCount(1);
+
+  if (info.project.use.viewport?.width === 1440) {
+    const fade = hosts.locator(".dashboard-table-scroll-fade");
+    await expect(fade).toBeVisible();
+    const cardBox = (await hosts.boundingBox())!;
+    const fadeBox = (await fade.boundingBox())!;
+    const screenshot = (await hosts.screenshot({ scale: "css", animations: "disabled" })).toString("base64");
+    // Compare the straight bottom border under the fade with the same
+    // border away from the fade. The rounded corners are outside this range.
+    const unbroken = await page.evaluate(async ({ screenshot, from, to }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${screenshot}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = 1;
+      const context = canvas.getContext("2d")!;
+      context.drawImage(image, 0, image.height - 1, image.width, 1, 0, 0, image.width, 1);
+      const row = context.getImageData(0, 0, image.width, 1).data;
+      const border = row.slice(Math.floor(image.width / 2) * 4, Math.floor(image.width / 2) * 4 + 4);
+      return row.slice(from * 4, to * 4).every((channel, index) => channel === border[index % 4]);
+    }, { screenshot, from: Math.ceil(fadeBox.x - cardBox.x), to: Math.floor(fadeBox.x - cardBox.x + fadeBox.width) });
+    expect(unbroken).toBe(true);
+    const more = hosts.getByRole("button", { name: "Show more columns" });
+    await more.click();
+    const scrollport = hosts.locator("[data-panel-table-scroll]");
+    await expect.poll(() => scrollport.evaluate(el => el.scrollWidth - el.clientWidth - el.scrollLeft)).toBeLessThanOrEqual(1);
+  }
 
   const map = page.locator(cardSelector("service_map"));
   await map.scrollIntoViewIfNeeded();

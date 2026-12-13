@@ -185,7 +185,7 @@ describe("DashboardPage", () => {
   });
   it("returns f to its original panel control through the shared View transition",async()=>{
     const {host,onSearch,rerender}=await render();
-    const control=host.querySelector<HTMLButtonElement>('[data-panel="latency"] [data-panel-view="Data"]')!;
+    const control=host.querySelector<HTMLButtonElement>('[data-panel="latency"] [aria-label$=" menu"]')!;
     control.focus();await act(async()=>control.dispatchEvent(new KeyboardEvent('keydown',{key:'f',bubbles:true,cancelable:true})));
     await rerender(onSearch.mock.lastCall![0]);
     await act(async()=>document.querySelector<HTMLButtonElement>('[aria-label="Close panel view"]')!.click());
@@ -198,11 +198,11 @@ describe("DashboardPage", () => {
     const before=queryBodies.length;await key(toolbar,"r");await vi.waitFor(()=>expect(queryBodies).toHaveLength(before+1));await settle(client);
     await key(toolbar,"e");await vi.waitFor(()=>expect(onSearch).toHaveBeenCalledExactlyOnceWith({edit:"1"}));onSearch.mockClear();
     await key(toolbar,"f");expect(onSearch).not.toHaveBeenCalled();
-    await key(host.querySelector<HTMLElement>('[data-panel="latency"] [data-panel-view="Data"]')!,"f");
+    await key(host.querySelector<HTMLElement>('[data-panel="latency"] [aria-label$=" menu"]')!,"f");
     await vi.waitFor(()=>expect(onSearch).toHaveBeenCalledExactlyOnceWith({view:"latency"},false));
   });
   it("ignores modified and repeated dashboard keys",async()=>{
-    const {host,onSearch}=await render();const panel=host.querySelector<HTMLElement>('[data-panel="latency"] [data-panel-view="Data"]')!;
+    const {host,onSearch}=await render();const panel=host.querySelector<HTMLElement>('[data-panel="latency"] [aria-label$=" menu"]')!;
     for(const extra of [{ctrlKey:true},{metaKey:true},{altKey:true},{shiftKey:true},{repeat:true}])await key(panel,"e",extra);
     expect(onSearch).not.toHaveBeenCalled();
   });

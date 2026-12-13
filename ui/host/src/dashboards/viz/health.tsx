@@ -1,6 +1,7 @@
 import { Anchor, Box, Group, Progress, SimpleGrid, Stack, Text } from "@mantine/core";
-import { healthColor, statusHex } from "../../../../chart";
-import { integer } from "../../../../format";
+import { StatusBadge } from "@labstack/ui";
+import { statusHex } from "../../../../chart";
+import { integer, plural } from "../../../../format";
 import type { AnalysisProps } from "./analysis-chart";
 import { frameRows } from "../../../../panels/rows";
 import { worstHealthServices } from "../../../../panels/rollups";
@@ -26,10 +27,12 @@ export function HealthViz({ panel, result, dark, onSelect, onPoint, onVariable, 
     const { namespace, service } = row;
     onPoint({ namespace, dimensions: { service, namespace } });
   } : selectVariable && ((row: typeof worst[number]) => selectVariable(panel.click?.set_variable === "namespace" ? row.namespace : row.service));
-  return <Stack gap="sm" style={{ flex: "1 1 auto", minHeight: 0 }} role="region" aria-label={`Service health: ${empty ? "No data" : health}; ${data?.service_count ?? 0} services`}>
-    <SimpleGrid cols={2} spacing="sm" data-health-tiles style={{ flex: "1 1 auto", minHeight: 0 }}>
-      <Metric label="Health" value={<Group component="span" gap={6} title="Degraded at 1% request errors or 750 ms p95. Unhealthy at 5% or 2,000 ms p95."><HealthShape health={health} />{empty ? "No data" : health.charAt(0).toUpperCase() + health.slice(1)}</Group>}
-        color={healthColor(health)} hint={empty ? "No telemetry in this window" : `${integer.format(data.service_count)} services${health === "unhealthy" ? " · Unhealthy at 5% request errors or 2 s p95" : ""}`}>
+  const serviceCount = plural(data?.service_count ?? 0, "service");
+  const tone = health === "unhealthy" ? "danger" : health === "degraded" ? "warning" : health === "healthy" ? "success" : "neutral";
+  return <Stack gap="sm" style={{ flex: "0 0 auto", minHeight: 0 }} role="region" aria-label={`Service health: ${empty ? "No data" : health}; ${serviceCount}`}>
+    <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm" data-health-tiles style={{ flex: "0 0 auto", minHeight: 0 }}>
+      <Metric label="Health" value={<StatusBadge tone={tone}>{empty ? "No data" : health.charAt(0).toUpperCase() + health.slice(1)}</StatusBadge>}
+        hint={empty ? "No telemetry in this window" : serviceCount}>
         {worst.length > 0 && <Box style={{ overflowY: "auto", minHeight: 0 }}>
           {worst.map(service => {
             const errorTone = service.errorRate === null ? undefined : service.errorRate >= 5 ? "bad" : service.errorRate >= 1 ? "warn" : undefined;
@@ -47,8 +50,8 @@ export function HealthViz({ panel, result, dark, onSelect, onPoint, onVariable, 
           })}
         </Box>}
       </Metric>
-      <Metric label="Request errors" value={rate === null ? "—" : <>{rate.toFixed(2)}<span className="stat-unit">%</span></>} color={rate !== null && rate >= 1 ? "bad" : undefined}
-        hint={empty ? undefined : `${integer.format(data.request_errors)} errors in ${integer.format(data.requests)} requests across ${integer.format(data.service_count)} ${data.service_count === 1 ? "service" : "services"}`}>
+      <Metric label="Request errors" value={rate === null ? "—" : <>{rate.toFixed(2)}<span className="stat-unit">%</span></>}
+        hint={empty ? undefined : `${integer.format(data.request_errors)} errors in ${integer.format(data.requests)} requests across ${serviceCount}`}>
         {!empty && data.error_trend.length > 1 && <HealthTrend values={data.error_trend} color={status.bad} />}
       </Metric>
     </SimpleGrid>
@@ -59,7 +62,7 @@ export function HealthViz({ panel, result, dark, onSelect, onPoint, onVariable, 
         <Progress.Section value={data.counts.unhealthy / total * 100} color="bad" aria-label="Unhealthy" />
         {data.counts.unknown > 0 && <Progress.Section value={data.counts.unknown / total * 100} color="gray" aria-label="Unknown" />}
       </Progress.Root>
-      <Group mt={2} gap="md">
+      <Group mt={2} gap="sm" style={{ rowGap: 4 }}>
         {(["healthy", "degraded", "unhealthy", "unknown"] as const).filter(health => health !== "unknown" || data.counts.unknown > 0).map(health => <Group key={health} gap={6}>
           <HealthShape health={health} /><Text c="dimmed" size="xs">{`${data.counts[health]} ${health}`}</Text>
         </Group>)}

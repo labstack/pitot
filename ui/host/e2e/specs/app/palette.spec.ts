@@ -2,6 +2,25 @@ import { test, expect } from "../../fixtures/test";
 
 const traceId = "0123456789abcdef0123456789abcdef";
 
+test("closes phone navigation when the palette starts a new chat on the chat page", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/auth/status", async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), agent_available: true } });
+  });
+  await page.goto("/chat");
+  const navigation = page.getByRole("button", { name: "Open navigation" });
+  await navigation.click();
+  const drawer = page.getByRole("dialog").filter({ has: page.getByRole("navigation", { name: "Navigation" }) });
+  await expect(drawer).toBeVisible();
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog", { name: "Search or jump to" });
+  await palette.getByRole("option", { name: "New chat", exact: true }).click();
+  await expect(page).toHaveURL(/\/chat$/);
+  await expect(drawer).toBeHidden();
+  await expect(page.getByRole("textbox", { name: "Message Pitot" })).toBeVisible();
+});
+
 test("keeps palette search steady and opens services, trace IDs and unsent drafts", async ({ page }) => {
   const chatPosts: string[] = [];
   page.on("request", request => {

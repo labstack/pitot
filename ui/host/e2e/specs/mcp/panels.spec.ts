@@ -2,6 +2,29 @@ import { test, expect } from "../../fixtures/test";
 import recordings from "../../data/mcp.json" with { type: "json" };
 
 for (const theme of ["light", "dark"] as const) test.describe(theme, () => {
+  test("composites the transparent iframe onto the host surface", async ({ mcpHost, page }) => {
+    const frame = await mcpHost("overview", theme);
+    await expect(frame.locator("html")).toHaveCSS("color-scheme", theme);
+    const iframe = page.locator("iframe");
+    await expect(iframe).toHaveCSS("color-scheme", theme);
+    const { x, y } = (await iframe.boundingBox())!;
+    const screenshot = (await page.screenshot({ scale: "css" })).toString("base64");
+    const { pixel, ground } = await page.evaluate(async ({ screenshot, x, y }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${screenshot}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d")!;
+      context.drawImage(image, x + 3, y + 3, 1, 1, 0, 0, 1, 1);
+      const pixel = [...context.getImageData(0, 0, 1, 1).data];
+      context.fillStyle = getComputedStyle(document.body).backgroundColor;
+      context.fillRect(0, 0, 1, 1);
+      return { pixel, ground: [...context.getImageData(0, 0, 1, 1).data] };
+    }, { screenshot, x, y });
+    expect(pixel).toEqual(ground);
+  });
+
   test("announces loading before the host delivers a result", async ({ mcpHost, page }) => {
     const frame = await mcpHost("overview", theme, { hold: true });
     await expect(frame.getByRole("status").filter({ hasText: "Loading panel view" })).toBeVisible();
@@ -16,6 +39,8 @@ for (const theme of ["light", "dark"] as const) test.describe(theme, () => {
       const main = frame.getByRole("main", { name: "Pitot analysis view" });
       await expect(main).toBeVisible();
       await expect(frame.locator("html")).toHaveAttribute("data-mantine-color-scheme", theme);
+      await expect(frame.locator("html")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(frame.locator("body")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await expect(frame.getByRole("status").filter({ hasText: "Loading panel view" })).toHaveCount(0);
       for (const panel of recordings[scenario].result.structuredContent.dashboard.panels) await expect(main.getByText(panel.title, { exact: true })).toBeVisible();
       if (scenario === "overview") {

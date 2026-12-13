@@ -1,3 +1,4 @@
+import { choosePanelView } from "../../tests/panel-view";
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { within } from "@testing-library/dom";
@@ -43,7 +44,7 @@ afterEach(async()=>{await act(async()=>cleanup.splice(0).forEach(fn=>fn()));vi.r
 async function render(panel:Panel=p,result:PanelResult=r,onSelect:((value:string)=>void)|undefined=undefined,vars?:Record<string,string>,onVariable?: (name:string,value:string)=>void,staleAt?:number) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true);
   const host=document.createElement("div");document.body.append(host);const root=createRoot(host);cleanup.push(()=>root.unmount());
-  await act(async()=>root.render(<MantineProvider env="test"><PanelCard panel={panel} title={panel.title} result={result} staleAt={staleAt} loading={false} height={300} group="g" editing={false} agentAvailable={false} onView={vi.fn()} onCopyLink={vi.fn()} onExplain={vi.fn()} onSelect={onSelect} vars={vars} onVariable={onVariable}/></MantineProvider>));
+  await act(async()=>root.render(<MantineProvider env="test"><PanelCard panel={panel} title={panel.title} result={result} staleAt={staleAt} loading={false} height={300} group="g" editing={false} agentAvailable={false} onView={vi.fn()} onCopyLink={vi.fn()} onExplain={vi.fn()} onSelect={onSelect} vars={vars} onVariable={onVariable} clearableVariables={Object.keys(vars ?? {})}/></MantineProvider>));
   return host;
 }
 it.each(["light", "dark"] as const)("wraps a long unbroken empty diagnosis inside narrow cards in %s", async theme => {
@@ -67,8 +68,8 @@ it.each([120,159,160,238,300])("gauge fills its measured body, readable untrunca
   expect(value.style.fontSize).toBeGreaterThanOrEqual(24);expect(value.style.text).toBe("1.74{unit|%}");
   expect(o.graphic.filter((g:any)=>g.type==="text"&&g.style.text.includes("%"))).toHaveLength(3);
 });
-it("puts the interaction hint in the subtitle and recovers the footer row",async()=>{
-  const h=await render();expect(h.querySelector('[data-panel-subtitle]')?.textContent).toBe("time series · click for exemplar traces");
+it("omits chrome for a panel with no description or notes",async()=>{
+  const h=await render();expect(h.querySelector('[data-panel-subtitle]')).toBeNull();
   expect(h.querySelector('[data-panel-hint]')).toBeNull();expect(h.querySelector('[data-panel-notes]')).toBeNull();
 });
 it.each([160,200,260])("adaptive y ticks use the plot budget at %ipx",height=>{
@@ -172,6 +173,8 @@ it.each([120,300])("bounds a scrollable full error notice with working Retry in 
   const state=host.querySelector<HTMLElement>('[data-panel-error]')!;
   expect(state).not.toBeNull();expect(body.contains(state)).toBe(true);
   expect(state.style.maxHeight).toBe("100%"); expect(state.style.overflow).toBe("auto");
+  expect(state.textContent).not.toContain(message);
+  await act(async () => within(state).getByRole("button", { name: "View details" }).click());
   const text=state.querySelector<HTMLElement>('[data-panel-error-message]')!;
   expect(text.title).toBe(message); expect(text.textContent).toBe(message);
   expect(text.style.overflowWrap).toBe("anywhere");
@@ -192,9 +195,10 @@ it.each([120,300])("shows a busy panel as not run yet in a %ipx body",async heig
   expect(body.style.overflow).toBe("auto");
   expect(host.textContent).not.toContain("failed");
   const state=host.querySelector<HTMLElement>('[data-panel-busy]')!;
-  expect(state.textContent).toContain("Not run yet");
+  expect(state.textContent).toContain("The server is busy. Try again shortly.");
   expect(state.querySelector('[data-panel-error-message]')).toBeNull();
   const button=within(state).getByRole("button",{name:"Retry"});
+  await act(async () => within(state).getByRole("button", { name: "View details" }).click());
   expect(state.textContent).toContain(message);
   expect(state.style.maxHeight).toBe("100%"); expect(state.style.overflow).toBe("auto");
   await act(async()=>button.click());expect(retry).toHaveBeenCalledOnce();
@@ -304,6 +308,8 @@ it.each(["error", "invalid"] as const)("keeps the full %s notice and Fix reachab
     const row = host.querySelector<HTMLElement>('[data-panel-error]')!;
     const action = within(row).getByRole("button", {name: "Ask Pitot to fix it"});
     expect(action.textContent).toBe("Ask Pitot to fix it");
+    expect(row.textContent).not.toContain("Invalid query");
+    await act(async () => within(row).getByRole("button", { name: "View details" }).click());
     const text = row.querySelector<HTMLElement>('[data-panel-error-message]')!;
     expect(text.textContent).toBe("Invalid query"); expect(text.title).toBe("Invalid query");
     expect(row.style.overflow).toBe("auto"); expect(row.style.maxHeight).toBe("100%");
@@ -348,10 +354,10 @@ it.each(["stat", "gauge"] as const)("keeps a 30-character %s title readable in a
   expect(h.querySelector('[data-panel-view="Data"]')).toBeNull();
   const heading=h.querySelector<HTMLElement>('[data-panel-title]')!;
   expect(heading.textContent).toBe(title);
-  expect(heading.hasAttribute("data-truncate")).toBe(false);
+  expect(heading.title).toBe(title);
   const menu=h.querySelector<HTMLButtonElement>('[aria-label$=" menu"]')!;
   await act(async()=>menu.click());
-  const data=document.querySelector<HTMLButtonElement>('[role="menuitemradio"][data-panel-view="Data"]')!;
+  const data=document.querySelector<HTMLButtonElement>('[role="menuitem"][data-panel-view="Data"]')!;
   await act(async()=>data.click());
   await vi.waitFor(()=>expect(document.querySelector('[role="menu"]')).toBeNull());
   expect(h.querySelector("table")).not.toBeNull();
@@ -381,8 +387,10 @@ it("shows a zero count's diagnosis as a note under the 0",async()=>{
 
 it("shows invalid problem paths and hints without claiming execution", async () => {
  const host = await render(p, {id: p.id, status: "invalid", elapsed_ms: 0, error: "Unknown field", problems: [{path: "query.measures[0]", message: "Unknown field", hint: "Use count()"}]});
+ expect(host.textContent).not.toContain("Unknown field");
+ await act(async () => within(host).getByRole("button", { name: "View details" }).click());
  expect(host.textContent?.match(/Unknown field/g)).toHaveLength(1); expect(host.textContent).toContain("query.measures[0]"); expect(host.textContent).toContain("Use count()");
- await act(async()=>host.querySelector<HTMLButtonElement>('[data-panel-view="Data"]')!.click());
+ await choosePanelView(host, "Data");
  expect(host.textContent).not.toContain("Ran in 0 ms");
 });
 
@@ -410,5 +418,17 @@ it("offers the empty state's range action only where it can change the panel", a
   expect(view.queryByRole("button", { name: "Widen time range" })).toBeNull();
   view = await mount({ ...p, time: { range: "1h" } }, { onWiden });
   expect(view.queryByRole("button", { name: "Widen time range" })).toBeNull();
-  expect(view.getByText("This panel keeps its own time range; edit the panel to change it.")).toBeTruthy();
+  expect(view.getByText("Edit the panel to change its time range.")).toBeTruthy();
+});
+
+it("names the filter that caused an empty result and clears it", async () => {
+  const onVariable = vi.fn();
+  const result: PanelResult = { id: "p", status: "empty", elapsed_ms: 0, diagnosis: "No spans for service checkout in this time range. Without that filter, 120 match." };
+  const host = await render({ ...p, query: { from: "spans", where: ["service = $svc"] } }, result, undefined, { svc: "checkout" }, onVariable);
+  expect(within(host).getByText("No requests match service = checkout")).toBeTruthy();
+  expect(within(host).getByText("Without that filter, 120 match.")).toBeTruthy();
+  await act(async () => within(host).getByRole("button", { name: "Clear filter" }).click());
+  expect(onVariable).toHaveBeenCalledWith("svc", "$__all");
+  const literal = await render({ ...p, query: { from: "spans", where: ["service = 'checkout'"] } }, result, undefined, { service: "checkout" }, onVariable);
+  expect(within(literal).queryByRole("button", { name: "Clear filter" })).toBeNull();
 });

@@ -137,19 +137,19 @@ describe("panel rendering", () => {
     expect(time).not.toBeNull(); expect(time.style.whiteSpace).toBe("nowrap");
     expect(time.title).toBe(exactTimestamp(stamp));
   });
-  it("grows the tiles and error sparkline to use the body", async () => {
+  it("keeps the tiles and error sparkline at their content heights", async () => {
     const host = await render(<Viz panel={{ ...panel, viz: "health" }} result={{ ...result, frame: { ...frame, health: { health: "healthy", counts: { healthy: 2, degraded: 0, unhealthy: 0, unknown: 0 }, service_count: 2, total_spans: 100, requests: 100, request_errors: 0, error_rate: 0, error_trend: [0, 1] } } }} dark={false} height={248} group="g" />);
-    expect(host.querySelector<HTMLElement>('[aria-label^="Service health:"]')!.style.flex).toBe("1 1 auto");
-    expect(host.querySelector<HTMLElement>('[data-health-tiles]')!.style.flex).toBe("1 1 auto");
-    expect(host.querySelector<HTMLElement>('[data-health-trend]')!.style.flex).toBe("1 1 auto");
+    expect(host.querySelector<HTMLElement>('[aria-label^="Service health:"]')!.style.flex).toBe("0 0 auto");
+    expect(host.querySelector<HTMLElement>('[data-health-tiles]')!.style.flex).toBe("0 0 auto");
+    expect(host.querySelector<HTMLElement>('[data-health-trend]')!.style.flex).toBe("0 1 auto");
   });
 });
 
-it("disables view-mode item and container transitions without changing resize handle opacity", () => {
+it("disables view-mode item and container transitions and keeps resize handles visible while editing", () => {
  const css = readFileSync("src/dashboards/dashboard.css", "utf8") as string;
  expect(css).toMatch(/\.dashboard-grid:not\(\.dashboard-grid-editing\)\s*\{[^}]*transition:\s*none/s);
  expect(css).toMatch(/\.dashboard-grid:not\(\.dashboard-grid-editing\) > \.react-grid-item\s*\{[^}]*transition:\s*none/s);
- expect(css).toContain("transition: opacity 150ms ease");
+ expect(css).toMatch(/\.dashboard-grid-editing .react-grid-item > \.react-resizable-handle\s*\{[^}]*opacity:\s*1/s);
 });
 
 it.each([false, true])("merges touching anomalies per service with bounded alpha (dark=%s)", dark => {

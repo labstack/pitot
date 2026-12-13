@@ -34,7 +34,7 @@ export type Panel = {
   drill?: "traces" | "logs";
   time?: { range?: string; shift?: string };
   content?: string;
-  grid?: { x: number; y: number; w: number; h: number };
+  grid?: { x: number; y: number; w: number; h: number; auto_height?: boolean };
 };
 
 export type Variable = {
