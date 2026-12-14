@@ -1,1 +1,0 @@
-import{Nr as e,hn as t,l as n,o as r,u as i}from"./index-CMMyOrtt.js";import{t as a}from"./page-DQBadGcy.js";var o=e();function s(){let e=n(r.useSearch()),s=t();return(0,o.jsx)(a,{search:e,onSearch:(e,t)=>void s({to:`/explore`,search:i(e),replace:t}),onSaved:e=>void s({to:`/dashboards/$dashboardId`,params:{dashboardId:e}})})}export{s as component};

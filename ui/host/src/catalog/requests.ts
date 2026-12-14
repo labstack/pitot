@@ -158,20 +158,26 @@ export function makeService(scenario: Scenario = {}, staticFetch: typeof fetch =
       if (requested[0]?.id === "search") {
         const logs = requested[0].viz === "logs";
         const fixture = results.find(result => result.id === (logs ? "logs" : "traces"))!;
-        const time = fixture.from_ms ?? Date.parse(dashboard.created_at);
+        const rows = fixture.frame!;
+        const severity = ["trace", "debug", "info", "warn", "error", "fatal"];
+        const logTimes = logs ? rows.values[0].map(Number).sort((a, b) => a - b) : [];
+        const countsAt = (level: string) => logTimes.map(time =>
+          rows.values[0].filter((value, i) => value === time && String(rows.values[1][i]).toLowerCase() === level).length);
+        const bounds = [128, 256, 512, 1024];
         const measure = (name: string) => ({ name, type: "number" as const, role: "measure" as const });
         return panelResponse([{ ...fixture, id: "search" }, ...requested.slice(1).map(panel => ({
           ...fixture, id: panel.id, interval: "1m", frame: logs ? {
             columns: [{ name: "time", type: "time" as const, role: "time" as const }, ...(
-              panel.id === "log_volume" ? ["trace", "debug", "info", "warn", "error", "fatal"] : ["unspecified"]
+              panel.id === "log_volume" ? severity : ["unspecified"]
             ).map(measure)],
-            values: [[time, time + 60_000], ...(panel.id === "log_volume" ? [[1, 0], [2, 1], [4, 3], [2, 2], [1, 2], [0, 1]] : [[1, 0]])], rows: 2,
+            values: [logTimes, ...(panel.id === "log_volume" ? severity : ["unspecified"]).map(countsAt)], rows: logTimes.length,
           } : {
             columns: [
               { name: "bucket_lower", type: "number" as const, role: "dimension" as const },
               { name: "bucket_upper", type: "number" as const, role: "dimension" as const },
               measure("count"),
-            ], values: [[64, 128, 256], [128, 256, 512], [2, 4, 1]], rows: 3,
+            ], values: [bounds.slice(0, -1), bounds.slice(1), bounds.slice(1).map((upper, i) =>
+              rows.values[4].filter(value => Number(value) >= bounds[i] && Number(value) < upper).length)], rows: bounds.length - 1,
           },
         }))]);
       }

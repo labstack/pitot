@@ -58,12 +58,14 @@ and diff images before refreshing the baselines.
 
 - On macOS, run `just e2e-update-snapshots`. You can pass a spec path or
   `--grep` to update just the affected scenes. Run `just e2e-visual` to verify.
-- For Linux, run `DOCKER_DEFAULT_PLATFORM=linux/amd64 just e2e-linux-baselines`.
+- For Linux, compare with `DOCKER_DEFAULT_PLATFORM=linux/amd64 just e2e-linux-visual`
+  and refresh with `DOCKER_DEFAULT_PLATFORM=linux/amd64 just e2e-linux-baselines`.
   This uses the same pinned Chromium image, architecture and `--ipc=host` as CI,
   including on Apple Silicon. The recipe mounts the checkout and installs the
   locked UI dependencies in a separate container volume.
 
-Review the PNG diff on both platforms before committing the updates.
+Review the PNG diff on both platforms before committing the updates. Pass
+`--repeat-each 3` to each comparison recipe and require all repeats to pass.
 In UI Mode, enable and run the `setup` project before app tests.
 No Go build is needed for visual tests. `just e2e-image-check`
 fails if the image's `/ms-playwright/.docker-info` driver version differs from
@@ -345,8 +347,8 @@ To record chat and dashboard clips, set `PITOT_LANDING_RECORDINGS=1` and the ext
 
 `just ui-lint` and `just check` run the Canon style guards. Use theme style
 props or token-backed CSS for colour, typography, spacing and borders. Use font
-roles, sentence case and theme colours. Use `Timestamp`, code components or
-`data-mono` for data values such as IDs and numeric cells.
+roles, sentence case and theme colours. Use `Timestamp` or code components for
+data values. The `data-mono` marker is reserved for data in approved components.
 
 Inline layout values are allowed for chart dimensions, grid placement and
 virtualized row offsets because they depend on the measured container or scroll
@@ -354,7 +356,8 @@ position. The service map also computes type size, spacing and border widths as
 it zooms so the painted labels fit the measured cards. Its status glyph takes
 the graph's resolved chart colour and its edge fade follows the viewport.
 These exceptions have line-level reasons in the renderer. The stat unit is
-0.6 times its parent numeral. Unit-test colour and font-size fixtures supply
+0.6 times its parent numeral. The wordmark keeps its 15, 18 and 22 px sizes to
+match the three sizes of the mark. Unit-test colour and font-size fixtures supply
 independent inputs and expected outputs. Theme and chart palette
 values live in `ui/tokens.ts`, `ui/theme.ts` and `ui/chart.ts`.
 

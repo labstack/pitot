@@ -611,7 +611,15 @@ code { font-family: var(--mantine-font-family-monospace); }
   padding-inline: 3px;
 }
 .dashboard-health-legend { row-gap: 4px; }
-.dashboard-health-service { gap: 8px; }
+.dashboard-health-service { gap: 8px; font-variant-numeric: tabular-nums; }
+.dashboard-toolbar-icon-label > svg { display: block; }
+/* A single edge avoids rounding both of Mantine's half-width borders up. */
+.mantine-ButtonGroup-group[data-refresh-controls][data-orientation="horizontal"] > .mantine-Button-root:not(:only-child):first-child {
+  border-inline-end-width: 0;
+}
+.mantine-ButtonGroup-group[data-refresh-controls][data-orientation="horizontal"] > .mantine-Button-root:not(:only-child):last-child {
+  border-inline-start-width: var(--button-border-width);
+}
 .dashboard-stat { gap: 4px; }
 .dashboard-bar-track { border-radius: var(--mantine-radius-xs); overflow: hidden; flex: none; }
 .dashboard-categorized-number { display: flex; align-items: center; gap: 8px; }

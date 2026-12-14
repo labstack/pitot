@@ -3,18 +3,19 @@ import { accent, brandMarkMuted, surfaces } from "../../tokens";
 
 type BrandSize = "small" | "regular" | "large";
 
+// Keep the wordmark in proportion to each size of the Waterfall mark.
 const lockup = {
-  small: { fontSize: "sm", gap: 12 },
-  regular: { fontSize: "lg", gap: 14 },
-  large: { fontSize: "xl", gap: 16 },
-} satisfies Record<BrandSize, { fontSize: "sm" | "lg" | "xl"; gap: number }>;
+  small: { wordmarkSize: 15, gap: 12 },
+  regular: { wordmarkSize: 18, gap: 14 },
+  large: { wordmarkSize: 22, gap: 16 },
+} satisfies Record<BrandSize, { wordmarkSize: number; gap: number }>;
 
 export function BrandLockup({ size = "regular" }: { size?: BrandSize }) {
   const style = lockup[size];
   return (
     <Group component="span" gap={style.gap} wrap="nowrap" aria-label="Pitot">
       <BrandMark size={size} />
-      <Text component="span" fz={style.fontSize} fw={600} lh={1} lts="-0.045em">
+      <Text component="span" fz={style.wordmarkSize} fw={600} lh={1} lts="-0.045em">
         pitot
       </Text>
     </Group>

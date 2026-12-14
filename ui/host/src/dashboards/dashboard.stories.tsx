@@ -15,6 +15,10 @@ export const Ready: Story = { play: async context => {
   const { canvas } = context;
   await expect(await canvas.findByRole("heading", { name: "Commerce health" })).toBeVisible();
   await expect(await canvas.findByRole("region", { name: "Service health: degraded; 4 services" })).toBeVisible();
+  const refresh = getComputedStyle(canvas.getByRole("button", { name: /^Refresh now$/ }));
+  const autoRefresh = getComputedStyle(canvas.getByRole("button", { name: /^Auto refresh: off$/ }));
+  await expect(refresh.borderInlineEndWidth).toBe("0px");
+  await expect(autoRefresh.borderInlineStartWidth).toBe(refresh.borderInlineStartWidth);
   await dashboardRows(context);
 } };
 export const Loading: Story = { parameters: { scenario: { dashboard: "loading" } }, play: async ({ canvas }) => {

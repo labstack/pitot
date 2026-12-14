@@ -97,15 +97,19 @@ e2e-ui *ARGS:
 
 # Deliberately refresh only the visual surface.
 e2e-update-snapshots *ARGS:
-    just e2e-visual --update-snapshots {{ARGS}}
+    just e2e-visual --update-snapshots=changed {{ARGS}}
 
 # Check the browser image against the installed driver before taking pixels.
 e2e-image-check:
     node scripts/playwright-image-check.mjs
 
-# Generate Linux baselines with the same image and shared-memory setting as CI.
-e2e-linux-baselines:
-    docker run --rm --ipc=host -v "{{justfile_directory()}}:/work" -v /work/ui/host/node_modules -w /work mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579 bash -euc 'npm install --global bun@1.4.5; cd ui/host; bun install --frozen-lockfile; cd ../..; node scripts/playwright-image-check.mjs; cd ui/host; bun run e2e --project visual --update-snapshots'
+# Compare Linux baselines with the same image and shared-memory setting as CI.
+e2e-linux-visual *ARGS:
+    docker run --rm --ipc=host -v "{{justfile_directory()}}:/work" -v /work/ui/host/node_modules -w /work mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579 bash -euc 'npm install --global bun@1.4.5; cd ui/host; bun install --frozen-lockfile; cd ../..; node scripts/playwright-image-check.mjs; cd ui/host; bun run e2e --project visual "$@"' bash {{ARGS}}
+
+# Accept Linux visual changes after reviewing the comparison.
+e2e-linux-baselines *ARGS:
+    just e2e-linux-visual --update-snapshots=changed {{ARGS}}
 
 # Refresh all six landing captures and export the app lockup as logo.svg.
 landing-captures:
@@ -208,7 +212,7 @@ pitotql-perf:
 # `ui` and `ui-check` already run ui-lint once, so the gate does
 # not invoke this separately — it exists for fast feedback on its own.
 
-# Type-check the host, shared panels, app and build configurations.
+# Run the Canon guards and type-check the UI with TS 7. The ESLint parser needs the TS 6 API alias.
 ui-lint:
     cd ui/host && bun run lint
 

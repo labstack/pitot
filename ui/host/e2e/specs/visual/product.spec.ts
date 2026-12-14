@@ -77,10 +77,13 @@ for (const { width, height, colorScheme } of [
   test.describe(`${width} ${colorScheme}`, () => {
     test.use({ viewport: { width, height }, colorScheme });
     for (const { name, path, scenario, ready } of cases) {
-      test(name, async ({ page, baseURL }) => {
+      test(name, async ({ page, baseURL }, info) => {
         const origin = new URL(baseURL ?? "").origin;
         const service = makeService(scenario, (_input, init) => fetch(new URL("/panels.html", origin), init), origin);
         let fontsReady: Promise<void> | undefined;
+        const routeErrors: string[] = [];
+        const pageErrors: string[] = [];
+        page.on("pageerror", error => pageErrors.push(error.message));
         try {
           await page.route(`${origin}/api/**`, async route => {
             const request = route.request();
@@ -95,7 +98,8 @@ for (const { width, height, colorScheme } of [
                 method: request.method(), headers: request.headers(), body: request.postData(),
               });
               await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer()) });
-            } catch {
+            } catch (error) {
+              routeErrors.push(`${request.method()} ${new URL(request.url()).pathname}: ${String(error)}`);
               await route.abort("failed");
             }
           });
@@ -105,7 +109,15 @@ for (const { width, height, colorScheme } of [
           await expect(page.locator("html")).toHaveAttribute("data-mantine-color-scheme", colorScheme);
           await expect(page).toHaveScreenshot(`${name}-${width}-${colorScheme}.png`, { maxDiffPixels: 0 });
           expect(service.unexpected, "Unrecorded API requests").toEqual([]);
+          expect(routeErrors, "Route errors").toEqual([]);
+          expect(pageErrors, "Page errors").toEqual([]);
         } finally {
+          if (routeErrors.length || pageErrors.length || service.unexpected.length) {
+            await info.attach("browser-errors", {
+              contentType: "application/json",
+              body: JSON.stringify({ routeErrors, pageErrors, unexpected: service.unexpected }, null, 2),
+            });
+          }
           service.dispose();
         }
       });

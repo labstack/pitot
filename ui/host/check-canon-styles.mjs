@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import postcss from "postcss";
@@ -30,15 +30,14 @@ export function checkCss(source, file) {
 if (import.meta.main) {
   const { ESLint } = await import("eslint");
   const cwd = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-  const roots = ["host/src", "apps"].filter(root => existsSync(resolve(cwd, root)));
   const eslint = new ESLint({ cwd, overrideConfigFile: resolve(cwd, "host/eslint.config.mjs") });
-  const results = await eslint.lintFiles(roots.map(root => `${root}/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}`));
+  const results = await eslint.lintFiles("host/src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}");
   const formatter = await eslint.loadFormatter("stylish");
   const jsOutput = formatter.format(results);
   if (jsOutput) console.error(jsOutput.trim());
   const css = new Bun.Glob("**/*.css");
-  const cssProblems = roots.flatMap(root => [...css.scanSync({ cwd: resolve(cwd, root), absolute: true })]
-    .flatMap(file => checkCss(readFileSync(file, "utf8"), relative(cwd, file))));
+  const cssProblems = [...css.scanSync({ cwd: resolve(cwd, "host/src"), absolute: true })]
+    .flatMap(file => checkCss(readFileSync(file, "utf8"), relative(cwd, file)));
   if (cssProblems.length) console.error(cssProblems.join("\n"));
   if (cssProblems.length || results.some(result => result.errorCount)) process.exitCode = 1;
 }

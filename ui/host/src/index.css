@@ -435,5 +435,3 @@ input.mantine-Spotlight-search.mantine-Input-input {
 .auth-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
 
 .palette-dialog, .palette-actions { overscroll-behavior: contain; }
-
-.palette-dialog .palette-search-input { outline: none; }
