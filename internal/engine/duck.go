@@ -34,11 +34,14 @@ type Duck struct {
 	// cacheBlocked is the oldest file the last read-cache pass left; the
 	// next pass takes it first. cacheFailures holds each file that failed
 	// alone; cacheSuspects, groups of a failed pass's files not yet narrowed
-	// to one. Protected by cacheGate.
+	// to one. Protected by cacheGate. now is the clock the retry backoff
+	// reads: time.Now unless a test replaces it to cross a retry boundary
+	// without waiting; clock falls back to time.Now when it is nil.
 	cacheBlocked    string
 	cacheFailures   map[string]cacheFailure
 	cacheSuspects   [][]string
 	cacheRetried    bool // the last pass was a failed file's retry
+	now             func() time.Time
 	backgroundOnce  sync.Once
 	backgroundSlots [2]chan struct{}
 	// fatal carries the first error after which DuckDB refuses all work until
@@ -416,7 +419,7 @@ func NewDuck(ctx context.Context, cfg config.Config, repository *telemetrystore.
 	if err != nil {
 		return nil, fmt.Errorf("open DuckDB query cache: %w (the cache at %s is rebuildable from Parquet)", err, dbPath)
 	}
-	d := &Duck{DB: db, writeDB: writeDB, memoryDB: memoryDB, parseDB: parseDB, cfg: cfg, repository: repository, publicationBounds: repository.PublicationBounds, fatal: make(chan error, 1), tracePruneSpans: tracePruneTailSpans}
+	d := &Duck{DB: db, writeDB: writeDB, memoryDB: memoryDB, parseDB: parseDB, cfg: cfg, repository: repository, publicationBounds: repository.PublicationBounds, fatal: make(chan error, 1), tracePruneSpans: tracePruneTailSpans, now: time.Now}
 	d.noteProgress()
 	// Reads are the pool that can starve, so it is the one worth watching.
 	d.releasePoolGauges = metrics.SetDuckDBPoolSource(db.Stats)
