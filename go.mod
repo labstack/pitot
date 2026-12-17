@@ -1,6 +1,6 @@
 module github.com/labstack/pitot
 
-go 1.27.4
+go 1.27.5
 
 require (
 	cel.dev/cel-go v0.33.4
@@ -22,8 +22,8 @@ require (
 	github.com/wneessen/go-mail v0.8.2
 	github.com/zeebo/xxh3 v1.1.0
 	go.opentelemetry.io/proto/otlp v1.11.1
-	golang.org/x/crypto v0.59.0
-	golang.org/x/net v0.63.0
+	golang.org/x/crypto v0.60.0
+	golang.org/x/net v0.64.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.50.0
