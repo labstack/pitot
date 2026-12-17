@@ -11,6 +11,7 @@ it.each([
   ['<Text style={{ color: "var(--mantine-color-text)" }}>Status</Text>', "theme style prop"],
   ['<Text style={{ padding: 8, fontWeight: 600, borderRadius: 4 }} />', "theme style prop"],
   ['<Text styles={{ root: { color: "red" } }} />', "theme style prop"],
+  ['<Text style={{ font: "italic 48px serif" }}>A</Text>', "theme style prop"],
   ['const style = { fontSize: 14 }', "theme role for font size"],
   ["<Text fz={14}>Status</Text>", "theme role for font size"],
   ['<Text fz="14px">Status</Text>', "theme role for font size"],

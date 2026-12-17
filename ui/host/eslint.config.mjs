@@ -8,7 +8,7 @@ export const rawColor = new RegExp(String.raw`(?:^|[\s,(])${hexColor.source}(?![
 const completeColor = new RegExp(String.raw`^\s*(?:${hexColor.source}|rgba?\(.+\))\s*$`, "i");
 export const rawFontLength = /(?:^|[^\w])(?:\d+\.?\d*|\.\d+)(?:px|r?em|ex|ch|lh|vw|vh|vmin|vmax|pt|pc|cm|mm|in|q)\b|\d+%/i;
 
-const styleFields = /^(?:color|fill|stroke|background[\w-]*|font-?(?:size|family|weight)|line-?height|letter-?spacing|padding[\w-]*|margin[\w-]*|gap|row-?gap|column-?gap|border(?:-?(?:top|right|bottom|left|block|inline|start|end|width|style|color|radius))*)$/i;
+const styleFields = /^(?:color|fill|stroke|background[\w-]*|font(?:-?(?:size|family|weight))?|line-?height|letter-?spacing|padding[\w-]*|margin[\w-]*|gap|row-?gap|column-?gap|border(?:-?(?:top|right|bottom|left|block|inline|start|end|width|style|color|radius))*)$/i;
 const inlineStyle = "JSXAttribute[name.name=/^(style|styles)$/] Property";
 const uppercase = "/^uppercase$/i";
 const mono = "/(?:monospace|Geist Mono)/i";
