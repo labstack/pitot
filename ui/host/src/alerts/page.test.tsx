@@ -10,7 +10,7 @@ const viewer = vi.hoisted(() => ({ role: "operator" }));
 vi.mock("../auth", async original => ({ ...(await original<typeof import("../auth")>()), useViewer: () => ({ id: "u", email: "u@example.test", display_name: "U", status: "active", role: viewer.role }) }));
 import { AlertsPage } from "./page";
 
-const rule: Rule = { id: "r1", name: "Checkout errors", namespace: "acme", enabled: true, service: "checkout", expression: "error_rate > 0.05", for_seconds: 60, cooldown_s: 300, repeat_interval_s: 3600, notify_on_resolve: false, created_at: "", updated_at: "" };
+const rule: Rule = { id: "r1", name: "Checkout errors", namespace: "acme", enabled: true, service: "checkout", expression: "error_rate > 0.05", primary_variable: "error_rate", for_seconds: 60, cooldown_s: 300, repeat_interval_s: 3600, notify_on_resolve: false, created_at: "", updated_at: "" };
 const fetchMock = vi.fn<typeof fetch>();
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const cleanups: (() => void)[] = [];
@@ -131,6 +131,12 @@ describe("AlertsPage", () => {
     expect(ui.getAllByRole("cell", { name: "acme" })).toHaveLength(2);
   });
 
+  it("formats alert history values using the primary variable returned by the API", async () => {
+    rules = [{ ...rule, expression: "// p95 > 500\nerror_rate > 0.05" }];
+    const { ui, wait } = await render();
+    await wait(() => expect(ui.getByRole("cell", { name: "9%" })).toBeTruthy());
+  });
+
   it("keeps state badges whole, lets the keyboard scroll the history, and does not tint rows under dimmed text", async () => {
     const { ui, wait } = await render();
     await wait(() => expect(ui.getAllByText("Firing")[0]).toBeTruthy());
@@ -147,7 +153,7 @@ describe("AlertsPage", () => {
   });
 
   it("shows a disabled rule as disabled and a zero value as zero, in the watched variable's unit", async () => {
-    rules = [{ ...rule, enabled: false, expression: "service == \"p95\" && log_count > 1000" }];
+    rules = [{ ...rule, enabled: false, expression: "service == \"p95\" && log_count > 1000", primary_variable: "log_count" }];
     const base = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) => String(input) === "/api/alerting/alerts"
       ? json({ alerts: [{ id: "a2", rule_id: "r1", namespace: "acme", service: "checkout", state: "resolved", value: 0, fired_at: "2026-10-30T10:00:00Z", created_at: "2026-10-30T10:00:00Z" }, { id: "a3", rule_id: "r1", namespace: "acme", service: "cart", state: "resolved", value: 35712, fired_at: "2026-10-30T09:00:00Z", created_at: "2026-10-30T09:00:00Z" }] })

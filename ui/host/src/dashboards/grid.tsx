@@ -118,22 +118,32 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     return () => observer.disconnect();
   }, [spec, view, gridReady]);
 
-  const measuredLayout = useMemo(() => {
-    const items = baseline.map(item => {
-      const stacked = stackedRows.get(item.i);
-      if (stacked !== undefined) return {...item, h: stacked, maxH: undefined};
+  const layout = useMemo(() => {
+    const activeDraft = canEdit ? draft : undefined;
+    const items = (activeDraft ?? baseline).map(item => {
+      if (activeDraft || stackedRows.has(item.i)) return item;
       if (!contentPanels.has(item.i) || resized.has(item.i)) return item;
       return {...item, h: measuredRows.get(item.i) ?? item.h};
     });
+    const withStackedHeight = (item: Layout[number]) => {
+      const h = stackedRows.get(item.i);
+      if (h === undefined) return item;
+      // Stacked tables follow content height. The resize handle can still change their width.
+      if (canEdit) return {...item, h, minH: h, maxH: h};
+      return {...item, h, maxH: breakpoint === "sm" || item.w === 12 ? undefined : item.maxH};
+    };
     if (breakpoint === "sm") return verticalCompactor.compact(items
-      .sort((a, b) => a.y - b.y || a.x - b.x).map(item => ({ ...item, x: 0, w: 12 })), 12);
+      .sort((a, b) => a.y - b.y || a.x - b.x).map(item => withStackedHeight({ ...item, x: 0, w: 12 })), 12);
+    if (activeDraft && !stackedRows.size) return activeDraft;
     const bands = new Map<number, number>();
-    for (const item of items) bands.set(item.y, Math.max(bands.get(item.y) ?? 0, item.h));
-    return verticalCompactor.compact(items.map(item => ({
-      ...item, h: contentPanels.has(item.i) ? bands.get(item.y)! : item.h,
-    })), 12);
-  }, [baseline, breakpoint, contentPanels, measuredRows, stackedRows, resized]);
-  const layout = canEdit && draft ? draft : measuredLayout;
+    for (const item of items) {
+      if (!stackedRows.has(item.i)) bands.set(item.y, Math.max(bands.get(item.y) ?? 0, item.h));
+    }
+    return verticalCompactor.compact(items.map(item => {
+      if (stackedRows.has(item.i)) return withStackedHeight(item);
+      return !activeDraft && contentPanels.has(item.i) ? {...item, h: bands.get(item.y)!} : item;
+    }), 12);
+  }, [baseline, breakpoint, canEdit, contentPanels, draft, measuredRows, stackedRows, resized]);
   const dirty = Boolean(draft);
   const withLayout = (panels: Panel[]) => {
     if (!draft) return { ...spec, panels };
@@ -200,7 +210,7 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     // Authored absolute bounds retain their precision; the observed window is milliseconds.
     spec: { ...panel, dashboard_time: time },
   });
-  const card = (panel: Panel, height: number | undefined, fullscreen = false) => <PanelCard panel={panel} title={interpolate(panel.title, vars)} result={results.get(panel.id)} loading={fetching && fetchingIds.includes(panel.id)} height={height} group={group} editing={canEdit && !fullscreen} agentAvailable={agentAvailable}
+  const card = (panel: Panel, height: number | undefined, fullscreen = false, expandStackedTable = false) => <PanelCard panel={panel} title={interpolate(panel.title, vars)} result={results.get(panel.id)} loading={fetching && fetchingIds.includes(panel.id)} height={height} group={group} editing={canEdit && !fullscreen} agentAvailable={agentAvailable} expandStackedTable={expandStackedTable}
     onHeightChange={!fullscreen && panel.id !== view && (panel.viz === "table" || contentPanels.has(panel.id) && !resized.has(panel.id)) ? measure.get(panel.id) : undefined} selectedForEdit={!fullscreen && panelEdit?.panel?.id === panel.id}
     suspended={!fullscreen && panel.id === view}
     menuRef={!fullscreen ? node => { if (node) menus.current.set(panel.id, node); else menus.current.delete(panel.id); } : fullscreenMenu}
@@ -225,8 +235,12 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     if (!canEdit) return;
     if (next.some(item => {
       const current = layout.find(entry => entry.i === item.i);
-      return !current || item.x !== current.x || item.y !== current.y || item.w !== current.w || item.h !== current.h;
-    })) setDraft(next);
+      return !current || item.x !== current.x || item.y !== current.y || item.w !== current.w || !stackedRows.has(item.i) && item.h !== current.h;
+    })) setDraft(next.map(item => {
+      if (!stackedRows.has(item.i)) return item;
+      const saved = baseline.find(entry => entry.i === item.i);
+      return saved ? {...item, h: saved.h, minH: saved.minH, maxH: saved.maxH} : item;
+    }));
   };
   const editActions = editing && spec.panels.length > 0 ? <>
     {canManage && dashboardId && <Button size="sm" variant="default" onClick={event => { editReturnFocus.current = event.currentTarget; setPanelEdit({ spec, version }); }}>Add panel</Button>}
@@ -250,12 +264,13 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     {spec.panels.length > 0 && gridReady && <Responsive width={width} style={{ "--dashboard-grid-gap": `${margin}px` } as CSSProperties} className={`dashboard-grid${canEdit ? " dashboard-grid-editing" : ""}`} layouts={{ lg: breakpoint === "lg" ? layout : baseline, md: breakpoint === "md" ? layout : baseline, sm: breakpoint === "sm" ? layout : baseline.map(item => ({ ...item, x: 0, w: 12 })) }} breakpoints={{ lg: 1100, md: 800, sm: 0 }} cols={{ lg: 12, md: 12, sm: 12 }}
       rowHeight={gridUnit} margin={[margin, 0]} containerPadding={[0, 0]} compactor={verticalCompactor} dragConfig={{enabled:canEdit,handle:".panel-drag",cancel:"button"}} resizeConfig={{enabled:canEdit}}
       onDragStop={changeLayout} onResizeStop={(next, oldItem, newItem) => {
-        if (oldItem && newItem && oldItem.h !== newItem.h) setResized(previous => new Set(previous).add(newItem.i));
+        if (oldItem && newItem && oldItem.h !== newItem.h && !stackedRows.has(newItem.i)) setResized(previous => new Set(previous).add(newItem.i));
         changeLayout(next);
       }}>
       {spec.panels.map(panel => {
-        const height = gridPixels(layout.find(item => item.i === panel.id)?.h ?? defaultRows(panel) * unitsPerRow);
-        return <div key={panel.id} data-panel={panel.id}><div style={{ height: "calc(100% - var(--dashboard-grid-gap))" }}>{card(panel, height)}</div></div>;
+        const item = layout.find(item => item.i === panel.id);
+        const height = gridPixels(item?.h ?? defaultRows(panel) * unitsPerRow);
+        return <div key={panel.id} data-panel={panel.id}><div style={{ height: "calc(100% - var(--dashboard-grid-gap))" }}>{card(panel, height, false, breakpoint === "sm" || item?.w === 12)}</div></div>;
       })}
     </Responsive>}
     <PanelFullscreen shortcutScope={shortcutScope} onShortcuts={onShortcuts} escapeEnabled={!overlayOpen && !panelEdit} opened={Boolean(view)} onClose={() => onView(undefined)} title={viewed ? interpolate(viewed.title, vars) : "Missing panel"} returnFocusTo={() => returnViewFocus?.(focusedPanel.current) ?? menus.current.get(focusedPanel.current ?? "") ?? menus.current.values().next().value}>

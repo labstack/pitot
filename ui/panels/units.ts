@@ -107,10 +107,16 @@ export function formatAxis(unit?: string, axis?: { min: number; max: number; int
 const gaugeBoundSuffix: Record<string, string> = {
   ms: " ms", s: " s", ns: " ns", bytes: " B", percent: "%", ratio: "×", per_second: "/s", per_minute: "/min",
 };
+const gaugeCount = new Intl.NumberFormat("en", { maximumSignificantDigits: 17 });
 
 export function formatGaugeScale({min = 0, max = 100, thresholds}: Pick<Panel, "min" | "max" | "thresholds">, unit?: string): (value: number) => string {
   const values = thresholds?.map(threshold => threshold.value) ?? [];
-  const format = formatAxis(unit, {min, max, interval: Math.abs(max - min), values});
+  const axis = formatAxis(unit, {min, max, interval: Math.abs(max - min), values});
+  const format = (value: number) => {
+    if (unit === "percent" || !values.includes(value)) return axis(value);
+    if (Number.isFinite(value) && (!unit || unit === "count")) return gaugeCount.format(value);
+    return formatValue(unit, value);
+  };
   const ticks = [...new Set([min, max, ...values].filter(Number.isFinite))];
   if (new Set(ticks.map(format)).size === ticks.length) return format;
 

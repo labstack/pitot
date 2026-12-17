@@ -34,6 +34,19 @@ type alertHandler struct {
 	engine *alert.Engine
 }
 
+type alertRuleResponse struct {
+	alert.Rule
+	PrimaryVariable string `json:"primary_variable,omitempty"`
+}
+
+func describeAlertRule(rule alert.Rule) alertRuleResponse {
+	response := alertRuleResponse{Rule: rule}
+	if program, err := alert.CompileExpression(rule.Expression); err == nil {
+		response.PrimaryVariable = program.PrimaryVariable()
+	}
+	return response
+}
+
 // ListAlerts returns alerts with optional state/service/ruleID filters.
 func (h *alertHandler) ListAlerts(c *echo.Context) error {
 	if h.store == nil {
@@ -70,25 +83,24 @@ func (h *alertHandler) AlertSummary(c *echo.Context) error {
 // ListRules returns all alert rules.
 func (h *alertHandler) ListRules(c *echo.Context) error {
 	if h.store == nil {
-		return c.JSON(200, map[string][]alert.Rule{"rules": {}})
+		return c.JSON(200, map[string][]alertRuleResponse{"rules": {}})
 	}
 	rules, err := h.store.ListRules()
 	if err != nil {
 		slog.Error("list rules failed", "err", err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to list rules")
 	}
-	if rules == nil {
-		rules = []alert.Rule{}
-	}
 	user := GetCurrentUser(c)
 	manager := user != nil && HasCapability(*user, ManageAlerts)
-	for i := range rules {
-		rules[i] = h.engine.WithEmailState(rules[i])
+	response := make([]alertRuleResponse, 0, len(rules))
+	for _, rule := range rules {
+		rule = h.engine.WithEmailState(rule)
 		if !manager {
-			rules[i] = readerRule(rules[i])
+			rule = readerRule(rule)
 		}
+		response = append(response, describeAlertRule(rule))
 	}
-	return c.JSON(200, map[string][]alert.Rule{"rules": rules})
+	return c.JSON(200, map[string][]alertRuleResponse{"rules": response})
 }
 
 // readerRule is the view of a rule for principals who cannot manage alerts. It
@@ -148,7 +160,7 @@ func (h *alertHandler) CreateRule(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to create rule")
 	}
 
-	return c.JSON(201, h.engine.WithEmailState(created))
+	return c.JSON(201, describeAlertRule(h.engine.WithEmailState(created)))
 }
 
 // ReplaceRule replaces an existing alert rule.
@@ -191,7 +203,7 @@ func (h *alertHandler) ReplaceRule(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update rule")
 	}
 
-	return c.JSON(200, h.engine.WithEmailState(updated))
+	return c.JSON(200, describeAlertRule(h.engine.WithEmailState(updated)))
 }
 
 // DeleteRule deletes an alert rule and its associated alerts.
@@ -232,7 +244,8 @@ func (h *alertHandler) TestRule(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to get rule")
 	}
 
-	if _, err := alert.CompileExpression(rule.Expression); err != nil {
+	program, err := alert.CompileExpression(rule.Expression)
+	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid expression: "+err.Error())
 	}
 	results, err := h.engine.Test(c.Request().Context(), rule)
@@ -240,7 +253,7 @@ func (h *alertHandler) TestRule(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "The rule could not be tested: "+err.Error()).Wrap(err)
 	}
 	return c.JSON(200, map[string]any{
-		"rule":    rule,
+		"rule":    alertRuleResponse{Rule: rule, PrimaryVariable: program.PrimaryVariable()},
 		"results": results,
 	})
 }

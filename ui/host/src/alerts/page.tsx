@@ -114,7 +114,7 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
       <Text size="sm">{rule?.name ?? alert.rule_id}</Text>,
       alert.namespace || "—",
       alert.service,
-      <Text size="sm" data-mono={alert.value !== undefined || undefined}>{alert.value === undefined ? "—" : formatValue(variables(rule?.expression ?? "")[0], alert.value)}</Text>,
+      <Text size="sm" data-mono={alert.value !== undefined || undefined}>{alert.value === undefined ? "—" : formatValue(rule?.primary_variable, alert.value)}</Text>,
       <Timestamp size="sm" cell value={alert.fired_at} />,
       <Timestamp size="sm" cell value={alert.resolved_at} />,
       <Text size="xs" c="dimmed">{alert.last_delivery_status ? <>{sentenceCase(alert.last_delivery_status.replaceAll("_", " "))} · <Timestamp inherit cell value={alert.last_delivery_at} /></> : "—"}</Text>,

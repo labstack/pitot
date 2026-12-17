@@ -1,17 +1,18 @@
 import type { TelemetrySchema } from "../sql-editor/schema";
 import { request } from "../dashboards/api";
 
-/** internal/alert/types.go Rule; a replace sends the complete rule, as omitted fields become zero values. */
+/** Alert rule response. A replace sends all writable fields. */
 export type Rule = {
   id: string; name: string; description?: string; enabled: boolean; service?: string; namespace?: string; expression: string;
   for_seconds: number; cooldown_s: number; repeat_interval_s: number;
   webhook_url?: string; webhook_headers?: string; webhook_template?: string; notify_on_resolve: boolean;
   email_recipients?: string[];
+  primary_variable?: string;
   /** Server-owned result of the rule's latest email notification. */
   email_status?: "sent" | "retrying" | "failed" | "suppressed" | "unavailable" | string; email_status_detail?: string; email_status_at?: string;
   created_at: string; updated_at: string;
 };
-export type RuleDraft = Omit<Rule, "id" | "created_at" | "updated_at" | "email_status" | "email_status_detail" | "email_status_at">;
+export type RuleDraft = Omit<Rule, "id" | "created_at" | "updated_at" | "primary_variable" | "email_status" | "email_status_detail" | "email_status_at">;
 /** internal/alert/email.go EmailOptions. */
 export type EmailOptions = { available: boolean; message?: string; reason?: "alerts_disabled" | "email_not_configured"; default_destination: boolean; max_recipients: number; hourly_limit?: number };
 export type Alert = {

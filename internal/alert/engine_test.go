@@ -321,26 +321,31 @@ func TestEngine_Transition_PendingPromotes(t *testing.T) {
 	}
 }
 
-// The alert value is the first variable the expression reads, ignoring string literals.
 func TestPrimaryValue(t *testing.T) {
 	env := Env{ErrorRate: new(0.2), CallErrorRate: new(0.4), P95: new(300.0), Throughput: 40, LogCount: 1200, ThroughputDelta: -60, ZScore: 3}
 	cases := []struct {
 		expr string
+		name string
 		want float64
 	}{
-		{"log_count > 1000", 1200},
-		{"throughput_delta < -50", -60},
-		{"p95 > 200 && error_rate > 0.1", 300},
-		{"service == \"p95\" && error_rate > 0.1", 0.2},
-		{"throughput > 10 && error_rate > 0.1", 40},
-		{"z_score > 2", 3},
-		{"[1].exists(call_error_rate, call_error_rate > 0) && error_rate > 0.1", 0.2},
-		{"[1].exists(error_rate, .call_error_rate > error_rate) || error_rate > 0.1", 0.4},
+		{"log_count > 1000", "log_count", 1200},
+		{"throughput_delta < -50", "throughput_delta", -60},
+		{"p95 > 200 && error_rate > 0.1", "p95", 300},
+		{"service == \"p95\" && error_rate > 0.1", "error_rate", 0.2},
+		{"// p95 > 500\nerror_rate > 0.05", "error_rate", 0.2},
+		{"throughput > 10 && error_rate > 0.1", "throughput", 40},
+		{"z_score > 2", "z_score", 3},
+		{"[1.0].exists(p95, p95 > 0) && error_rate > 0.1", "error_rate", 0.2},
+		{"[1].exists(call_error_rate, call_error_rate > 0) && error_rate > 0.1", "error_rate", 0.2},
+		{"[1].exists(error_rate, .call_error_rate > error_rate) || error_rate > 0.1", "call_error_rate", 0.4},
 	}
 	for _, tc := range cases {
 		prog, err := CompileExpression(tc.expr)
 		if err != nil {
 			t.Fatalf("compile %q: %v", tc.expr, err)
+		}
+		if got := prog.PrimaryVariable(); got != tc.name {
+			t.Errorf("PrimaryVariable(%q) = %q, want %q", tc.expr, got, tc.name)
 		}
 		if got := prog.primaryValue(env); got != tc.want {
 			t.Errorf("primaryValue(%q) = %v, want %v", tc.expr, got, tc.want)
