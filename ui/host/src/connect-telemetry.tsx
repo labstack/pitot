@@ -219,7 +219,7 @@ function TokenManager({ endpointOverride }: { endpointOverride?: string }) {
                 </Table.Tr></Table.Thead>
                 <Table.Tbody role="rowgroup">{active.map(token => <Table.Tr role="row" key={token.id}>
                   <Table.Th role="rowheader" scope="row"><Text size="sm" fw={600} className="settings-token-name">{token.name}</Text></Table.Th>
-                  <Table.Td role="cell" data-label="Hint">{token.hint ? <Text size="sm" ff="monospace">foi_…{token.hint}</Text> : <Text size="sm" c="dimmed">Not recorded</Text>}</Table.Td>
+                  <Table.Td role="cell" data-label="Hint">{token.hint ? <Text size="sm" data-mono>foi_…{token.hint}</Text> : <Text size="sm" c="dimmed">Not recorded</Text>}</Table.Td>
                   <Table.Td role="cell" data-label="Created"><Timestamp size="sm" value={token.created_at} /></Table.Td>
                   <Table.Td role="cell" data-label="Last used"><Timestamp size="sm" value={token.last_used_at} empty="Never" c={token.last_used_at ? undefined : "dimmed"} /></Table.Td>
                   <Table.Td role="cell" className="settings-token-action"><Button variant="default" size="sm" disabled={revoke.isPending} onClick={() => { revoke.reset(); setRevoking(token); }}>Revoke</Button></Table.Td>

@@ -23,6 +23,24 @@ function fresh() {
 describe("EChartCanvas", () => {
   afterEach(() => { document.body.innerHTML = ""; vi.clearAllMocks(); });
 
+  it("keeps chart animation off when data changes under reduced motion", async () => {
+    const media = vi.spyOn(window, "matchMedia").mockImplementation(query => ({ matches: query === "(prefers-reduced-motion: reduce)" }) as MediaQueryList);
+    const instance = fresh();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      for (const value of [1, 2]) {
+        const option = { animation: true, series: [{ type: "bar", data: [value] }] };
+        await act(async () => root.render(<EChartCanvas option={option} height={100} label="Requests" />));
+        expect(instance.setOption.mock.lastCall?.[0]).toMatchObject({ animation: false, series: option.series });
+      }
+    } finally {
+      await act(async () => root.unmount());
+      media.mockRestore();
+    }
+  });
+
   it("has no production audit hook, large data attributes or per-frame audit", async () => {
     vi.stubEnv("DEV", false);
     const instance=fresh(), getDisplayList=vi.fn(() => []);

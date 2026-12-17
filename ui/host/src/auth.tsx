@@ -384,7 +384,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }
 
   if (!status.setup_required) return <AuthFrame surface="plain" brand={<BrandMark />} footer={<Anchor href={docs.home} size="xs" target="_blank" rel="noopener noreferrer">Docs</Anchor>}>
-    <fieldset disabled={!status.smtp_configured} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+    <fieldset disabled={!status.smtp_configured} className="auth-fields">
       <EmailCodeSignIn
         step={codeSent ? "code" : "email"}
         title="Sign in to Pitot"

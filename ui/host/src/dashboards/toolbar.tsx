@@ -58,11 +58,11 @@ export function Toolbar({ time, refresh, compare, editing, fetching, updatedAt, 
   variables?: ReactNode;
   editActions?: ReactNode;
 }) {
-  const refreshButton = <Button variant="default" size="sm" px={10} aria-label="Refresh now" loading={fetching} onClick={onRefreshNow}><ArrowClockwise size={iconSize.action} /></Button>;
+  const refreshButton = <Button variant="default" size="sm" px={10} classNames={{ label: "dashboard-toolbar-icon-label" }} aria-label="Refresh now" loading={fetching} onClick={onRefreshNow}><ArrowClockwise size={iconSize.action} /></Button>;
   return <Group gap="xs" wrap="wrap" role="group" aria-label="Dashboard controls">
     {hasPanels && <>
     <RangeMenu inHeader time={time} onRange={onRange} onAbsolute={onAbsolute} />
-    <Tooltip label="Zoom out"><Button variant="default" size="sm" px={10} aria-label="Zoom out" onClick={onZoomOut}><MagnifyingGlassMinus size={iconSize.action} /></Button></Tooltip>
+    <Tooltip label="Zoom out"><Button variant="default" size="sm" px={10} classNames={{ label: "dashboard-toolbar-icon-label" }} aria-label="Zoom out" onClick={onZoomOut}><MagnifyingGlassMinus size={iconSize.action} /></Button></Tooltip>
     <Button.Group data-refresh-controls>
       {updatedAt ? <Timestamp value={updatedAt} renderTarget={(_, exact) => cloneElement(refreshButton, exact)} /> : <Tooltip label="Refresh now">{refreshButton}</Tooltip>}
       <Menu position="bottom-end" withinPortal>

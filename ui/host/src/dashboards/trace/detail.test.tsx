@@ -190,7 +190,7 @@ it("drops flame ticks whose labels would touch on a narrow axis", async () => {
     expect(ticks().at(-1)).toBe(duration(data.spans[0].duration_ms));
     await width(120);
     expect(ticks()).toHaveLength(2);
-    expect(node.querySelectorAll("[data-flame-graph] > div:last-child div[style*='border-left']")).toHaveLength(2);
+    expect(node.querySelectorAll("[data-flame-graph] > div:last-child .waterfall-ruler-tick")).toHaveLength(2);
   } finally { await act(async () => root.unmount()); node.remove(); vi.unstubAllGlobals(); }
 });
 

@@ -104,14 +104,14 @@ export function Waterfall({ spans, dark, onSpan, selected, showCriticalPath = tr
             </Table.Td>
             <Table.Td>
               <Box pos="relative" h={14} bg="var(--mantine-color-default-hover)" role="img" title={label}
-                aria-label={`${span.operation} on ${span.service} took ${duration(span.duration_ms)}${criticalLabel}`} style={{ borderRadius: "var(--mantine-radius-sm)" }}>
-                <Box pos="absolute" left={`${offset}%`} w={`${width}%`} h="100%" bg={fill} style={{ opacity: highlightPath ? 0.55 : undefined, borderRadius: "var(--mantine-radius-sm)", minWidth: 3 }} />
+                aria-label={`${span.operation} on ${span.service} took ${duration(span.duration_ms)}${criticalLabel}`} className="waterfall-bar">
+                <Box pos="absolute" left={`${offset}%`} w={`${width}%`} h="100%" bg={fill} className="waterfall-bar" style={{ opacity: highlightPath ? 0.55 : undefined, minWidth: 3 }} />
                 {segments.map((segment, i) => <Box key={i} data-critical-path-segment={span.span_id} aria-hidden="true"
                   pos="absolute" left={`${segment.start / total * 100}%`} w={`${(segment.end - segment.start) / total * 100}%`} top={0} className="waterfall-critical-segment"
                   style={{ height: "100%", "--span-fill": fill } as React.CSSProperties} />)}
               </Box>
             </Table.Td>
-            <Table.Td ta="right"><Text size="sm" ff="monospace">{duration(span.duration_ms)}</Text></Table.Td>
+            <Table.Td ta="right"><Text size="sm" data-mono>{duration(span.duration_ms)}</Text></Table.Td>
           </Table.Tr>;
         })}
       </Table.Tbody>

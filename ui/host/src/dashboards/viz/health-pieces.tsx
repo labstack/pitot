@@ -23,7 +23,7 @@ export function HealthShape({ health, dark, size = 12 }: { health: string; dark:
 const healthStates = ["healthy", "degraded", "unhealthy", "unknown"] as const;
 
 export function StatusLegend({ label, counts, dark }: { label: string; dark: boolean; counts?: Record<typeof healthStates[number], number> }) {
-  return <Group gap="sm" role="list" aria-label={label} style={{ flexShrink: 0, rowGap: 4 }}>
+  return <Group gap="sm" role="list" aria-label={label} className="dashboard-health-legend" style={{ flexShrink: 0 }}>
     {healthStates.filter(health => health !== "unknown" || !counts || counts.unknown > 0).map(health =>
       <Group key={health} gap={6} wrap="nowrap" role="listitem">
         <HealthShape health={health} dark={dark} />

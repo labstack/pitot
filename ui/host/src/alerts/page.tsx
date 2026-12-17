@@ -114,7 +114,7 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
       <Text size="sm">{rule?.name ?? alert.rule_id}</Text>,
       alert.namespace || "—",
       alert.service,
-      <Text size="sm" ff={alert.value === undefined ? undefined : "monospace"}>{alert.value === undefined ? "—" : formatValue(variables(rule?.expression ?? "")[0], alert.value)}</Text>,
+      <Text size="sm" data-mono={alert.value !== undefined || undefined}>{alert.value === undefined ? "—" : formatValue(variables(rule?.expression ?? "")[0], alert.value)}</Text>,
       <Timestamp size="sm" cell value={alert.fired_at} />,
       <Timestamp size="sm" cell value={alert.resolved_at} />,
       <Text size="xs" c="dimmed">{alert.last_delivery_status ? <>{sentenceCase(alert.last_delivery_status.replaceAll("_", " "))} · <Timestamp inherit cell value={alert.last_delivery_at} /></> : "—"}</Text>,
@@ -140,7 +140,7 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
       rule.namespace && rule.namespace !== "*" ? rule.namespace : "All namespaces",
       rule.service && rule.service !== "*" ? rule.service : "All services",
       <Stack gap={4} align="flex-start">
-        <Text className="alert-expression" ff="monospace" size="xs" role="region" aria-label={`Expression for ${rule.name}`} tabIndex={0}>{rule.expression}</Text>
+        <Text className="alert-expression" data-mono size="xs" role="region" aria-label={`Expression for ${rule.name}`} tabIndex={0}>{rule.expression}</Text>
         {exploreQuery && <Tooltip label={exploreNote} multiline w={240} events={{ hover: true, focus: true, touch: true }}>
           <Anchor size="xs" href={`/explore${defaultStringifySearch(toExploreParams({ q: exploreQuery, range: defaultRange, tab: "query" }))}`}
             onClick={followLink(() => onExplore(exploreQuery))}>Open in Explore</Anchor>

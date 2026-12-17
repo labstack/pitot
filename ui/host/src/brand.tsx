@@ -1,20 +1,21 @@
 import { Group, Text, ThemeIcon, useComputedColorScheme } from "@mantine/core";
-import { accent, fonts, surfaces } from "../../tokens";
+import { accent, brandMarkMuted, surfaces } from "../../tokens";
 
 type BrandSize = "small" | "regular" | "large";
 
+// Keep the wordmark in proportion to each size of the Waterfall mark.
 const lockup = {
-  small: { fontSize: 15, gap: 12 },
-  regular: { fontSize: 18, gap: 14 },
-  large: { fontSize: 22, gap: 16 },
-} satisfies Record<BrandSize, { fontSize: number; gap: number }>;
+  small: { wordmarkSize: 15, gap: 12 },
+  regular: { wordmarkSize: 18, gap: 14 },
+  large: { wordmarkSize: 22, gap: 16 },
+} satisfies Record<BrandSize, { wordmarkSize: number; gap: number }>;
 
 export function BrandLockup({ size = "regular" }: { size?: BrandSize }) {
   const style = lockup[size];
   return (
     <Group component="span" gap={style.gap} wrap="nowrap" aria-label="Pitot">
       <BrandMark size={size} />
-      <Text component="span" ff={fonts.body} fz={style.fontSize} fw={600} lh={1} lts="-0.045em">
+      <Text component="span" fz={style.wordmarkSize} fw={600} lh={1} lts="-0.045em">
         pitot
       </Text>
     </Group>
@@ -36,7 +37,7 @@ function PitotMark() {
         <path stroke={accent[dark ? 5 : 7]} d="M3.3 4.5H20.7" />
         <path stroke={ink} d="M7 9.5H16.5" />
         <path stroke={ink} d="M7 14.5H11.5" />
-        <path stroke={dark ? "#4A4A52" : "#B4B4BB"} d="M10.5 19.5H17" />
+        <path stroke={brandMarkMuted[dark ? "dark" : "light"]} d="M10.5 19.5H17" />
       </g>
     </svg>
   );

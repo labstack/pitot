@@ -48,3 +48,6 @@ export function healthSymbol(health: string) {
   if (health === "degraded") return "roundRect";
   return "circle";
 }
+
+// Neutral trace, debug and unspecified slots in the log distribution.
+export const logSeverityNeutrals = ["#aaaab2", "#94949d", "#c2c2c9"] as const;

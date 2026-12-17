@@ -45,13 +45,27 @@ just e2e-linux-baselines          # accept Linux visuals in the pinned CI image
 just e2e e2e/specs/app/performance.spec.ts
 ```
 
-Screenshot baselines live under
-`ui/host/e2e/__screenshots__/<project>/<platform>/<spec>/<name>.png`. Review
-actual/diff images before accepting changes; update only the visual project.
-Darwin baselines are generated locally. Linux baselines must come from the pinned
-Playwright image used by `just e2e-linux-baselines` and CI, with `--ipc=host`.
-The recipe mounts this checkout and installs Bun through npm because the image
-lacks unzip; locked UI dependencies use a separate container volume.
+The visual project covers the embedded analysis views and 15 product surfaces.
+It compares the product at 1440×900 in light and dark and at 390×844 in light.
+The product tests serve the production SPA, replay the catalog's fictional
+API responses, fix the browser clock, and load the chart fonts before painting.
+They use no screenshot masks.
+
+Baselines live in
+`ui/host/e2e/__screenshots__/visual/<platform>/<spec>/<name>.png`.
+After an intentional visual change, run the comparison and review the actual
+and diff images before refreshing the baselines.
+
+- On macOS, run `just e2e-update-snapshots`. You can pass a spec path or
+  `--grep` to update just the affected scenes. Run `just e2e-visual` to verify.
+- For Linux, compare with `DOCKER_DEFAULT_PLATFORM=linux/amd64 just e2e-linux-visual`
+  and refresh with `DOCKER_DEFAULT_PLATFORM=linux/amd64 just e2e-linux-baselines`.
+  This uses the same pinned Chromium image, architecture and `--ipc=host` as CI,
+  including on Apple Silicon. The recipe mounts the checkout and installs the
+  locked UI dependencies in a separate container volume.
+
+Review the PNG diff on both platforms before committing the updates. Pass
+`--repeat-each 3` to each comparison recipe and require all repeats to pass.
 In UI Mode, enable and run the `setup` project before app tests.
 No Go build is needed for visual tests. `just e2e-image-check`
 fails if the image's `/ms-playwright/.docker-info` driver version differs from
@@ -329,6 +343,24 @@ Refresh the README's light and dark System overview captures with `just landing-
 
 To record chat and dashboard clips, set `PITOT_LANDING_RECORDINGS=1` and the external-instance variables above, then run `bun run e2e e2e/specs/app/landing-recordings.spec.ts --project=app-1440-light --project=app-1440-dark` from `ui/host`. Follow [landing-recordings.md](../site/scripts/landing-recordings.md) to encode and upload them.
 
+## Canon style guards
+
+`just ui-lint` and `just check` run the Canon style guards. Use theme style
+props or token-backed CSS for colour, typography, spacing and borders. Use font
+roles, sentence case and theme colours. Use `Timestamp` or code components for
+data values. The `data-mono` marker is reserved for data in approved components.
+
+Inline layout values are allowed for chart dimensions, grid placement and
+virtualized row offsets because they depend on the measured container or scroll
+position. The service map also computes type size, spacing and border widths as
+it zooms so the painted labels fit the measured cards. Its status glyph takes
+the graph's resolved chart colour and its edge fade follows the viewport.
+These exceptions have line-level reasons in the renderer. The stat unit is
+0.6 times its parent numeral. The wordmark keeps its 15, 18 and 22 px sizes to
+match the three sizes of the mark. Unit-test colour and font-size fixtures supply
+independent inputs and expected outputs. Theme and chart palette
+values live in `ui/tokens.ts`, `ui/theme.ts` and `ui/chart.ts`.
+
 ## Local product catalog
 
 Run `just design` to review the product at `http://127.0.0.1:6706`.
@@ -339,8 +371,9 @@ and 1024×768 using the toolbar.
 
 - `just design-check` runs every story and play in headless Chromium, in both
   schemes at both widths. Install the locked browser with `just e2e-browsers`
-  first. Accessibility errors, clipped or overlapping text, horizontal page
-  overflow, covered scrollbars, and unexpected API requests fail the check.
+  first. The shared `@labstack/design` checks cover text geometry, control and
+  row alignment, focus order, and overlay containment. Accessibility errors,
+  covered scrollbars, and unexpected API requests also fail the catalog.
 - CI runs the catalog in its own job, in the pinned Playwright image;
   `just check` stays browser-free. The check uses one worker, no file
   parallelism, and a 60-second story timeout to remain runnable on shared

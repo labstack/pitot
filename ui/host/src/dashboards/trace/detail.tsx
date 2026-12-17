@@ -36,7 +36,7 @@ export function TraceDetailView({ result, dark, onSpan, loadSpan }: { result: Re
         <StatusBadge tone={data.has_error ? "danger" : "success"}>{data.has_error ? "Error" : "OK"}</StatusBadge>
       </Group>
       <Text size="sm" c="dimmed">{duration(data.duration_ms)} · {plural(data.span_count, "span")} · {plural(data.service_count, "service")}{root && <> · <Timestamp inherit value={root.start} /></>}</Text>
-      <Box w="fit-content"><TraceIdCopy value={data.trace_id}><Text size="sm" c="dimmed">Trace <Text span inherit ff="monospace" title={data.trace_id}>{shortTraceId(data.trace_id)}</Text></Text></TraceIdCopy></Box>
+      <Box w="fit-content"><TraceIdCopy value={data.trace_id}><Text size="sm" c="dimmed">Trace <Text span inherit data-mono title={data.trace_id}>{shortTraceId(data.trace_id)}</Text></Text></TraceIdCopy></Box>
     </Stack>
     {data.spans.length > 0 ? <>
       <Tabs value={view} onChange={value => value && setView(value)} keepMounted={false}><Group justify="space-between"><Tabs.List aria-label="Trace view"><Tabs.Tab value="waterfall">Waterfall</Tabs.Tab><Tabs.Tab value="flame">Flame graph</Tabs.Tab></Tabs.List>{view === "waterfall" && <Switch label="Critical path" checked={showCriticalPath} onChange={event => setShowCriticalPath(event.currentTarget.checked)} />}</Group>
@@ -58,14 +58,14 @@ function FlameGraph({ spans, dark, onSpan, traceMs }: { spans: TraceSpan[]; dark
   const named = services.slice(0, series.light.length), others = services.slice(series.light.length);
   const { grid, surface } = chartTheme(dark);
   return <Stack px={{ base: "md", sm: "lg" }} pb="md" gap="xs">
-    <Group justify="space-between"><Group gap="md" data-flame-legend>{named.map((service, index) => <Group gap={5} key={service}><Box w={8} h={8} bg={seriesSlot(index, dark)} style={{ borderRadius: "50%" }} /><Text c="dimmed" size="xs">{service}</Text></Group>)}
-      {others.length === 1 && <Group gap={5}><Box w={8} h={8} bg={chartTheme(dark).muted} style={{ borderRadius: "50%" }} /><Text c="dimmed" size="xs">{others[0]}</Text></Group>}
+    <Group justify="space-between"><Group gap="md" data-flame-legend>{named.map((service, index) => <Group gap={5} key={service}><Box w={8} h={8} bg={seriesSlot(index, dark)} className="flame-legend-dot" /><Text c="dimmed" size="xs">{service}</Text></Group>)}
+      {others.length === 1 && <Group gap={5}><Box w={8} h={8} bg={chartTheme(dark).muted} className="flame-legend-dot" /><Text c="dimmed" size="xs">{others[0]}</Text></Group>}
       {others.length > 1 && <OtherServices names={others} color={chartTheme(dark).muted} />}
     </Group>
     <Text c="dimmed" size="sm" data-flame-duration>{traceMs !== undefined && model.total < traceMs ? `${duration(model.total)} of ${duration(traceMs)} shown` : duration(model.total)}</Text></Group>
     <Paper withBorder radius="md" p="sm" data-flame-graph>
       <TimeRuler total={model.total} />
-      <Box pos="relative" h={Math.max(150, model.laneCount * 36 + 12)} bg={surface} style={{ overflow: "hidden", borderRadius: "var(--mantine-radius-md)" }}>
+      <Box pos="relative" h={Math.max(150, model.laneCount * 36 + 12)} bg={surface} className="flame-chart-surface">
         <TimeRuler total={model.total} grid={grid} />
         {model.frames.map(({ span, lane, left, width }) => {
           const failed = span.status === "STATUS_CODE_ERROR";
@@ -106,7 +106,7 @@ function OtherServices({ names, color }: { names: string[]; color: string }) {
   return <Tooltip label={names.join(", ")} multiline maw={360} withArrow opened={open}>
     <Group gap={5} tabIndex={0} data-flame-others
       onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onTouchStart={() => setOpen(true)}>
-      <Box w={8} h={8} bg={color} style={{ borderRadius: "50%" }} /><Text c="dimmed" size="xs">{names.length} other services<VisuallyHidden>: {names.join(", ")}</VisuallyHidden></Text>
+      <Box w={8} h={8} bg={color} className="flame-legend-dot" /><Text c="dimmed" size="xs">{names.length} other services<VisuallyHidden>: {names.join(", ")}</VisuallyHidden></Text>
     </Group>
   </Tooltip>;
 }

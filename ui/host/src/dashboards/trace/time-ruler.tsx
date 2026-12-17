@@ -22,6 +22,6 @@ export function TimeRuler({ total, grid }: { total: number; grid?: string }) {
   }, []);
   const ticks = tickPositions(width, total);
   return grid ? <Box ref={axis} pos="absolute" inset={0} aria-hidden="true">
-    {ticks.map(position => <Box key={position} pos="absolute" left={`${position}%`} top={0} bottom={0} style={{ borderLeft: `1px solid ${grid}` }} />)}
-  </Box> : <Box ref={axis} pos="relative" h={22}>{ticks.map((position) => <Text key={position} pos="absolute" left={`${position}%`} c="dimmed" size="xs" ff="monospace" style={{ whiteSpace: "nowrap", transform: position === 100 ? "translateX(-100%)" : position ? "translateX(-50%)" : undefined }}>{duration(total * position / 100)}</Text>)}</Box>;
+    {ticks.map(position => <Box key={position} pos="absolute" left={`${position}%`} top={0} bottom={0} c={grid} className="waterfall-ruler-tick" />)}
+  </Box> : <Box ref={axis} pos="relative" h={22}>{ticks.map((position) => <Text key={position} pos="absolute" left={`${position}%`} c="dimmed" size="xs" data-mono style={{ whiteSpace: "nowrap", transform: position === 100 ? "translateX(-100%)" : position ? "translateX(-50%)" : undefined }}>{duration(total * position / 100)}</Text>)}</Box>;
 }

@@ -1,0 +1,1 @@
+import{t as e}from"./chat-w8lmMtxt.js";var t=e;export{t as component};

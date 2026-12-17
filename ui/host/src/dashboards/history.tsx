@@ -103,7 +103,7 @@ function HistoryContent({ id, opened, currentVersion, currentSpec, selected, onS
       {list.data?.length === 0 && <DataState state="empty" empty={{title: "No versions available.", description: "Version history appears after a dashboard is saved.", action: <Button variant="default" onClick={() => void list.refetch()}>Retry history</Button>}} />}
       {!!list.data?.length && <ScrollArea.Autosize mah={240} type="auto">
         <Stack gap="xs" pr="sm" role="list" aria-label="Saved versions">
-          {list.data.map(item => <Paper key={item.version} role="listitem" withBorder p="xs" radius="sm" style={{ borderColor: version === item.version ? "var(--mantine-color-accent-filled)" : undefined }}>
+          {list.data.map(item => <Paper key={item.version} role="listitem" withBorder p="xs" radius="sm" bd={version === item.version ? "1px solid var(--mantine-color-accent-filled)" : undefined}>
             <Group justify="space-between" gap="xs">
               <Group gap="xs">
               <Button color="accent" variant={version === item.version ? "light" : "subtle"} size="compact-sm" aria-pressed={version === item.version} onClick={() => onSelect(item.version)}>Version {item.version}</Button>

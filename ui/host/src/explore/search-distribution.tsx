@@ -1,6 +1,6 @@
 import { Text, useComputedColorScheme } from "@mantine/core";
 import { useMemo } from "react";
-import { seriesSlot, statusHex } from "../../../chart";
+import { seriesSlot, statusHex, logSeverityNeutrals } from "../../../chart";
 import { exactTimestamp, formatTimeAxis } from "../../../format";
 import { baseOption, chartAxisLabel, chartThemeFor, timeAxisLabels } from "../../../panels/compile";
 import { toSeries } from "../../../panels/frame";
@@ -36,7 +36,8 @@ function logVolume(results: PanelResult[], dark: boolean) {
     : populated;
   const status = statusHex(dark);
   const theme = chartThemeFor(dark);
-  const colors = [dark ? theme.muted : "#aaaab2", dark ? theme.muted : "#94949d", status.info, status.warn, status.bad, status.bad, dark ? theme.muted : "#c2c2c9"];
+  const neutrals = dark ? [theme.muted, theme.muted, theme.muted] : logSeverityNeutrals;
+  const colors = [neutrals[0], neutrals[1], status.info, status.warn, status.bad, status.bad, neutrals[2]];
   return {
     categories: times.map(time => exactTimestamp(time)),
     format: (_label: string, i: number) => formatTimeAxis(times[i], step && step >= 86_400_000 ? "day" : undefined),

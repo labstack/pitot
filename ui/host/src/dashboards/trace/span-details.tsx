@@ -54,8 +54,8 @@ export function SpanDetails({ traceId, span, load, onClose }: { traceId: string;
       </Group>
       <Box><TelemetryFields label="Span metadata" items={[
         { label: "Status", value: <StatusBadge tone={failed ? "danger" : span.status === "STATUS_CODE_OK" ? "success" : "neutral"}>{statuses[span.status] ?? span.status}</StatusBadge> },
-        { label: "Span", value: <Text span inherit ff="monospace">{span.span_id}</Text> },
-        ...(span.parent_span_id ? [{ label: "Parent", value: <Text span inherit ff="monospace">{span.parent_span_id}</Text> }] : []),
+        { label: "Span", value: <Text span inherit data-mono>{span.span_id}</Text> },
+        ...(span.parent_span_id ? [{ label: "Parent", value: <Text span inherit data-mono>{span.parent_span_id}</Text> }] : []),
       ]} /></Box>
       {span.status_message && <Text size="sm" c={failed ? danger : undefined} style={{ overflowWrap: "anywhere" }}>{span.status_message}</Text>}
       {extras.isLoading && <DataState state="loading" loadingLabel="Loading span details" skeleton={<LoadingSkeleton shape="key_value" rows={3} />} />}
@@ -77,7 +77,7 @@ export function SpanDetails({ traceId, span, load, onClose }: { traceId: string;
           </Box>)}</Stack>
         </Box>}
         <Attributes label="Resource" values={extras.data.resource} />
-        {extras.data.scope && <Box><TelemetryFields label="Instrumentation" items={[{ label: "Instrumentation scope", value: <Text span inherit ff="monospace">{extras.data.scope}</Text> }]} /></Box>}
+        {extras.data.scope && <Box><TelemetryFields label="Instrumentation" items={[{ label: "Instrumentation scope", value: <Text span inherit data-mono>{extras.data.scope}</Text> }]} /></Box>}
       </>}
     </Stack>
   </Paper>;

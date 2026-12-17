@@ -42,12 +42,12 @@ export function RowPanel(props: AnalysisProps) {
     const name = column.name;
     if (name === "trace_id" && value) {
       const target = makeDrill(props.panel, props.result, selection);
-      if (!target) return <TraceIdCopy value={String(value)}><Text inherit ff="monospace" style={traceIdStyle} title={String(value)} data-trace-id={String(value)}>{shortTraceId(String(value))}</Text></TraceIdCopy>;
-      if (props.traceLinks === "button") return <TraceIdCopy value={String(value)}><Anchor component="button" type="button" fz="inherit" style={traceIdStyle} title={String(value)} data-trace-id={String(value)} ff="monospace" onClick={event => {
+      if (!target) return <TraceIdCopy value={String(value)}><Text inherit data-mono style={traceIdStyle} title={String(value)} data-trace-id={String(value)}>{shortTraceId(String(value))}</Text></TraceIdCopy>;
+      if (props.traceLinks === "button") return <TraceIdCopy value={String(value)}><Anchor component="button" type="button" fz="inherit" style={traceIdStyle} title={String(value)} data-trace-id={String(value)} data-mono onClick={event => {
         event.stopPropagation(); props.onPoint?.(selection);
       }}>{shortTraceId(String(value))}</Anchor></TraceIdCopy>;
       const href = drillHref(window.location.href, target);
-      return <TraceIdCopy value={String(value)}><Anchor fz="inherit" style={traceIdStyle} title={String(value)} data-trace-id={String(value)} ff="monospace" href={href} onClick={event => {
+      return <TraceIdCopy value={String(value)}><Anchor fz="inherit" style={traceIdStyle} title={String(value)} data-trace-id={String(value)} data-mono href={href} onClick={event => {
         if (props.onPoint && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
           event.preventDefault(); event.stopPropagation(); props.onPoint(selection);
         }
@@ -102,7 +102,7 @@ export function RowPanel(props: AnalysisProps) {
   }, [props.panel, props.result, props.onSelect, props.onPoint, props.dark, props.traceLinks, props.controls, model]);
   return <div role="region" aria-label={`${props.title ?? props.panel.title}: ${model.rows.length} rows`}>
     <TableViz foldConstants={props.foldConstants} traceLinks={props.traceLinks} controls={props.controls} panel={props.panel} result={props.result} height={props.height} renderCell={cell} onPoint={props.onPoint} />
-    {props.panel.viz === "log_patterns" && <Text data-pattern-summary c="dimmed" fz="xs" style={{marginTop:8,flexShrink:0}}>
+    {props.panel.viz === "log_patterns" && <Text data-pattern-summary c="dimmed" fz="xs" mt={8} style={{flexShrink:0}}>
       {plural(model.rows.length, "pattern")} · {patternEvents.toLocaleString()} {patternEvents === 1 ? "event" : "events"} in the window{props.result.frame?.truncated ? " (shown)" : ""}
     </Text>}
   </div>;

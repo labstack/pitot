@@ -12,7 +12,8 @@ import { TableViz } from "./viz/table";
 import { RowPanel } from "./viz/row-panel";
 import { StateTimelineViz } from "./viz/state-timeline";
 import { ok, warn, bad, surfaces } from "../../../tokens";
-import { chart } from "../../../theme";
+import postcss from "postcss";
+import { readFileSync } from "node:fs";
 import { RowText } from "./viz/cell-text";
 
 const contrastRatio=(a:string,b:string)=>{const x=relativeLuminance(a),y=relativeLuminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
@@ -21,6 +22,33 @@ function composite(color:string,surface:string) {
  if(color.startsWith("#")) return color;
  const values=color.match(/[\d.]+/g)!.map(Number),alpha=values[3]??1;
  return "#"+[1,3,5].map((at,i)=>Math.round(values[i]*alpha+parseInt(surface.slice(at,at+2),16)*(1-alpha)).toString(16).padStart(2,"0")).join("");
+}
+const declarations = postcss.parse(readFileSync("src/dashboards/dashboard.css", "utf8"));
+function cssValue(selector: string, property: string) {
+ let value = "";
+ declarations.walkRules(selector, rule => {
+  rule.walkDecls(property, declaration => { value = declaration.value; });
+ });
+ expect(value, `${property} in ${selector}`).not.toBe("");
+ return value;
+}
+function rowColors(dark: boolean) {
+ const theme = mergeMantineTheme(DEFAULT_THEME, pitotTheme);
+ const scheme = dark ? "dark" : "light";
+ const defaults = defaultCssVariablesResolver(theme);
+ const vars: Record<string, string> = { ...defaults.variables, ...defaults[scheme], ...pitotCssVariables(theme)[scheme] };
+ const resolve = (value: string): string => value.startsWith("var(") ? resolve(vars[value.slice(4, -1)]) : value;
+ const highlight = cssValue(dark ? '[data-mantine-color-scheme="dark"] [data-highlight-match]' : "[data-highlight-match]", "background");
+ // Resolve the CSS mix before testing contrast. happy-dom cannot composite it.
+ const mix = highlight.match(/^color-mix\(in srgb, (var\(--[\w-]+\)) (\d+)%, transparent\)$/);
+ expect(mix).not.toBeNull();
+ const accent = resolve(mix![1]);
+ const channels = [1, 3, 5].map(index => parseInt(accent.slice(index, index + 2), 16));
+ return {
+  ink: resolve(cssValue(".dashboard-row-text", "color")),
+  chip: resolve(cssValue("[data-template-chip]", "background")),
+  mark: `rgba(${channels.join(", ")}, ${Number(mix![2]) / 100})`,
+ };
 }
 function badgeColors(badge: HTMLElement, dark: boolean) {
  const theme=mergeMantineTheme(DEFAULT_THEME,pitotTheme),scheme=dark?"dark":"light",defaults=defaultCssVariablesResolver(theme);
@@ -61,8 +89,10 @@ it.each([false,true])("highlight chip explains soft marks and constant namespace
  expect([...host.querySelectorAll("thead th")].map(e=>e.textContent)).not.toContain("Namespace");
  expect([...host.querySelectorAll("thead th")].map(e=>e.textContent)).toContain("Severity");
  const mark=host.querySelector<HTMLElement>("mark")!;
- expect(mark.textContent).toBe("ERROR"); expect(mark.style.background).toContain(dark?"0.22":"0.3");
- expect(mark.style.color).toBe("inherit"); expect(mark.style.borderRadius).toBe("3px");
+ expect(mark.textContent).toBe("ERROR");
+ expect(mark.hasAttribute("data-highlight-match")).toBe(true);
+ expect(rowColors(dark).mark).toContain(dark ? "0.22" : "0.3");
+ expect(cssValue("[data-highlight-match]", "color")).toBe("inherit");
 });
 it.each([false,true])("log body expands in place and trace IDs keep their complete title, dark=%s",async dark=>{
  await mount(<RowPanel panel={panel} result={result} height={350} dark={dark}/>,dark);
@@ -87,13 +117,12 @@ it.each([false,true])("templates use five neutral chips, numeric dimensions alig
  const f:Frame={columns:[{name:"template",type:"string",role:"dimension"},{name:"duration",type:"number",role:"measure",unit:"ms"},{name:"attempts",type:"number",role:"dimension"},{name:"trace",type:"string",role:"dimension"}],values:[[body],[1450],[3],[id]],rows:1};
  await mount(<TableViz panel={p} result={{...result,frame:f}} height={350}/>,dark);
  expect([...host.querySelectorAll("[data-template-chip]")].map(e=>e.textContent)).toEqual(["<*>","<str>","<num>","<ip>","<time>"]);
- for (const chip of host.querySelectorAll<HTMLElement>("[data-template-chip]")) {
-  expect(toHex(chip.style.background).toLowerCase()).toBe(surfaces[dark ? "dark" : "light"].inset.toLowerCase());
-  expect(toHex(chip.style.color).toLowerCase()).toBe(surfaces[dark ? "dark" : "light"].text.toLowerCase());
- }
+ const colors = rowColors(dark);
+ expect(colors.chip.toLowerCase()).toBe(surfaces[dark ? "dark" : "light"].inset.toLowerCase());
+ expect(colors.ink.toLowerCase()).toBe(surfaces[dark ? "dark" : "light"].text.toLowerCase());
  expect(host.querySelector("mark")).toBeNull();
  const cells=host.querySelectorAll<HTMLElement>("tbody td"); expect(cells[1].textContent).toContain("1.45 s"); expect(cells[2].classList.contains("dashboard-table-number")).toBe(true);
- expect(cells[2].querySelector<HTMLElement>("p")?.style.fontFamily).toContain("monospace");
+ expect(cells[2].querySelector("p")?.hasAttribute("data-mono")).toBe(true);
  expect(cells[3].textContent).toBe(id.slice(0, 8)); expect(cells[3].querySelector("[title]")?.getAttribute("title")).toBe(id);
 });
 it("empty/mixed/null constants are retained and severity is never hidden",async()=>{
@@ -122,18 +151,19 @@ it.each([false,true])("formatted status badges use readable text and soft backgr
 });
 
 it.each([false,true])("highlighted rows and nested template chips reach text AA on composited surfaces, dark=%s",async dark=>{
- const surface=chart[dark?"dark":"light"].surface;
+ const surface=chartThemeFor(dark).surface;
+ const colors = rowColors(dark);
  await mount(<RowText text="ERROR failed <*> <str> <num>" template highlight="<*>"/>,dark);
- const row=host.querySelector<HTMLElement>("[title]")!;
+ const row=host.querySelector<HTMLElement>(".dashboard-row-text")!;
  for(const element of host.querySelectorAll<HTMLElement>("mark,[data-template-chip]")) {
   const ancestors:HTMLElement[]=[];
   for(let node:HTMLElement|null=element;node&&node!==row;node=node.parentElement) ancestors.unshift(node);
-  let background:string=surface,ink=row.style.color;
-  for(const node of ancestors) {
-   if(node.style.background) background=composite(node.style.background,background);
-   if(node.style.color&&node.style.color!=="inherit") ink=node.style.color;
+  let background = surface;
+  for (const node of ancestors) {
+   if (node.hasAttribute("data-template-chip")) background = colors.chip;
+   if (node.hasAttribute("data-highlight-match")) background = composite(colors.mark, background);
   }
-  expect(contrastRatio(toHex(ink),background)).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatio(colors.ink, background)).toBeGreaterThanOrEqual(4.5);
  }
 });
 
