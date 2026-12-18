@@ -15,7 +15,7 @@ import { useViewer } from "../auth";
 import { useOpener } from "../opener";
 import { alertsKey, createRule, deleteRule, listAlerts, listRules, replaceRule, rulesKey, testRule, type Rule, type RuleDraft, type RuleTest } from "./api";
 import { RuleForm } from "./rule-form";
-import { formatValue, variables } from "./values";
+import { formatValue } from "./values";
 import "./page.css";
 
 const stateTone: Record<string, "danger" | "warning" | "neutral"> = { firing: "danger", pending: "warning", resolved: "neutral" } as const;
@@ -24,8 +24,8 @@ const stateTone: Record<string, "danger" | "warning" | "neutral"> = { firing: "d
 const charts: Record<string, string> = { error_rate: "spans | error_rate()", p95: "spans | p95(duration)", throughput: "spans | count()", log_count: "logs | count()" };
 
 /** A PitotQL query for the first chartable metric the rule reads. */
-function ruleQuery(rule: Pick<Rule, "namespace" | "service" | "expression">): string | undefined {
-  const metrics = variables(rule.expression).map(name => name.replace(/_delta$/, ""));
+function ruleQuery(rule: Pick<Rule, "namespace" | "service" | "variables">): string | undefined {
+  const metrics = rule.variables.map(name => name.replace(/_delta$/, ""));
   const watched = metrics.find(name => name in charts);
   if (!watched && metrics.includes("call_error_rate")) return undefined;
   const [source, measure] = charts[watched ?? "throughput"].split(" | ");
@@ -94,6 +94,7 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
     closeForm(); refresh();
   };
   // Only the latest test may answer, and only while its window is open.
+  const testResult = tested?.result;
   const testRun = useRef(0);
   const closeTest = () => { testRun.current++; setTested(undefined); opener.restore(newRule.current); };
   const runTest = (rule: Rule) => {
@@ -214,9 +215,9 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
     </ConfirmDialog>}
     {tested && <Modal opened onClose={closeTest} returnFocus={false} closeButtonProps={{ "aria-label": "Close test" }} title={`Test · ${tested.rule.name}`}>
       {tested.error ? <Notice tone="danger">{tested.error}</Notice>
-        : !tested.result ? <DataState state="loading" loadingLabel="Testing the rule" rows={3} />
-        : !tested.result.results?.length ? <DataState state="empty" empty={{ title: "No services have data in the current window." }} />
-        : <Stack gap="xs">{tested.result.results.map(r => <Stack key={JSON.stringify([r.namespace, r.service])} gap={2}>
+        : !testResult ? <DataState state="loading" loadingLabel="Testing the rule" rows={3} />
+        : !testResult.results?.length ? <DataState state="empty" empty={{ title: "No services have data in the current window." }} />
+        : <Stack gap="xs">{testResult.results.map(r => <Stack key={JSON.stringify([r.namespace, r.service])} gap={2}>
           <Group justify="space-between">
             <Text size="sm">{r.namespace && `${r.namespace}/`}{r.service}</Text>
             {r.error ? <Text size="xs" c="bad">{r.error}</Text>
@@ -224,13 +225,13 @@ export function AlertsPage({ onExplore }: { onExplore(query: string): void }) {
               : <StatusBadge tone={r.triggered ? "danger" : "success"}>{r.triggered ? "Would fire" : "Quiet"}</StatusBadge>}
           </Group>
           {r.no_data ? <Text size="xs" c="dimmed">This target is missing span data required by the rule.</Text>
-            : <Text size="xs" c="dimmed">{variables(tested.rule.expression).filter(name => typeof r.env?.[name] === "number").map(name => `${name} ${formatValue(name, r.env![name] as number)}`).join(" · ")}</Text>}
+            : <Text size="xs" c="dimmed">{testResult.rule.variables.filter(name => typeof r.env?.[name] === "number").map(name => `${name} ${formatValue(name, r.env![name] as number)}`).join(" · ")}</Text>}
         </Stack>)}</Stack>}
     </Modal>}
   </Stack>;
 }
 
 function draftFields(rule: Rule): RuleDraft {
-  const { id: _id, created_at: _created, updated_at: _updated, email_status: _status, email_status_detail: _detail, email_status_at: _at, ...draft } = rule;
+  const { id: _id, created_at: _created, updated_at: _updated, primary_variable: _primary, variables: _variables, email_status: _status, email_status_detail: _detail, email_status_at: _at, ...draft } = rule;
   return draft;
 }

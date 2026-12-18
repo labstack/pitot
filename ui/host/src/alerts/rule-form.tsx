@@ -20,7 +20,7 @@ const blank: RuleDraft = { name: "", description: "", enabled: true, service: ""
 
 function draftOf(rule?: Rule): RuleDraft {
   if (!rule) return blank;
-  const { id: _id, created_at: _created, updated_at: _updated, email_status: _status, email_status_detail: _detail, email_status_at: _at, ...draft } = rule;
+  const { id: _id, created_at: _created, updated_at: _updated, primary_variable: _primary, variables: _variables, email_status: _status, email_status_detail: _detail, email_status_at: _at, ...draft } = rule;
   return { ...blank, ...draft };
 }
 
@@ -122,7 +122,7 @@ export function RuleForm({ rule, onClose, onSave }: { rule?: Rule; onClose(): vo
           <Box w="100%">
             <Textarea label="Expression" required autosize minRows={2} classNames={{ input: "code-entry-input" }} value={draft.expression} onChange={event => set({ expression: event.currentTarget.value })}
               description={<>Use <code>error_rate</code> for served requests and <code>call_error_rate</code> for outbound calls. Both range from 0 to 1. Latency is in milliseconds.
-                {mistake && <Text span inherit display="block" c="warn"><code>{mistake.variable}</code> runs from 0 to 1, so {mistake.threshold} can never be reached. For {mistake.threshold}%, write {mistake.fraction}.</Text>}
+                {mistake && <Text span inherit display="block" c="warn"><code>{mistake.variable}</code> runs from 0 to 1, so this comparison is always {mistake.alwaysTrue ? "true" : "false"}. For {mistake.threshold}%, write {mistake.fraction}.</Text>}
               </>} />
           </Box>
           <Menu position="bottom-start">

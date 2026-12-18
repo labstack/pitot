@@ -8,11 +8,13 @@ export type Rule = {
   webhook_url?: string; webhook_headers?: string; webhook_template?: string; notify_on_resolve: boolean;
   email_recipients?: string[];
   primary_variable?: string;
+  /** Numeric variables read by the expression, in source order. */
+  variables: string[];
   /** Server-owned result of the rule's latest email notification. */
   email_status?: "sent" | "retrying" | "failed" | "suppressed" | "unavailable" | string; email_status_detail?: string; email_status_at?: string;
   created_at: string; updated_at: string;
 };
-export type RuleDraft = Omit<Rule, "id" | "created_at" | "updated_at" | "primary_variable" | "email_status" | "email_status_detail" | "email_status_at">;
+export type RuleDraft = Omit<Rule, "id" | "created_at" | "updated_at" | "primary_variable" | "variables" | "email_status" | "email_status_detail" | "email_status_at">;
 /** internal/alert/email.go EmailOptions. */
 export type EmailOptions = { available: boolean; message?: string; reason?: "alerts_disabled" | "email_not_configured"; default_destination: boolean; max_recipients: number; hourly_limit?: number };
 export type Alert = {
@@ -20,7 +22,7 @@ export type Alert = {
   fired_at?: string; resolved_at?: string; last_evaluated_at?: string; last_delivery_status?: string; last_delivery_at?: string; created_at: string;
 };
 /** One service's dry run. `no_data` marks missing span data required by the rule. */
-export type RuleTest = { results: { namespace: string; service: string; triggered: boolean; error?: string; no_data?: boolean; env?: Record<string, number | string | null> | null }[] | null };
+export type RuleTest = { rule: Rule; results: { namespace: string; service: string; triggered: boolean; error?: string; no_data?: boolean; env?: Record<string, number | string | null> | null }[] | null };
 
 export const rulesKey = ["alerting", "rules"] as const;
 export const alertsKey = ["alerting", "alerts"] as const;

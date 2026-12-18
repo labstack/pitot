@@ -36,13 +36,15 @@ type alertHandler struct {
 
 type alertRuleResponse struct {
 	alert.Rule
-	PrimaryVariable string `json:"primary_variable,omitempty"`
+	PrimaryVariable string   `json:"primary_variable,omitempty"`
+	Variables       []string `json:"variables"`
 }
 
 func describeAlertRule(rule alert.Rule) alertRuleResponse {
-	response := alertRuleResponse{Rule: rule}
+	response := alertRuleResponse{Rule: rule, Variables: []string{}}
 	if program, err := alert.CompileExpression(rule.Expression); err == nil {
 		response.PrimaryVariable = program.PrimaryVariable()
+		response.Variables = program.Variables()
 	}
 	return response
 }
@@ -253,7 +255,7 @@ func (h *alertHandler) TestRule(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "The rule could not be tested: "+err.Error()).Wrap(err)
 	}
 	return c.JSON(200, map[string]any{
-		"rule":    alertRuleResponse{Rule: rule, PrimaryVariable: program.PrimaryVariable()},
+		"rule":    alertRuleResponse{Rule: rule, PrimaryVariable: program.PrimaryVariable(), Variables: program.Variables()},
 		"results": results,
 	})
 }

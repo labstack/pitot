@@ -183,7 +183,7 @@ func TestRuleDeliverySettingsAreHiddenFromViewers(t *testing.T) {
 		keys = append(keys, key)
 	}
 	slices.Sort(keys)
-	want := []string{"cooldown_s", "created_at", "description", "email_status", "enabled", "expression", "for_seconds", "id", "name", "namespace", "notify_on_resolve", "primary_variable", "repeat_interval_s", "service", "updated_at"}
+	want := []string{"cooldown_s", "created_at", "description", "email_status", "enabled", "expression", "for_seconds", "id", "name", "namespace", "notify_on_resolve", "primary_variable", "repeat_interval_s", "service", "updated_at", "variables"}
 	if !slices.Equal(keys, want) {
 		t.Fatalf("viewer keys = %v, want %v", keys, want)
 	}
@@ -228,4 +228,39 @@ func TestSavedEmailRuleWithoutSMTPShowsFailureAndStaysEditable(t *testing.T) {
 	if rec := s.do(http.MethodPut, "/api/alerting/rules/"+stored.ID, ruleBody(`[]`)); rec.Code != http.StatusOK {
 		t.Fatalf("clear recipients = %d %s", rec.Code, rec.Body)
 	}
+}
+
+func TestAlertRuleResponsesExposeExpressionVariables(t *testing.T) {
+	s := newAlertEmailServer(t, false)
+	read := func(rec *httptest.ResponseRecorder, status int, want []string) alertRuleResponse {
+		t.Helper()
+		if rec.Code != status {
+			t.Fatalf("response = %d %s, want %d", rec.Code, rec.Body, status)
+		}
+		var rule alertRuleResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &rule); err != nil {
+			t.Fatal(err)
+		}
+		if rule.Variables == nil || !slices.Equal(rule.Variables, want) {
+			t.Fatalf("variables = %v, want %v", rule.Variables, want)
+		}
+		return rule
+	}
+	created := read(s.do(http.MethodPost, "/api/alerting/rules", `{"name":"Errors","expression":"// p95 > 500\nerror_rate > 0.05 && throughput > 10"}`), http.StatusCreated, []string{"error_rate", "throughput"})
+	path := "/api/alerting/rules/" + created.ID
+	updated := read(s.do(http.MethodPut, path, `{"name":"Errors","expression":"[1.0].exists(p95, p95 > 0) && error_rate > 0.1"}`), http.StatusOK, []string{"error_rate"})
+	rec := s.do(http.MethodPost, path+"/test", "")
+	var tested struct {
+		Rule alertRuleResponse `json:"rule"`
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("test = %d %s", rec.Code, rec.Body)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &tested); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(tested.Rule.Variables, updated.Variables) || tested.Rule.PrimaryVariable != updated.PrimaryVariable {
+		t.Fatalf("tested rule = %+v, want variables %v", tested.Rule, updated.Variables)
+	}
+	read(s.do(http.MethodPut, path, `{"name":"Errors","expression":"true"}`), http.StatusOK, []string{})
 }

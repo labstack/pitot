@@ -280,6 +280,37 @@ it("only uses a resized table's uncapped measurement while its rows are stacked"
   }
 });
 
+it.each([false, true])("expands a short saved health panel without stretching its neighbour (explicit resize=%s)", async resize => {
+  const dashboard: DashboardSpec = { ...spec, panels: [
+    { id: "health", title: "Health", viz: "health", grid: { x: 0, y: 0, w: 4, h: 2 } },
+    { id: "stat", title: "Stat", viz: "stat", grid: { x: 4, y: 0, w: 4, h: 4, auto_height: true } },
+  ] };
+  const rect = HTMLElement.prototype.getBoundingClientRect;
+  const boxes = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function(this: HTMLElement) {
+    if (!this.classList.contains("dashboard-panel-intrinsic")) return rect.call(this);
+    return new DOMRect(0, 0, 360, this.closest("[data-panel-mode]")?.getAttribute("data-panel") === "health" ? 400 : 124);
+  });
+  cleanups.push(() => boxes.mockRestore());
+  const { save } = await render(true, dashboard);
+  const [health, stat] = grid.current!.layouts.lg;
+  expect(gridPixels(health.h)).toBeGreaterThanOrEqual(430);
+  expect(gridPixels(stat.h)).toBe(140);
+  if (resize) {
+    const taller = { ...health, h: 12 * unitsPerRow };
+    await act(async () => grid.current!.onResizeStop([taller, stat], health, taller));
+    expect(grid.current!.layouts.lg[0].h).toBe(taller.h);
+  }
+  const [currentHealth, currentStat] = grid.current!.layouts.lg;
+  await act(async () => grid.current!.onDragStop([currentHealth, { ...currentStat, x: 8 }]));
+  await act(async () => { save().click(); });
+  await settle();
+  const [, init] = fetchMock.mock.calls[0];
+  expect(JSON.parse(String(init?.body)).spec.panels).toMatchObject([
+    { id: "health", grid: { h: resize ? 12 : 2 } },
+    { id: "stat", grid: { x: 8 } },
+  ]);
+});
+
 describe("narrow stacked tables on desktop", () => {
   const dashboard: DashboardSpec = { ...spec, panels: [
     { id: "table", title: "Table", viz: "table", grid: { x: 0, y: 0, w: 4, h: 3 } },

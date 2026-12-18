@@ -231,3 +231,36 @@ func TestNamespaceExpressionsPreserveLiteralsCommentsAndMapFields(t *testing.T) 
 		t.Fatalf("evaluated %v, %v", got, err)
 	}
 }
+
+func TestExpressionVariables(t *testing.T) {
+	cases := []struct {
+		expression string
+		want       []string
+	}{
+		{"// p95 > 500 was noisy\nerror_rate > 0.05", []string{"error_rate"}},
+		{"[1.0].exists(p95, p95 > 0) && error_rate > 0.1", []string{"error_rate"}},
+		{"[p95].exists(p95, [p95].exists(p95, p95 > error_rate) && p95 > throughput) && p95 > 0", []string{"p95", "error_rate", "throughput"}},
+		{"[p95].map(p95, p95 + error_rate).filter(error_rate, error_rate > throughput).exists(x, x > log_count) && throughput > 0", []string{"p95", "error_rate", "throughput", "log_count"}},
+		{"[1.0].exists(error_rate, .error_rate > error_rate) && p95 > 0", []string{"error_rate", "p95"}},
+		{"service == \"p95\" && namespace == \"error_rate\"", []string{}},
+		{"true", []string{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.expression, func(t *testing.T) {
+			program, err := CompileExpression(tc.expression)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := program.Variables(); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("Variables() = %v, want %v", got, tc.want)
+			}
+			primary := ""
+			if len(tc.want) > 0 {
+				primary = tc.want[0]
+			}
+			if got := program.PrimaryVariable(); got != primary {
+				t.Fatalf("PrimaryVariable() = %q, want %q", got, primary)
+			}
+		})
+	}
+}

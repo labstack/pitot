@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"regexp"
 	"runtime/debug"
+	"sort"
 	"strings"
 
 	"cel.dev/cel-go/cel"
@@ -16,10 +17,10 @@ import (
 
 // Program is a compiled alert expression and its span-data requirements.
 type Program struct {
-	impl     cel.Program
-	outbound bool
-	served   bool
-	primary  string
+	impl      cel.Program
+	outbound  bool
+	served    bool
+	variables []string
 }
 
 func (p *Program) hasData(env Env) bool {
@@ -30,12 +31,21 @@ func (p *Program) hasData(env Env) bool {
 }
 
 func (p *Program) primaryValue(env Env) float64 {
-	value, _ := celActivation(env)[p.primary].(float64)
+	value, _ := celActivation(env)[p.PrimaryVariable()].(float64)
 	return value
 }
 
 // PrimaryVariable is the first numeric environment variable read by the expression.
-func (p *Program) PrimaryVariable() string { return p.primary }
+func (p *Program) PrimaryVariable() string {
+	if len(p.variables) == 0 {
+		return ""
+	}
+	return p.variables[0]
+}
+
+// Variables returns the numeric environment variables read by the expression,
+// in order of first appearance in the source.
+func (p *Program) Variables() []string { return p.variables }
 
 // alertCELEnv is the CEL environment shared by every compile. Each Env field
 // is declared as a typed variable so the type checker rejects unknown names and
@@ -90,7 +100,7 @@ func CompileExpression(expression string) (*Program, error) {
 	}
 	out := &Program{impl: prog}
 	tree := checked.NativeRep()
-	var primaryOffset int32
+	offsets := map[string]int32{}
 	for _, ident := range ast.MatchDescendants(ast.NavigateAST(tree), ast.KindMatcher(ast.IdentKind)) {
 		if ident.Type().Kind() != types.DoubleKind || localIdentifier(ident) {
 			continue
@@ -102,11 +112,18 @@ func CompileExpression(expression string) (*Program, error) {
 		case "error_rate", "p50", "p95", "error_rate_delta", "p95_delta":
 			out.served = true
 		}
-		// Macro expansion can reorder the AST, so choose by source position.
-		if offset, ok := tree.SourceInfo().GetOffsetRange(ident.ID()); ok && (out.primary == "" || offset.Start < primaryOffset) {
-			out.primary, primaryOffset = name, offset.Start
+		// Macro expansion can reorder the AST, so order by source position.
+		if offset, ok := tree.SourceInfo().GetOffsetRange(ident.ID()); ok {
+			if previous, exists := offsets[name]; !exists || offset.Start < previous {
+				offsets[name] = offset.Start
+			}
 		}
 	}
+	out.variables = make([]string, 0, len(offsets))
+	for name := range offsets {
+		out.variables = append(out.variables, name)
+	}
+	sort.Slice(out.variables, func(i, j int) bool { return offsets[out.variables[i]] < offsets[out.variables[j]] })
 	return out, nil
 }
 
