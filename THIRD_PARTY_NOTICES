@@ -19,28 +19,27 @@ COMPONENT INVENTORY
 - Go: github.com/antlr4-go/antlr/v4 v4.13.1
 - Go: github.com/beorn7/perks v1.0.1
 - Go: github.com/cespare/xxhash/v2 v2.3.0
-- Go: github.com/coreos/go-oidc/v3 v3.21.0
+- Go: github.com/coreos/go-oidc/v3 v3.22.0
 - Go: github.com/duckdb/duckdb-go-bindings v0.20001.0
 - Go: github.com/duckdb/duckdb-go/v2 v2.20001.0
 - Go: github.com/dustin/go-humanize v1.1.0
 - Go: github.com/go-jose/go-jose/v4 v4.1.9
 - Go: github.com/go-viper/mapstructure/v2 v2.5.0
-- Go: github.com/google/jsonschema-go v0.4.3
+- Go: github.com/google/jsonschema-go v0.4.4
 - Go: github.com/google/uuid v1.6.0
-- Go: github.com/grpc-ecosystem/grpc-gateway/v2 v2.33.0
-- Go: github.com/klauspost/compress v1.20.5
-- Go: github.com/klauspost/cpuid/v2 v2.4.2
-- Go: github.com/labstack/echo/v5 v5.4.7
+- Go: github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0
+- Go: github.com/klauspost/compress v1.21.0
+- Go: github.com/labstack/echo/v5 v5.5.0
 - Go: github.com/mattn/go-isatty v0.0.24
 - Go: github.com/mfridman/interpolate v0.2.0
-- Go: github.com/modelcontextprotocol/go-sdk v1.8.0
+- Go: github.com/modelcontextprotocol/go-sdk v1.9.1
 - Go: github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822
 - Go: github.com/ncruces/go-strftime v1.1.0
 - Go: github.com/pandatix/go-abnf v0.5.5
-- Go: github.com/parquet-go/bitpack v1.1.0
-- Go: github.com/parquet-go/jsonlite v1.5.5
-- Go: github.com/parquet-go/parquet-go v0.32.1
-- Go: github.com/pierrec/lz4/v4 v4.1.33
+- Go: github.com/parquet-go/bitpack v1.1.1
+- Go: github.com/parquet-go/jsonlite v1.5.7
+- Go: github.com/parquet-go/parquet-go v0.33.1
+- Go: github.com/pierrec/lz4/v4 v4.1.35
 - Go: github.com/pressly/goose/v3 v3.30.2
 - Go: github.com/prometheus/client_golang v1.25.0
 - Go: github.com/prometheus/client_model v0.6.3
@@ -53,26 +52,26 @@ COMPONENT INVENTORY
 - Go: github.com/twpayne/go-geom v1.7.0
 - Go: github.com/wneessen/go-mail v0.8.2
 - Go: github.com/yosida95/uritemplate/v3 v3.0.2
-- Go: github.com/zeebo/xxh3 v1.1.0
-- Go: go.opentelemetry.io/proto/otlp v1.11.1
+- Go: github.com/zeebo/xxh3 v1.2.0
+- Go: go.opentelemetry.io/proto/otlp v1.12.0
 - Go: go.uber.org/multierr v1.11.0
 - Go: go.yaml.in/yaml/v3 v3.0.6
-- Go: golang.org/x/crypto v0.60.0
+- Go: golang.org/x/crypto v0.61.0
 - Go: golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4
-- Go: golang.org/x/net v0.64.0
+- Go: golang.org/x/net v0.65.0
 - Go: golang.org/x/oauth2 v0.38.0
 - Go: golang.org/x/sync v0.25.0
-- Go: golang.org/x/sys v0.50.0
-- Go: golang.org/x/text v0.44.0
+- Go: golang.org/x/sys v0.51.0
+- Go: golang.org/x/text v0.45.0
 - Go: golang.org/x/time v0.16.0
-- Go: google.golang.org/genproto/googleapis/api v0.0.0-20261110000943-09e21b237f2c
-- Go: google.golang.org/genproto/googleapis/rpc v0.0.0-20261110000943-09e21b237f2c
-- Go: google.golang.org/grpc v1.85.0
+- Go: google.golang.org/genproto/googleapis/api v0.0.0-20261208174415-ec42e8b014cb
+- Go: google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb
+- Go: google.golang.org/grpc v1.86.0
 - Go: google.golang.org/protobuf v1.36.12
 - Go: modernc.org/libc v1.81.2
 - Go: modernc.org/mathutil v1.7.1
 - Go: modernc.org/memory v1.13.0
-- Go: modernc.org/sqlite v1.63.0
+- Go: modernc.org/sqlite v1.64.0
 - Native: DuckDB v2.0.0 (d54cbbe3df)
 - npm: @ag-ui/client 1.0.5 (declared license: MIT)
 - npm: @ag-ui/core 1.0.5 (declared license: MIT)
@@ -545,10 +544,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - Go: github.com/prometheus/client_model v0.6.3 / LICENSE
 - Go: github.com/prometheus/common v0.74.0 / LICENSE
 - Go: github.com/prometheus/procfs v0.23.0 / LICENSE
-- Go: go.opentelemetry.io/proto/otlp v1.11.1 / LICENSE
-- Go: google.golang.org/genproto/googleapis/api v0.0.0-20261110000943-09e21b237f2c / LICENSE
-- Go: google.golang.org/genproto/googleapis/rpc v0.0.0-20261110000943-09e21b237f2c / LICENSE
-- Go: google.golang.org/grpc v1.85.0 / LICENSE
+- Go: go.opentelemetry.io/proto/otlp v1.12.0 / LICENSE
+- Go: google.golang.org/genproto/googleapis/api v0.0.0-20261208174415-ec42e8b014cb / LICENSE
+- Go: google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb / LICENSE
+- Go: google.golang.org/grpc v1.86.0 / LICENSE
 - npm: @opentelemetry/api 1.9.1 / LICENSE
 - npm: @protobuf-ts/protoc 2.11.1 / supplemental/LICENSE
 ----------------------------------------------------------------------------
@@ -921,7 +920,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --- Applies to -------------------------------------------------------------
-- Go: github.com/coreos/go-oidc/v3 v3.21.0 / LICENSE
+- Go: github.com/coreos/go-oidc/v3 v3.22.0 / LICENSE
 ----------------------------------------------------------------------------
 
 Apache License
@@ -1127,7 +1126,7 @@ Apache License
    limitations under the License.
 
 --- Applies to -------------------------------------------------------------
-- Go: github.com/coreos/go-oidc/v3 v3.21.0 / NOTICE
+- Go: github.com/coreos/go-oidc/v3 v3.22.0 / NOTICE
 ----------------------------------------------------------------------------
 
 CoreOS Project
@@ -1214,7 +1213,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 --- Applies to -------------------------------------------------------------
-- Go: github.com/google/jsonschema-go v0.4.3 / LICENSE
+- Go: github.com/google/jsonschema-go v0.4.4 / LICENSE
 ----------------------------------------------------------------------------
 
 MIT License
@@ -1272,7 +1271,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --- Applies to -------------------------------------------------------------
-- Go: github.com/grpc-ecosystem/grpc-gateway/v2 v2.33.0 / LICENSE
+- Go: github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0 / LICENSE
 ----------------------------------------------------------------------------
 
 Copyright (c) 2015, Gengo, Inc.
@@ -1304,7 +1303,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --- Applies to -------------------------------------------------------------
-- Go: github.com/klauspost/compress v1.20.5 / LICENSE
+- Go: github.com/klauspost/compress v1.21.0 / LICENSE
 ----------------------------------------------------------------------------
 
 Copyright (c) 2012 The Go Authors. All rights reserved.
@@ -1613,33 +1612,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --- Applies to -------------------------------------------------------------
-- Go: github.com/klauspost/cpuid/v2 v2.4.2 / LICENSE
-----------------------------------------------------------------------------
-
-The MIT License (MIT)
-
-Copyright (c) 2015 Klaus Post
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
---- Applies to -------------------------------------------------------------
-- Go: github.com/labstack/echo/v5 v5.4.7 / LICENSE
+- Go: github.com/labstack/echo/v5 v5.5.0 / LICENSE
 ----------------------------------------------------------------------------
 
 The MIT License (MIT)
@@ -1708,7 +1681,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 --- Applies to -------------------------------------------------------------
-- Go: github.com/modelcontextprotocol/go-sdk v1.8.0 / LICENSE
+- Go: github.com/modelcontextprotocol/go-sdk v1.9.1 / LICENSE
 ----------------------------------------------------------------------------
 
 The MCP project is undergoing a licensing transition from the MIT License to the Apache License, Version 2.0 ("Apache-2.0"). All new code and specification contributions to the project are licensed under Apache-2.0. Documentation contributions (excluding specifications) are licensed under CC-BY-4.0.
@@ -2017,7 +1990,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --- Applies to -------------------------------------------------------------
-- Go: github.com/parquet-go/bitpack v1.1.0 / LICENSE
+- Go: github.com/parquet-go/bitpack v1.1.1 / LICENSE
 ----------------------------------------------------------------------------
 
 Apache License
@@ -2223,7 +2196,7 @@ Apache License
    limitations under the License.
 
 --- Applies to -------------------------------------------------------------
-- Go: github.com/parquet-go/jsonlite v1.5.5 / LICENSE
+- Go: github.com/parquet-go/jsonlite v1.5.7 / LICENSE
 ----------------------------------------------------------------------------
 
 MIT License
@@ -2249,7 +2222,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --- Applies to -------------------------------------------------------------
-- Go: github.com/parquet-go/parquet-go v0.32.1 / LICENSE
+- Go: github.com/parquet-go/parquet-go v0.33.1 / LICENSE
 ----------------------------------------------------------------------------
 
 Apache License
@@ -2466,7 +2439,7 @@ Home page: https://github.com/apache/parquet-format
 License: http://www.apache.org/licenses/LICENSE-2.0
 
 --- Applies to -------------------------------------------------------------
-- Go: github.com/pierrec/lz4/v4 v4.1.33 / LICENSE
+- Go: github.com/pierrec/lz4/v4 v4.1.35 / LICENSE
 ----------------------------------------------------------------------------
 
 Copyright (c) 2015, Pierre Curto
@@ -2496,6 +2469,35 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--- Applies to -------------------------------------------------------------
+- Go: github.com/pierrec/lz4/v4 v4.1.35 / LICENSE-lz4
+----------------------------------------------------------------------------
+
+LZ4 Library
+Copyright (c) 2011-2020, Yann Collet
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice, this
+  list of conditions and the following disclaimer in the documentation and/or
+  other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --- Applies to -------------------------------------------------------------
 - Go: github.com/pressly/goose/v3 v3.30.2 / LICENSE
@@ -2769,7 +2771,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --- Applies to -------------------------------------------------------------
-- Go: github.com/zeebo/xxh3 v1.1.0 / LICENSE
+- Go: github.com/zeebo/xxh3 v1.2.0 / LICENSE
 ----------------------------------------------------------------------------
 
 BSD 2-Clause License
@@ -2898,13 +2900,13 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 --- Applies to -------------------------------------------------------------
-- Go: golang.org/x/crypto v0.60.0 / LICENSE
+- Go: golang.org/x/crypto v0.61.0 / LICENSE
 - Go: golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 / LICENSE
-- Go: golang.org/x/net v0.64.0 / LICENSE
+- Go: golang.org/x/net v0.65.0 / LICENSE
 - Go: golang.org/x/oauth2 v0.38.0 / LICENSE
 - Go: golang.org/x/sync v0.25.0 / LICENSE
-- Go: golang.org/x/sys v0.50.0 / LICENSE
-- Go: golang.org/x/text v0.44.0 / LICENSE
+- Go: golang.org/x/sys v0.51.0 / LICENSE
+- Go: golang.org/x/text v0.45.0 / LICENSE
 - Go: golang.org/x/time v0.16.0 / LICENSE
 ----------------------------------------------------------------------------
 
@@ -2937,7 +2939,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --- Applies to -------------------------------------------------------------
-- Go: google.golang.org/grpc v1.85.0 / NOTICE.txt
+- Go: google.golang.org/grpc v1.86.0 / NOTICE.txt
 ----------------------------------------------------------------------------
 
 Copyright 2014 gRPC authors.
@@ -3460,7 +3462,7 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --- Applies to -------------------------------------------------------------
-- Go: modernc.org/sqlite v1.63.0 / LICENSE
+- Go: modernc.org/sqlite v1.64.0 / LICENSE
 ----------------------------------------------------------------------------
 
 Copyright (c) 2017 The Sqlite Authors. All rights reserved.
@@ -3491,7 +3493,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --- Applies to -------------------------------------------------------------
-- Go: modernc.org/sqlite v1.63.0 / LICENSE-3RD-PARTY.md
+- Go: modernc.org/sqlite v1.64.0 / LICENSE-3RD-PARTY.md
 ----------------------------------------------------------------------------
 
 # Third-Party Licenses
@@ -5110,7 +5112,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ---
 
 --- Applies to -------------------------------------------------------------
-- Go: modernc.org/sqlite v1.63.0 / LICENSE-SQLITE
+- Go: modernc.org/sqlite v1.64.0 / LICENSE-SQLITE
 ----------------------------------------------------------------------------
 
 SQLite Is Public Domain
@@ -5140,7 +5142,7 @@ public domain dedications on file. So the SQLite code base is clean and is
 uncontaminated with licensed code from other projects.
 
 --- Applies to -------------------------------------------------------------
-- Go: modernc.org/sqlite v1.63.0 / LICENSE-SQLITE_VEC
+- Go: modernc.org/sqlite v1.64.0 / LICENSE-SQLITE_VEC
 ----------------------------------------------------------------------------
 
 MIT License

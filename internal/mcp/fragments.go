@@ -808,7 +808,8 @@ func boundFragment(ctx context.Context, fragment PanelFragment) (PanelFragment, 
 }
 
 func pitotqlToolFailure(problem pitotql.Failure, problems query.Problems) (*mcp.CallToolResult, QueryTelemetryOutput, error) {
-	result := summary(problem.Message)
-	result.IsError = true
-	return result, QueryTelemetryOutput{Error: &problem, Problems: problems}, nil
+	output := QueryTelemetryOutput{Error: &problem, Problems: problems}
+	result := summaryToolError(problem.Message)
+	result.StructuredContent = output
+	return result, output, nil
 }
