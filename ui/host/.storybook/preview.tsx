@@ -34,7 +34,6 @@ const preview: Preview = {
     layout: "padded",
     a11y: { test: "error" },
     viewport: { options: viewportOptions },
-    options: { storySort: { order: ["Pages", "Flows", "Components", "Layout", "Embedded"] } },
   },
   globalTypes: {
     colorScheme: { description: "Color scheme", toolbar: { title: "Color scheme", items: ["light", "dark"], dynamicTitle: true } },

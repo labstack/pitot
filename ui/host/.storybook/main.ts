@@ -6,6 +6,7 @@ import type { StorybookConfig } from "@storybook/react-vite";
 const config: StorybookConfig = {
   framework: "@storybook/react-vite",
   stories: ["../src/**/*.stories.tsx"],
+  storySorts: [{ order: ["Pages", "Flows", "Components", "Layout", "Embedded"] }],
   staticDirs: [{ from: "../node_modules/.cache/pitot-catalog-apps", to: "/catalog-apps" }],
   viteFinal: vite => ({
     ...vite,
