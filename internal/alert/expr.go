@@ -34,6 +34,9 @@ func (p *Program) primaryValue(env Env) float64 {
 	return value
 }
 
+// PrimaryVariable is the first numeric environment variable read by the expression.
+func (p *Program) PrimaryVariable() string { return p.primary }
+
 // alertCELEnv is the CEL environment shared by every compile. Each Env field
 // is declared as a typed variable so the type checker rejects unknown names and
 // non-boolean expressions at compile time. CrossTypeNumericComparisons lets a

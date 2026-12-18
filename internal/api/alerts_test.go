@@ -199,7 +199,7 @@ func TestAlertCollectionsFilterEpisodesByNamespaceServiceRuleAndState(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	read("/api/alerting/rules", "rules", []alert.Rule{rule})
+	read("/api/alerting/rules", "rules", []alertRuleResponse{{Rule: rule, PrimaryVariable: "error_rate"}})
 	read("/api/alerting/alerts?state=firing&service=checkout&rule_id="+rule.ID, "alerts", []alert.Alert{item})
 	other, err := store.UpsertAlert(alert.Alert{RuleID: rule.ID, Namespace: "globex", Service: "checkout", State: "firing", CreatedAt: "2026-10-01T12:01:00Z"})
 	if err != nil {

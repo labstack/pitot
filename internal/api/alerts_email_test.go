@@ -150,7 +150,7 @@ func TestEmailOptionsReportTheDefaultDestinationWithoutItsAddress(t *testing.T) 
 func TestRuleDeliverySettingsAreHiddenFromViewers(t *testing.T) {
 	s := newAlertEmailServer(t, false)
 	if _, err := s.store.CreateRule(alert.Rule{
-		Name: "Errors", Description: "Checkout errors", Enabled: true, Service: "checkout", Namespace: "prod", Expression: "true", NotifyOnResolve: true,
+		Name: "Errors", Description: "Checkout errors", Enabled: true, Service: "checkout", Namespace: "prod", Expression: "// p95 > 500\nerror_rate > 0.05", NotifyOnResolve: true,
 		WebhookURL: "https://hooks.example.com/private", WebhookHeaders: `{"Authorization":"Bearer private-token"}`, WebhookTemplate: `{"private":"template"}`,
 		EmailRecipients: []string{"private@example.com"},
 	}); err != nil {
@@ -183,12 +183,15 @@ func TestRuleDeliverySettingsAreHiddenFromViewers(t *testing.T) {
 		keys = append(keys, key)
 	}
 	slices.Sort(keys)
-	want := []string{"cooldown_s", "created_at", "description", "email_status", "enabled", "expression", "for_seconds", "id", "name", "namespace", "notify_on_resolve", "repeat_interval_s", "service", "updated_at"}
+	want := []string{"cooldown_s", "created_at", "description", "email_status", "enabled", "expression", "for_seconds", "id", "name", "namespace", "notify_on_resolve", "primary_variable", "repeat_interval_s", "service", "updated_at"}
 	if !slices.Equal(keys, want) {
 		t.Fatalf("viewer keys = %v, want %v", keys, want)
 	}
 	if listed.Rules[0]["email_status"] != "unavailable" {
 		t.Fatalf("viewer lost the failure signal: %s", rec.Body)
+	}
+	if listed.Rules[0]["primary_variable"] != "error_rate" {
+		t.Fatalf("viewer rule has the wrong primary variable: %s", rec.Body)
 	}
 
 	manager := s.do(http.MethodGet, "/api/alerting/rules", "")

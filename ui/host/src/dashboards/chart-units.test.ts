@@ -6,7 +6,7 @@ import { typeScale, fonts } from "../../../tokens";
 import { contrastRatio } from "@labstack/ui";
 import { withAnnotations } from "../../../panels/annotations";
 import { seriesSlot } from "../../../chart";
-import { formatBucket } from "../../../panels/units";
+import { formatBucket, formatGaugeScale } from "../../../panels/units";
 import type { Frame, PanelResult } from "../../../panels/types";
 
 const heat: PanelResult = { id: "h", status: "ok", elapsed_ms: 1, interval: "1m", frame: {
@@ -14,6 +14,23 @@ const heat: PanelResult = { id: "h", status: "ok", elapsed_ms: 1, interval: "1m"
   values: [[0,0,0],[0,25,3200],[25,50,null],[1,10,100]], rows: 3,
 } };
 const bucketNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+
+it.each([
+  { unit: "s", max: 3600, values: [30, 300], labels: ["30 s", "5 m"] },
+  { unit: "ms", max: 120000, values: [1000, 5000], labels: ["1 s", "5 s"] },
+  { unit: undefined, max: 10000, values: [1234], labels: ["1,234"] },
+  { unit: "count", max: 100000, values: [12345], labels: ["12,345"] },
+  { unit: "bytes", max: 1024 ** 3, values: [500 * 1024 ** 2], labels: ["500.0 MiB"] },
+])("formats $unit gauge thresholds in their natural units", ({ unit, max, values, labels }) => {
+  const format = formatGaugeScale({ min: 0, max, thresholds: values.map(value => ({ value, status: "warn" })) }, unit);
+  expect(values.map(format)).toEqual(labels);
+});
+
+it("keeps gauge threshold labels distinct when their natural formats round to the same value", () => {
+  const values = [1000, 1001];
+  const format = formatGaugeScale({ min: 0, max: 120000, thresholds: values.map(value => ({ value, status: "warn" })) }, "ms");
+  expect(values.map(format)).toEqual(["1,000 ms", "1,001 ms"]);
+});
 
 it.each([false,true])("discrete full-height heat cells and single-hue inline ramp, dark=%s", dark => {
   const theme = chartThemeFor(dark);

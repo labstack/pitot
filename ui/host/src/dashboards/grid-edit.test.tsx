@@ -280,6 +280,77 @@ it("only uses a resized table's uncapped measurement while its rows are stacked"
   }
 });
 
+describe("narrow stacked tables on desktop", () => {
+  const dashboard: DashboardSpec = { ...spec, panels: [
+    { id: "table", title: "Table", viz: "table", grid: { x: 0, y: 0, w: 4, h: 3 } },
+    { id: "stat", title: "Stat", viz: "stat", grid: { x: 4, y: 0, w: 4, h: 4, auto_height: true } },
+  ] };
+  const results: PanelResult[] = [{ id: "table", status: "ok", elapsed_ms: 0, frame: {
+    columns: [{ name: "count", role: "measure", type: "number" }],
+    values: [Array.from({ length: 15 }, (_, i) => i + 1)],
+    rows: 15,
+  } }];
+
+  async function renderStacked(beforeStack?: () => Promise<void>) {
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    const boxes = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function(this: HTMLElement) {
+      if (!this.classList.contains("dashboard-panel-intrinsic")) return rect.call(this);
+      return new DOMRect(0, 0, 360, this.closest("[data-panel-mode]")?.getAttribute("data-panel") === "table" ? 1500 : 124);
+    });
+    cleanups.push(() => boxes.mockRestore());
+    const view = await render(true, dashboard, false, { results });
+    await beforeStack?.();
+    await act(async () => {
+      view.host.querySelector("thead")!.style.display = "none";
+      reportContent!(1200);
+    });
+    return view;
+  }
+
+  it("caps a 15-row table and keeps the adjacent stat at its own height", async () => {
+    const { host } = await renderStacked();
+    const [table, stat] = grid.current!.layouts.lg;
+    expect(table).toMatchObject({ w: 4, y: 0 });
+    expect(gridPixels(table.h)).toBe(424);
+    expect(stat).toMatchObject({ w: 4, y: 0 });
+    expect(gridPixels(stat.h)).toBe(140);
+    const scrollport = host.querySelector<HTMLElement>("[data-panel-table-scroll]")!;
+    expect(scrollport.style.maxHeight).toBe("420px");
+    expect(scrollport.style.overflow).toBe("auto");
+  });
+
+  it("preserves the table's saved height after dragging the stat and saving", async () => {
+    const { save } = await renderStacked();
+    const [table, stat] = grid.current!.layouts.lg;
+    expect(table.h).toBeGreaterThan(3 * unitsPerRow);
+    await act(async () => grid.current!.onDragStop([table, { ...stat, x: 8 }]));
+    await act(async () => { save().click(); });
+    await settle();
+    const [, init] = fetchMock.mock.calls[0];
+    expect(JSON.parse(String(init?.body)).spec.panels).toMatchObject([
+      { id: "table", grid: { h: 3 } },
+      { id: "stat", grid: { x: 8 } },
+    ]);
+  });
+
+  it("keeps a height the user set before the table stacked", async () => {
+    const { save } = await renderStacked(async () => {
+      const [table, stat] = grid.current!.layouts.lg;
+      const taller = { ...table, h: 6 * unitsPerRow };
+      await act(async () => grid.current!.onResizeStop([taller, stat], table, taller));
+    });
+    const [table, stat] = grid.current!.layouts.lg;
+    await act(async () => grid.current!.onDragStop([table, { ...stat, x: 8 }]));
+    await act(async () => { save().click(); });
+    await settle();
+    const [, init] = fetchMock.mock.calls[0];
+    expect(JSON.parse(String(init?.body)).spec.panels).toMatchObject([
+      { id: "table", grid: { h: 6 } },
+      { id: "stat", grid: { x: 8 } },
+    ]);
+  });
+});
+
 it("loads the latest dashboard on conflict and clears errors when leaving edit mode", async () => {
   fetchMock.mockImplementation(async () => new Response(JSON.stringify({ code: "dashboard_version_conflict", message: "Conflict" }), { status: 409, headers: { "content-type": "application/json" } }));
   const { host, client, save, rerender, onEditExit } = await render();

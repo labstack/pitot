@@ -21,9 +21,10 @@ import { Viz } from "./viz";
 import type { RowControls } from "./viz/table";
 import { PanelTooltipContext } from "./panel-fullscreen";
 
-export function PanelCard({ panel, title, result, loading, compare, range, height, group, editing, agentAvailable, annotations, vars, onSelect, onPoint, onVariable, onZoom, onRangePending, onZoomReset, onWiden, zoomed, onView, onCopyLink, onExplain, onFix, onRetry, onRemove, onDuplicate, onEdit, staleAt, traceLinks, controls, suspended = false, menuRef, onClearFilter, clearableVariables, onHeightChange, selectedForEdit, initialView = "Chart", resultMode = false, resultActions, resultHeading, resultControls, beforeResult, hideSpec }: {
+export function PanelCard({ panel, title, result, loading, compare, range, height, group, editing, agentAvailable, annotations, vars, onSelect, onPoint, onVariable, onZoom, onRangePending, onZoomReset, onWiden, zoomed, onView, onCopyLink, onExplain, onFix, onRetry, onRemove, onDuplicate, onEdit, staleAt, traceLinks, controls, suspended = false, menuRef, onClearFilter, clearableVariables, onHeightChange, expandStackedTable = false, selectedForEdit, initialView = "Chart", resultMode = false, resultActions, resultHeading, resultControls, beforeResult, hideSpec }: {
   resultMode?: boolean; resultActions?: ReactNode; resultHeading?: string; resultControls?: ReactNode; beforeResult?: ReactNode;
   hideSpec?: boolean;
+  expandStackedTable?: boolean;
   initialView?: "Chart" | "Data" | "Spec";
   compare?: boolean; range?: string; panel: Panel; title: string; result?: PanelDisplayResult; loading: boolean; height?: number; group: string; editing: boolean; agentAvailable: boolean;
   annotations?: AnnotationsResponse; vars?: Record<string, VarValue>; traceLinks?: "button"; controls?: RowControls;
@@ -137,14 +138,14 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
       setStackedTable(stacked);
       if (!content || !onHeightChange) return;
       const height = content.getBoundingClientRect().height + paddingHeight;
-      onHeightChange(Math.min(height, stacked ? Infinity : contentLimit) +
+      onHeightChange(Math.min(height, stacked && expandStackedTable ? Infinity : contentLimit) +
         (header.current?.getBoundingClientRect().height ?? 0) + (footer.current?.getBoundingClientRect().height ?? 0) + 2, stacked);
     };
     const observer = new ResizeObserver(measure);
     for (const element of [header.current, content, footer.current, chartTable && scrollport]) if (element) observer.observe(element);
     measure();
     return () => observer.disconnect();
-  }, [onHeightChange, panel.viz, tableView, chartTable, view, notes.length, contentLimit]);
+  }, [onHeightChange, panel.viz, tableView, chartTable, view, notes.length, contentLimit, expandStackedTable]);
   const [fade, setFade] = useState<{bottom:number}>();
   const [horizontalFade, setHorizontalFade] = useState<{ top: number; height: number; width?: number }>();
   useLayoutEffect(()=>{
@@ -275,7 +276,7 @@ export function PanelCard({ panel, title, result, loading, compare, range, heigh
         scrolling. It paints the card's own ground so the scrolled content has
         an opaque backdrop that spans it, which contrast checks need, and keeps
         the card's rounded bottom corners so that ground does not square them. */}
-    <Box ref={body} data-panel-body data-panel-loading={loadingBody || undefined} className="dashboard-panel-padding" p={padding} mx={tableView ? "md" : undefined} data-panel-table-scroll={tableView || undefined} tabIndex={view !== "Chart" || horizontalFade || fade ? 0 : undefined} style={{ flex: height === undefined ? "0 0 auto" : "1 1 0px", position: "relative", isolation: "isolate", contain: !resultMode && (rows || view === "Data") ? "paint" : undefined, minHeight: 0, minWidth: 0, maxHeight: !resultMode && height === undefined && !(chartTable && stackedTable) ? contentLimit : undefined, overflow: resultMode ? "visible" : !loadingBody && scrolls ? "auto" : "hidden", display: !loadingBody && (rows || view !== "Chart") ? "block" : "flex", flexDirection: "column" }}>
+    <Box ref={body} data-panel-body data-panel-loading={loadingBody || undefined} className="dashboard-panel-padding" p={padding} mx={tableView ? "md" : undefined} data-panel-table-scroll={tableView || undefined} tabIndex={view !== "Chart" || horizontalFade || fade ? 0 : undefined} style={{ flex: height === undefined ? "0 0 auto" : "1 1 0px", position: "relative", isolation: "isolate", contain: !resultMode && (rows || view === "Data") ? "paint" : undefined, minHeight: 0, minWidth: 0, maxHeight: !resultMode && (height === undefined || stackedTable) && !(stackedTable && expandStackedTable) ? contentLimit : undefined, overflow: resultMode ? "visible" : !loadingBody && scrolls ? "auto" : "hidden", display: !loadingBody && (rows || view !== "Chart") ? "block" : "flex", flexDirection: "column" }}>
       {onHeightChange ? <div ref={intrinsic} className="dashboard-panel-intrinsic">{content}</div>
         : resultMode && tableView && (panel.viz !== "logs" || view === "Data")
         ? <Box className="result-table-scroll" role="region" aria-label="Query result table" tabIndex={0}>{content}</Box> : content}
