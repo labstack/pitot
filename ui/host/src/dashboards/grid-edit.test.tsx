@@ -291,7 +291,7 @@ describe("narrow stacked tables on desktop", () => {
     rows: 15,
   } }];
 
-  async function renderStacked() {
+  async function renderStacked(beforeStack?: () => Promise<void>) {
     const rect = HTMLElement.prototype.getBoundingClientRect;
     const boxes = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function(this: HTMLElement) {
       if (!this.classList.contains("dashboard-panel-intrinsic")) return rect.call(this);
@@ -299,6 +299,7 @@ describe("narrow stacked tables on desktop", () => {
     });
     cleanups.push(() => boxes.mockRestore());
     const view = await render(true, dashboard, false, { results });
+    await beforeStack?.();
     await act(async () => {
       view.host.querySelector("thead")!.style.display = "none";
       reportContent!(1200);
@@ -328,6 +329,23 @@ describe("narrow stacked tables on desktop", () => {
     const [, init] = fetchMock.mock.calls[0];
     expect(JSON.parse(String(init?.body)).spec.panels).toMatchObject([
       { id: "table", grid: { h: 3 } },
+      { id: "stat", grid: { x: 8 } },
+    ]);
+  });
+
+  it("keeps a height the user set before the table stacked", async () => {
+    const { save } = await renderStacked(async () => {
+      const [table, stat] = grid.current!.layouts.lg;
+      const taller = { ...table, h: 6 * unitsPerRow };
+      await act(async () => grid.current!.onResizeStop([taller, stat], table, taller));
+    });
+    const [table, stat] = grid.current!.layouts.lg;
+    await act(async () => grid.current!.onDragStop([table, { ...stat, x: 8 }]));
+    await act(async () => { save().click(); });
+    await settle();
+    const [, init] = fetchMock.mock.calls[0];
+    expect(JSON.parse(String(init?.body)).spec.panels).toMatchObject([
+      { id: "table", grid: { h: 6 } },
       { id: "stat", grid: { x: 8 } },
     ]);
   });

@@ -238,7 +238,7 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
       return !current || item.x !== current.x || item.y !== current.y || item.w !== current.w || !stackedRows.has(item.i) && item.h !== current.h;
     })) setDraft(next.map(item => {
       if (!stackedRows.has(item.i)) return item;
-      const saved = baseline.find(entry => entry.i === item.i);
+      const saved = draft?.find(entry => entry.i === item.i) ?? baseline.find(entry => entry.i === item.i);
       return saved ? {...item, h: saved.h, minH: saved.minH, maxH: saved.maxH} : item;
     }));
   };
@@ -274,7 +274,7 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
       })}
     </Responsive>}
     <PanelFullscreen shortcutScope={shortcutScope} onShortcuts={onShortcuts} escapeEnabled={!overlayOpen && !panelEdit} opened={Boolean(view)} onClose={() => onView(undefined)} title={viewed ? interpolate(viewed.title, vars) : "Missing panel"} returnFocusTo={() => returnViewFocus?.(focusedPanel.current) ?? menus.current.get(focusedPanel.current ?? "") ?? menus.current.values().next().value}>
-      {viewed ? <div style={{ height: "calc(100vh - 120px)" }}>{card(viewed, fullscreenPanelHeight(viewed, windowHeight - 140), true)}</div> : <Box><Notice tone="warning">This panel is missing from the dashboard. The shared link may be out of date.</Notice></Box>}
+      {viewed ? <div style={{ height: "calc(100vh - 120px)" }}>{card(viewed, fullscreenPanelHeight(viewed, windowHeight - 140), true, true)}</div> : <Box><Notice tone="warning">This panel is missing from the dashboard. The shared link may be out of date.</Notice></Box>}
     </PanelFullscreen>
     {panelEdit && dashboardId && <Suspense fallback={<Modal opened onClose={closePanelEdit} title="Loading the panel editor"><DataState state="loading" loadingLabel="Loading the panel editor" rows={3} /></Modal>}>
       <PanelEditor dashboardId={dashboardId} version={panelEdit.version} spec={withLayout(panelEdit.spec.panels)} layoutChanged={canEdit && dirty} panel={panelEdit.panel} time={time} vars={vars} onClose={closePanelEdit} />
