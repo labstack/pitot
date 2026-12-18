@@ -476,7 +476,10 @@ func dashboardToolError(err error) (*mcp.CallToolResult, dashboardOutput, error)
 	default:
 		return nil, dashboardOutput{}, safePanelToolError(err)
 	}
-	result := summary(message)
-	result.IsError = true
-	return result, dashboardOutput{Error: &toolerror.Error{Code: code, Message: message}, Problems: problems}, nil
+	output := dashboardOutput{Error: &toolerror.Error{Code: code, Message: message}, Problems: problems}
+	result := summaryToolError(message)
+	// The SDK skips the typed output for error results. Supply the product
+	// error and diagnostics explicitly so middleware can normalize both paths.
+	result.StructuredContent = output
+	return result, output, nil
 }
