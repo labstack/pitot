@@ -105,7 +105,7 @@ e2e-image-check:
 
 # Compare Linux baselines with the same image and shared-memory setting as CI.
 e2e-linux-visual *ARGS:
-    docker run --rm --ipc=host -v "{{justfile_directory()}}:/work" -v /work/ui/host/node_modules -w /work mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579 bash -euc 'npm install --global bun@1.4.5; cd ui/host; bun install --frozen-lockfile; cd ../..; node scripts/playwright-image-check.mjs; cd ui/host; bun run e2e --project visual "$@"' bash {{ARGS}}
+    docker run --rm --ipc=host -v "{{justfile_directory()}}:/work" -v /work/ui/host/node_modules -w /work mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe bash -euc 'npm install --global bun@1.4.5; cd ui/host; bun install --frozen-lockfile; cd ../..; node scripts/playwright-image-check.mjs; cd ui/host; bun run e2e --project visual "$@"' bash {{ARGS}}
 
 # Accept Linux visual changes after reviewing the comparison.
 e2e-linux-baselines *ARGS:

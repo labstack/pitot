@@ -96,7 +96,7 @@ COMPONENT INVENTORY
 - npm: @floating-ui/utils 0.2.12 (declared license: MIT)
 - npm: @fontsource-variable/geist 5.3.1 (declared license: OFL-1.1)
 - npm: @fontsource-variable/geist-mono 5.3.1 (declared license: OFL-1.1)
-- npm: @labstack/ui 2026.12.7 (declared license: MIT)
+- npm: @labstack/ui 2026.12.9 (declared license: MIT)
 - npm: @lezer/common 1.5.3 (declared license: MIT)
 - npm: @lezer/highlight 1.2.5 (declared license: MIT)
 - npm: @lezer/lr 1.4.11 (declared license: MIT)
@@ -107,9 +107,9 @@ COMPONENT INVENTORY
 - npm: @marijn/find-cluster-break 1.0.4 (declared license: MIT)
 - npm: @modelcontextprotocol/client 2.5.0 (declared license: Apache-2.0)
 - npm: @modelcontextprotocol/core 2.5.0 (declared license: Apache-2.0)
-- npm: @modelcontextprotocol/ext-apps 2.0.4 (declared license: MIT)
+- npm: @modelcontextprotocol/ext-apps 2.1.0 (declared license: MIT)
 - npm: @opentelemetry/api 1.9.1 (declared license: Apache-2.0)
-- npm: @oxc-project/types 0.161.0 (declared license: MIT)
+- npm: @oxc-project/types 0.162.0 (declared license: MIT)
 - npm: @phosphor-icons/react 2.1.10 (declared license: MIT)
 - npm: @protobuf-ts/protoc 2.11.1 (declared license: Apache-2.0)
 - npm: @standard-schema/spec 1.1.0 (declared license: MIT)
@@ -162,7 +162,7 @@ COMPONENT INVENTORY
 - npm: fd-package-json 2.0.0 (declared license: MIT)
 - npm: formatly 0.12.3 (declared license: MIT)
 - npm: get-nonce 1.0.1 (declared license: MIT)
-- npm: get-tsconfig 4.14.6 (declared license: MIT)
+- npm: get-tsconfig 4.14.7 (declared license: MIT)
 - npm: globster 1.0.1 (declared license: ISC)
 - npm: hast-util-to-jsx-runtime 2.3.6 (declared license: MIT)
 - npm: hast-util-whitespace 3.0.0 (declared license: MIT)
@@ -178,7 +178,7 @@ COMPONENT INVENTORY
 - npm: jiti 2.7.0 (declared license: MIT)
 - npm: jose 6.2.12 (declared license: MIT)
 - npm: js-tokens 4.0.0 (declared license: MIT)
-- npm: knip 6.55.0 (declared license: ISC)
+- npm: knip 6.56.0 (declared license: ISC)
 - npm: longest-streak 3.1.0 (declared license: MIT)
 - npm: loose-envify 1.4.0 (declared license: MIT)
 - npm: markdown-table 3.0.4 (declared license: MIT)
@@ -228,7 +228,7 @@ COMPONENT INVENTORY
 - npm: micromark-util-types 2.0.3 (declared license: MIT)
 - npm: ms 2.1.3 (declared license: MIT)
 - npm: object-assign 4.1.1 (declared license: MIT)
-- npm: oxc-parser 0.161.0 (declared license: MIT)
+- npm: oxc-parser 0.162.0 (declared license: MIT)
 - npm: oxc-resolver 11.25.0 (declared license: MIT)
 - npm: package-manager-detector 1.9.0 (declared license: MIT)
 - npm: parse-entities 4.0.2 (declared license: MIT)
@@ -263,7 +263,7 @@ COMPONENT INVENTORY
 - npm: smol-toml 1.9.1 (declared license: BSD-3-Clause)
 - npm: space-separated-tokens 2.0.2 (declared license: MIT)
 - npm: stringify-entities 4.0.4 (declared license: MIT)
-- npm: strip-json-comments 5.0.3 (declared license: MIT)
+- npm: strip-json-comments 5.1.0 (declared license: MIT)
 - npm: style-mod 4.1.4 (declared license: MIT)
 - npm: style-to-js 1.1.21 (declared license: MIT)
 - npm: style-to-object 1.0.14 (declared license: MIT)
@@ -7633,7 +7633,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 --- Applies to -------------------------------------------------------------
-- npm: @labstack/ui 2026.12.7 / LICENSE
+- npm: @labstack/ui 2026.12.9 / LICENSE
 ----------------------------------------------------------------------------
 
 MIT License
@@ -7744,7 +7744,7 @@ THE SOFTWARE.
 --- Applies to -------------------------------------------------------------
 - npm: @modelcontextprotocol/client 2.5.0 / LICENSE
 - npm: @modelcontextprotocol/core 2.5.0 / LICENSE
-- npm: @modelcontextprotocol/ext-apps 2.0.4 / LICENSE
+- npm: @modelcontextprotocol/ext-apps 2.1.0 / LICENSE
 ----------------------------------------------------------------------------
 
 The MCP project is undergoing a licensing transition from the MIT License to the Apache License, Version 2.0 ("Apache-2.0"). All new code and specification contributions to the project are licensed under Apache-2.0. Documentation contributions (excluding specifications) are licensed under CC-BY-4.0.
@@ -7965,8 +7965,8 @@ CC-BY-4.0. See https://creativecommons.org/licenses/by/4.0/legalcode for
 the full license text.
 
 --- Applies to -------------------------------------------------------------
-- npm: @oxc-project/types 0.161.0 / LICENSE
-- npm: oxc-parser 0.161.0 / LICENSE
+- npm: @oxc-project/types 0.162.0 / LICENSE
+- npm: oxc-parser 0.162.0 / LICENSE
 - npm: oxc-resolver 11.25.0 / LICENSE
 ----------------------------------------------------------------------------
 
@@ -8806,7 +8806,7 @@ The Apache Software Foundation (https://www.apache.org/).
 --- Applies to -------------------------------------------------------------
 - npm: escape-string-regexp 5.0.0 / license
 - npm: is-plain-obj 4.1.0 / license
-- npm: strip-json-comments 5.0.3 / license
+- npm: strip-json-comments 5.1.0 / license
 - npm: tagged-tag 1.0.0 / license
 - npm: type-fest 5.10.0 / license-mit
 ----------------------------------------------------------------------------
@@ -9071,7 +9071,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --- Applies to -------------------------------------------------------------
-- npm: get-tsconfig 4.14.6 / LICENSE
+- npm: get-tsconfig 4.14.7 / LICENSE
 - npm: resolve-pkg-maps 1.0.0 / LICENSE
 ----------------------------------------------------------------------------
 
@@ -9099,7 +9099,7 @@ SOFTWARE.
 
 --- Applies to -------------------------------------------------------------
 - npm: globster 1.0.1 / LICENSE
-- npm: knip 6.55.0 / LICENSE
+- npm: knip 6.56.0 / LICENSE
 ----------------------------------------------------------------------------
 
 ISC License (ISC)
