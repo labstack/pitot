@@ -10,7 +10,7 @@ const viewer = vi.hoisted(() => ({ role: "operator" }));
 vi.mock("../auth", async original => ({ ...(await original<typeof import("../auth")>()), useViewer: () => ({ id: "u", email: "u@example.test", display_name: "U", status: "active", role: viewer.role }) }));
 import { AlertsPage } from "./page";
 
-const rule: Rule = { id: "r1", name: "Checkout errors", namespace: "acme", enabled: true, service: "checkout", expression: "error_rate > 0.05", primary_variable: "error_rate", for_seconds: 60, cooldown_s: 300, repeat_interval_s: 3600, notify_on_resolve: false, created_at: "", updated_at: "" };
+const rule: Rule = { id: "r1", name: "Checkout errors", namespace: "acme", enabled: true, service: "checkout", expression: "error_rate > 0.05", primary_variable: "error_rate", variables: ["error_rate"], for_seconds: 60, cooldown_s: 300, repeat_interval_s: 3600, notify_on_resolve: false, created_at: "", updated_at: "" };
 const fetchMock = vi.fn<typeof fetch>();
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const cleanups: (() => void)[] = [];
@@ -98,20 +98,20 @@ describe("AlertsPage", () => {
 
   it("opens what each rule watches in Explore", async () => {
     // The API parse test checks these same query strings in testdata/alert-explore.json.
-    const exploreCases: Array<Pick<Rule, "namespace" | "service" | "expression"> & { text: string }> = [
-      { namespace: "acme", service: "checkout", expression: "error_rate > 0.05",
+    const exploreCases: Array<Pick<Rule, "namespace" | "service" | "expression" | "variables"> & { text: string }> = [
+      { namespace: "acme", service: "checkout", expression: "// p95 > 500 was noisy\nerror_rate > 0.05", variables: ["error_rate"],
         text: 'spans where namespace:"acme" service:"checkout" | error_rate() every auto' },
-      { namespace: "acme", service: "worker", expression: "call_error_rate > 0.1 && error_rate > 0.05",
+      { namespace: "acme", service: "worker", expression: "call_error_rate > 0.1 && error_rate > 0.05", variables: ["call_error_rate", "error_rate"],
         text: 'spans where namespace:"acme" service:"worker" | error_rate() every auto' },
-      { namespace: "*", service: "", expression: 'service == "error_rate" && [1].exists(p95x, p95x > 0) && log_count_delta > 50',
+      { namespace: "*", service: "", expression: 'service == "error_rate" && [1].exists(p95, p95 > 0) && log_count > 50', variables: ["log_count"],
         text: "logs | count() by namespace, service" },
-      { namespace: "", service: 'a"b', expression: "p95 > 500",
+      { namespace: "", service: 'a"b', expression: "p95 > 500", variables: ["p95"],
         text: 'spans where service:"a""b" | p95(duration) by namespace every auto' },
-      { namespace: "acme", service: "*", expression: "throughput == 0",
+      { namespace: "acme", service: "*", expression: "throughput == 0", variables: ["throughput"],
         text: 'spans where namespace:"acme" | count() by service every auto' },
     ];
-    rules = exploreCases.map(({ namespace, service, expression }, i) => ({ ...rule, id: `r${i}`, namespace, service, expression }));
-    rules.push({ ...rule, id: "outbound-only", name: "Outbound errors", expression: "call_error_rate > 0.1" });
+    rules = exploreCases.map(({ namespace, service, expression, variables }, i) => ({ ...rule, id: `r${i}`, namespace, service, expression, variables }));
+    rules.push({ ...rule, id: "outbound-only", name: "Outbound errors", expression: "call_error_rate > 0.1", variables: ["call_error_rate"] });
     const { ui, wait } = await render();
     await wait(() => expect(ui.getAllByRole("link", { name: "Open in Explore" })).toHaveLength(exploreCases.length));
     expect(within(ui.getByRole("row", { name: /Outbound errors/ })).queryByRole("link", { name: "Open in Explore" })).toBeNull();
@@ -137,6 +137,20 @@ describe("AlertsPage", () => {
     await wait(() => expect(ui.getByRole("cell", { name: "9%" })).toBeTruthy());
   });
 
+  it("uses the tested rule's API variables, even when the listed rule has changed", async () => {
+    rules = [{ ...rule, expression: "// p95 > 500 was noisy\nerror_rate > 0.05", variables: ["error_rate"] }];
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => String(input) === "/api/alerting/rules/r1/test"
+      ? json({ rule: { ...rule, expression: "[1.0].exists(p95, p95 > 0) && throughput > 10 && error_rate > 0.1", variables: ["throughput", "error_rate"] },
+        results: [{ namespace: "acme", service: "checkout", triggered: true, env: { p95: 500, error_rate: 0.0925, throughput: 1204 } }] })
+      : base(input, init));
+    const { ui, wait } = await render();
+    await act(async () => (await ui.findByRole("button", { name: "Checkout errors actions" })).click());
+    await act(async () => ui.getByRole("menuitem", { name: "Test against current data", hidden: true }).click());
+    await wait(() => expect(ui.getByText("throughput 1,204 · error_rate 9.25%")).toBeTruthy());
+    expect(ui.queryByText(/p95 500 ms/)).toBeNull();
+  });
+
   it("keeps state badges whole, lets the keyboard scroll the history, and does not tint rows under dimmed text", async () => {
     const { ui, wait } = await render();
     await wait(() => expect(ui.getAllByText("Firing")[0]).toBeTruthy());
@@ -153,7 +167,7 @@ describe("AlertsPage", () => {
   });
 
   it("shows a disabled rule as disabled and a zero value as zero, in the watched variable's unit", async () => {
-    rules = [{ ...rule, enabled: false, expression: "service == \"p95\" && log_count > 1000", primary_variable: "log_count" }];
+    rules = [{ ...rule, enabled: false, expression: "service == \"p95\" && log_count > 1000", primary_variable: "log_count", variables: ["log_count"] }];
     const base = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) => String(input) === "/api/alerting/alerts"
       ? json({ alerts: [{ id: "a2", rule_id: "r1", namespace: "acme", service: "checkout", state: "resolved", value: 0, fired_at: "2026-10-30T10:00:00Z", created_at: "2026-10-30T10:00:00Z" }, { id: "a3", rule_id: "r1", namespace: "acme", service: "cart", state: "resolved", value: 35712, fired_at: "2026-10-30T09:00:00Z", created_at: "2026-10-30T09:00:00Z" }] })
@@ -232,7 +246,7 @@ describe("AlertsPage", () => {
     await wait(() => expect(ui.getByRole("switch", { name: "Enable Checkout errors" })).toBeTruthy());
     await act(async () => ui.getByRole("switch", { name: "Enable Checkout errors" }).click());
     await wait(() => expect(calls("PUT", "/api/alerting/rules/r1")).toHaveLength(1));
-    const { id: _id, created_at: _c, updated_at: _u, ...fields } = rule;
+    const { id: _id, created_at: _c, updated_at: _u, primary_variable: _primary, variables: _variables, ...fields } = rule;
     expect(calls("PUT", "/api/alerting/rules/r1")[0]).toEqual({ ...fields, enabled: false });
   });
 
@@ -339,10 +353,12 @@ describe("AlertsPage", () => {
     await input("Service", "checkuot");
     await input("Expression", "error_rate > 5");
     await wait(() => expect(ui.getByText(/No telemetry from checkuot in the last hour/)).toBeTruthy());
-    expect(ui.getByText(/runs from 0 to 1, so 5/).querySelector("code")?.textContent).toBe("error_rate");
+    expect(ui.getByText(/runs from 0 to 1, so this comparison is always false/).querySelector("code")?.textContent).toBe("error_rate");
     const description = (field: string) => ui.getByLabelText(new RegExp(`^${field}\\b`), { selector: "input, textarea" })
       .getAttribute("aria-describedby")?.split(/\s+/).map(id => document.getElementById(id)?.textContent).join(" ");
     expect(description("Expression")).toContain("error_rate runs from 0 to 1");
+    await input("Expression", "error_rate < 5");
+    expect(description("Expression")).toContain("this comparison is always true");
     expect(description("Service")).toContain("No telemetry from checkuot in the last hour");
     expect(ui.getByRole<HTMLButtonElement>("button", { name: "Create rule" }).disabled).toBe(false);
   });

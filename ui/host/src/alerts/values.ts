@@ -1,12 +1,3 @@
-/** Rollup variables a rule can read, as internal/alert/types.go Env names them. */
-const names = /\b(call_error_rate|(?:error_rate|p50|p95|throughput|log_count|z_score|health_score)(?:_delta)?)\b/g;
-
-/** The variables an expression reads, in order, outside string literals. */
-export function variables(expression: string): string[] {
-  const code = expression.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, "\"\"");
-  return [...new Set(Array.from(code.matchAll(names), m => m[0]))];
-}
-
 const percent = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 2 });
 const count = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const decimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
@@ -21,18 +12,22 @@ export function formatValue(variable: string | undefined, value: number): string
 }
 
 const rate = /\b(call_error_rate|error_rate)\b/.source;
-const operator = /(?:[<>]=?|[!=]=)/.source;
+const operator = /([<>]=?|[!=]=)/.source;
 const number = /(?<![\w.])-?(?:0[xX][\da-fA-F]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)[uU]?(?![\w.])/.source;
 const comparisons = new RegExp(`${rate}\\s*${operator}\\s*(${number})|(${number})\\s*${operator}\\s*${rate}`, "g");
 
-/** Warns when any error-rate threshold is above 1. */
+/** A typing-time hint for simple error-rate comparisons, ignoring strings and // comments. */
 export function percentMistake(expression: string) {
-  const code = expression.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, "\"\"");
-  for (const [, leftRate, rightNumber, leftNumber, rightRate] of code.matchAll(comparisons)) {
+  const code = expression.replace(/\/\/[^\r\n]*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, token => token.startsWith("//") ? " " : "\"\"");
+  for (const [, leftRate, leftOp, rightNumber, leftNumber, rightOp, rightRate] of code.matchAll(comparisons)) {
     const variable = leftRate ?? rightRate;
     const threshold = rightNumber ?? leftNumber;
     const value = Number(threshold.replace(/[uU]$/, ""));
-    if (value > 1) return { variable, threshold: value, fraction: decimal.format(value / 100) };
+    if (value > 1) {
+      const op = leftOp ?? rightOp;
+      const alwaysTrue = op === "!=" || (leftRate ? op.startsWith("<") : op.startsWith(">"));
+      return { variable, threshold: value, fraction: Number((value / 100).toPrecision(15)).toString(), alwaysTrue };
+    }
   }
   return undefined;
 }

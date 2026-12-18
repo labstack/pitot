@@ -118,32 +118,45 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     return () => observer.disconnect();
   }, [spec, view, gridReady]);
 
+  // A fixed health panel needs at least its intrinsic height. Like stacked
+  // tables, this extra space is a rendering adjustment, independent of the
+  // authored layout and of the heights of other panels in its row.
+  const independentRows = useMemo(() => {
+    const rows = new Map(stackedRows);
+    for (const panel of spec.panels) {
+      if (panel.viz !== "health" || contentPanels.has(panel.id) && !resized.has(panel.id)) continue;
+      const item = (canEdit && draft ? draft : baseline).find(item => item.i === panel.id);
+      const measured = measuredRows.get(panel.id);
+      if (item && measured !== undefined && measured > item.h) rows.set(panel.id, measured);
+    }
+    return rows;
+  }, [spec, stackedRows, measuredRows, contentPanels, resized, canEdit, draft, baseline]);
   const layout = useMemo(() => {
     const activeDraft = canEdit ? draft : undefined;
     const items = (activeDraft ?? baseline).map(item => {
-      if (activeDraft || stackedRows.has(item.i)) return item;
+      if (activeDraft || independentRows.has(item.i)) return item;
       if (!contentPanels.has(item.i) || resized.has(item.i)) return item;
       return {...item, h: measuredRows.get(item.i) ?? item.h};
     });
-    const withStackedHeight = (item: Layout[number]) => {
-      const h = stackedRows.get(item.i);
+    const withIndependentHeight = (item: Layout[number]) => {
+      const h = independentRows.get(item.i);
       if (h === undefined) return item;
-      // Stacked tables follow content height. The resize handle can still change their width.
-      if (canEdit) return {...item, h, minH: h, maxH: h};
+      // These panels follow content height. The resize handle can still change their width.
+      if (canEdit) return {...item, h, minH: h, maxH: stackedRows.has(item.i) ? h : item.maxH};
       return {...item, h, maxH: breakpoint === "sm" || item.w === 12 ? undefined : item.maxH};
     };
     if (breakpoint === "sm") return verticalCompactor.compact(items
-      .sort((a, b) => a.y - b.y || a.x - b.x).map(item => withStackedHeight({ ...item, x: 0, w: 12 })), 12);
-    if (activeDraft && !stackedRows.size) return activeDraft;
+      .sort((a, b) => a.y - b.y || a.x - b.x).map(item => withIndependentHeight({ ...item, x: 0, w: 12 })), 12);
+    if (activeDraft && !independentRows.size) return activeDraft;
     const bands = new Map<number, number>();
     for (const item of items) {
-      if (!stackedRows.has(item.i)) bands.set(item.y, Math.max(bands.get(item.y) ?? 0, item.h));
+      if (!independentRows.has(item.i)) bands.set(item.y, Math.max(bands.get(item.y) ?? 0, item.h));
     }
     return verticalCompactor.compact(items.map(item => {
-      if (stackedRows.has(item.i)) return withStackedHeight(item);
+      if (independentRows.has(item.i)) return withIndependentHeight(item);
       return !activeDraft && contentPanels.has(item.i) ? {...item, h: bands.get(item.y)!} : item;
     }), 12);
-  }, [baseline, breakpoint, canEdit, contentPanels, draft, measuredRows, stackedRows, resized]);
+  }, [baseline, breakpoint, canEdit, contentPanels, draft, measuredRows, independentRows, stackedRows, resized]);
   const dirty = Boolean(draft);
   const withLayout = (panels: Panel[]) => {
     if (!draft) return { ...spec, panels };
@@ -211,7 +224,7 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     spec: { ...panel, dashboard_time: time },
   });
   const card = (panel: Panel, height: number | undefined, fullscreen = false, expandStackedTable = false) => <PanelCard panel={panel} title={interpolate(panel.title, vars)} result={results.get(panel.id)} loading={fetching && fetchingIds.includes(panel.id)} height={height} group={group} editing={canEdit && !fullscreen} agentAvailable={agentAvailable} expandStackedTable={expandStackedTable}
-    onHeightChange={!fullscreen && panel.id !== view && (panel.viz === "table" || contentPanels.has(panel.id) && !resized.has(panel.id)) ? measure.get(panel.id) : undefined} selectedForEdit={!fullscreen && panelEdit?.panel?.id === panel.id}
+    onHeightChange={!fullscreen && panel.id !== view && (panel.viz === "table" || panel.viz === "health" || contentPanels.has(panel.id) && !resized.has(panel.id)) ? measure.get(panel.id) : undefined} selectedForEdit={!fullscreen && panelEdit?.panel?.id === panel.id}
     suspended={!fullscreen && panel.id === view}
     menuRef={!fullscreen ? node => { if (node) menus.current.set(panel.id, node); else menus.current.delete(panel.id); } : fullscreenMenu}
     compare={time.compare === "previous_period"} range={panel.time?.range ?? time.range} annotations={annotations} vars={vars} onVariable={onVariable} clearableVariables={clearableVariables}
@@ -231,13 +244,13 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
   const conflict = mutationError instanceof ApiError && mutationError.code === "dashboard_version_conflict";
   // Responsive compaction can emit a layout on mount or viewport changes.
   // Only user drag/resize completions should become edits to persist.
-  const changeLayout = (next: Layout) => {
+  const changeLayout = (next: Layout, heightEdit?: string) => {
     if (!canEdit) return;
     if (next.some(item => {
       const current = layout.find(entry => entry.i === item.i);
-      return !current || item.x !== current.x || item.y !== current.y || item.w !== current.w || !stackedRows.has(item.i) && item.h !== current.h;
+      return !current || item.x !== current.x || item.y !== current.y || item.w !== current.w || (item.i === heightEdit || !independentRows.has(item.i)) && item.h !== current.h;
     })) setDraft(next.map(item => {
-      if (!stackedRows.has(item.i)) return item;
+      if (item.i === heightEdit || !independentRows.has(item.i)) return item;
       const saved = draft?.find(entry => entry.i === item.i) ?? baseline.find(entry => entry.i === item.i);
       return saved ? {...item, h: saved.h, minH: saved.minH, maxH: saved.maxH} : item;
     }));
@@ -263,9 +276,11 @@ export function PanelGrid({ dashboardId, version, spec, vars, results, fetching,
     {spec.panels.length > 0 && !gridReady && <div data-grid-placeholder style={{ height: gridPixels(Math.max(...baseline.map(l => l.y + l.h))) }} />}
     {spec.panels.length > 0 && gridReady && <Responsive width={width} style={{ "--dashboard-grid-gap": `${margin}px` } as CSSProperties} className={`dashboard-grid${canEdit ? " dashboard-grid-editing" : ""}`} layouts={{ lg: breakpoint === "lg" ? layout : baseline, md: breakpoint === "md" ? layout : baseline, sm: breakpoint === "sm" ? layout : baseline.map(item => ({ ...item, x: 0, w: 12 })) }} breakpoints={{ lg: 1100, md: 800, sm: 0 }} cols={{ lg: 12, md: 12, sm: 12 }}
       rowHeight={gridUnit} margin={[margin, 0]} containerPadding={[0, 0]} compactor={verticalCompactor} dragConfig={{enabled:canEdit,handle:".panel-drag",cancel:"button"}} resizeConfig={{enabled:canEdit}}
-      onDragStop={changeLayout} onResizeStop={(next, oldItem, newItem) => {
-        if (oldItem && newItem && oldItem.h !== newItem.h && !stackedRows.has(newItem.i)) setResized(previous => new Set(previous).add(newItem.i));
-        changeLayout(next);
+      onDragStop={next => changeLayout(next)} onResizeStop={(next, oldItem, newItem) => {
+        const heightEdit = oldItem && newItem && oldItem.h !== newItem.h && !stackedRows.has(newItem.i) &&
+          newItem.h > (independentRows.get(newItem.i) ?? 0) ? newItem.i : undefined;
+        if (heightEdit) setResized(previous => new Set(previous).add(heightEdit));
+        changeLayout(next, heightEdit);
       }}>
       {spec.panels.map(panel => {
         const item = layout.find(item => item.i === panel.id);

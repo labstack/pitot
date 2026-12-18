@@ -1,1 +1,0 @@
-import{Nr as e,_n as t,bn as n,gn as r}from"./index-B-qGcM3F.js";import{t as i}from"./settings-UtzbPQy_.js";function a(e){let i=n();return t(i.stores.location,r(e,i))}var o=e();function s(){let e=a({select:e=>e.state.ingestEndpointOverride});return(0,o.jsx)(i,{endpointOverride:e})}export{s as component};

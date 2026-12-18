@@ -26,6 +26,14 @@ const cases: {
     await expect(heading(page, "Commerce health")).toBeVisible();
     await expect(page.getByRole("region", { name: "Service health: degraded; 4 services" })).toBeVisible();
     await expect(page.locator("[data-panel-loading]")).toHaveCount(0);
+    // The health panel has a saved fixed height. Its distribution and legend
+    // must fit inside the card at both desktop and phone widths.
+    for (const mark of [page.getByRole("group", { name: "Service health distribution" }), page.getByRole("list", { name: "Service health legend" })]) {
+      await expect.poll(() => mark.evaluate(el => {
+        const body = el.closest("[data-panel-body]")!;
+        return Math.round(body.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
+      })).toBeGreaterThanOrEqual(0);
+    }
   } },
   { name: "panel-fullscreen", path: board + "?view=traffic", ready: async page => {
     await expect(page.getByRole("dialog", { name: "Requests by service" }).locator("canvas")).toBeVisible();
