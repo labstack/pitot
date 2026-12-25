@@ -162,6 +162,15 @@ func (d *Duck) RefreshReadCaches(ctx context.Context) (int64, error) {
 	return rows, err
 }
 
+// clock is the read-cache backoff clock: the test-replaceable d.now, or
+// time.Now for a Duck assembled without NewDuck.
+func (d *Duck) clock() time.Time {
+	if d.now == nil {
+		return time.Now()
+	}
+	return d.now()
+}
+
 // refreshReadCaches also reports whether pending files remain beyond the
 // pass's budget, so the worker repeats at once only while it is behind.
 func (d *Duck) refreshReadCaches(ctx context.Context) (rows int64, backlog bool, err error) {
@@ -235,7 +244,7 @@ func (d *Duck) refreshReadCaches(ctx context.Context) (rows int64, backlog bool,
 	// A file that fails alone is left out of every pass until its retry time,
 	// so it neither retries every second nor takes newer files down with it.
 	// Its record ends when it caches or leaves the catalog.
-	now := time.Now()
+	now := d.clock()
 	for id := range d.cacheFailures {
 		if markers[id] || !active[id] {
 			delete(d.cacheFailures, id)
@@ -379,7 +388,7 @@ func (d *Duck) refreshReadCaches(ctx context.Context) (rows int64, backlog bool,
 		}
 		f := d.cacheFailures[pending[0].ID]
 		f.failures++
-		f.retry = time.Now().Add(min(time.Second<<min(f.failures-1, 6), time.Minute))
+		f.retry = d.clock().Add(min(time.Second<<min(f.failures-1, 6), time.Minute))
 		d.cacheFailures[pending[0].ID] = f
 	}
 

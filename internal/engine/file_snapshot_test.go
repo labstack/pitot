@@ -823,9 +823,13 @@ func TestReadCacheFailedLeadBacksOffAndRunsAlone(t *testing.T) {
 
 // A lead whose pass fails is narrowed with its company; only failing alone
 // earns a backoff, so an innocent lead is never held back and fresh files
-// keep caching.
+// keep caching. The backoff clock is the test's: a retry boundary is crossed
+// only when the test advances it, so a slow -race run cannot let a cooled file
+// rejoin a pass with fresh files and fail it beside fresh-11.
 func TestReadCacheBlamesOnlyFilesThatFailAlone(t *testing.T) {
 	d, repo := newBatchCacheTest(t)
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	d.now = func() time.Time { return now }
 	at := int64(0)
 	commit := func(id string) {
 		at++
@@ -856,13 +860,56 @@ func TestReadCacheBlamesOnlyFilesThatFailAlone(t *testing.T) {
 	if _, ok := d.cacheFailures["good"]; ok || len(d.cacheFailures) != 2 {
 		t.Fatalf("failure records %v", d.cacheFailures)
 	}
+	// The clock never moved, so each file failed alone once and waits out the
+	// first, one-second backoff; neither the pass count nor a slow run expired it.
+	retry := now.Add(time.Second)
 	for id, f := range d.cacheFailures {
-		if f.failures < 1 || !f.retry.After(time.Now()) {
-			t.Fatalf("%s failure record %+v", id, f)
+		if f.failures != 1 || !f.retry.Equal(retry) {
+			t.Fatalf("%s failure record %+v, want one failure retrying at %v", id, f, retry)
 		}
 	}
 	if !markers["fresh-11"] {
 		t.Fatalf("fresh files stopped caching: %v", markers)
+	}
+
+	// One nanosecond before the boundary both files still cool: a newly
+	// committed file caches and neither failure record moves.
+	now = retry.Add(-time.Nanosecond)
+	commit("before-retry")
+	if _, err := d.RefreshReadCaches(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	markers, err = batchMarkers(t.Context(), d.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !markers["before-retry"] {
+		t.Fatalf("file committed before the retry boundary did not cache: %v", markers)
+	}
+	for id, f := range d.cacheFailures {
+		if f.failures != 1 || !f.retry.Equal(retry) {
+			t.Fatalf("%s retried before its boundary: %+v", id, f)
+		}
+	}
+
+	// At the boundary the oldest cooled file runs alone and backs off to two
+	// seconds; the newer one keeps its record and waits its turn.
+	now = retry
+	if _, err := d.RefreshReadCaches(t.Context()); err == nil {
+		t.Fatal("retry of a batch whose Parquet is gone succeeded")
+	}
+	if f := d.cacheFailures["bad-a"]; f.failures != 2 || !f.retry.Equal(now.Add(2*time.Second)) {
+		t.Fatalf("bad-a after its retry: %+v", f)
+	}
+	if f := d.cacheFailures["bad-b"]; f.failures != 1 || !f.retry.Equal(retry) {
+		t.Fatalf("bad-b retried before its turn: %+v", f)
+	}
+	markers, err = batchMarkers(t.Context(), d.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if markers["bad-a"] || markers["bad-b"] {
+		t.Fatalf("failed files cached: %v", markers)
 	}
 }
 
